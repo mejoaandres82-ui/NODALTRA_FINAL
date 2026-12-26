@@ -226,7 +226,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       const producerScope = await authorizeScope(client,{userId:userC,tenantId:'tenant-a',locationId:'location-a'},'field.intake.submit');
       assert.equal(producerScope.permissions.includes('field.intake.submit'),true);
       assert.equal(producerScope.permissions.includes('agro.reference.read'),true);
-      assert.equal(producerScope.permissions.includes('b2b.read'),true);
+      assert.equal(producerScope.permissions.includes('agro.public_demand.read'),true);
+      assert.equal(producerScope.permissions.includes('b2b.read'),false);
       const publicDemandProjection = await client.query("SELECT public_ref,product_name FROM public.nodaltra_agro_public_demand WHERE destination_state_code='MX-QRO' LIMIT 1");
       assert.equal(Array.isArray(publicDemandProjection.rows),true,'producer can query only the sanitized public buyer demand projection');
       assert.equal(producerScope.permissions.includes('operations.manage'),false);
