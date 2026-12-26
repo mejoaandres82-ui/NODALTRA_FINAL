@@ -85,7 +85,7 @@ Never commit these values or paste them into GitHub issues.
 
 ## 4. What the active root-level deployment workflows do
 
-GitHub recognizes the deploy workflows at the repository root: `.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`. The similarly named files under `products/accountant-os/.github/workflows/` are retained as imported source history; GitHub does not execute workflows from nested product folders. Both active workflows are manual (`workflow_dispatch`), require an explicit boolean confirmation, and use protected GitHub Environments.
+GitHub recognizes the deploy workflows at the repository root: `.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`. The similarly named files under `products/accountant-os/.github/workflows/` are retained as imported source history; GitHub does not execute workflows from nested product folders. Both active workflows are manual (`workflow_dispatch`), require an explicit boolean confirmation, and use protected GitHub Environments. Deploy in this order: (1) deploy API and verify `/health/ready`; (2) deploy the static portal; (3) confirm the portal root and `/auth/callback` probes pass. The portal deploy reuses the same protected `production` Environment and verifies that its origin is included in API `CORS_ORIGINS`.
 
 1. Validates Cloudflare access and the dedicated Hyperdrive configuration.
 2. Confirms the migration URL matches the Hyperdrive origin/database and requires TLS.
