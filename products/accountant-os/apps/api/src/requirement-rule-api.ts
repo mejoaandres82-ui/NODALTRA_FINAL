@@ -308,7 +308,8 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
     const business = (onboardingCase.business_profile_snapshot ?? {}) as Record<string, unknown>;
     const tax = (onboardingCase.tax_profile_snapshot ?? {}) as Record<string, unknown>;
     const jurisdictionValue = tax.jurisdictionCode ?? business.jurisdictionCode;
-    if (typeof jurisdictionValue !== "string" || !/^[A-Z0-9][A-Z0-9._-]{1,31}$/.test(jurisdictionValue)) {
+    const jurisdictionCode = typeof jurisdictionValue === "string" ? jurisdictionValue.trim().toUpperCase() : "";
+    if (!/^[A-Z0-9][A-Z0-9._-]{1,31}$/.test(jurisdictionCode)) {
       return {
         evaluationStatus: "blocked", reason: "CASE_JURISDICTION_MISSING",
         missingProfileFields: ["taxProfileSnapshot.jurisdictionCode"], evaluated: 0, created: 0, requirements: []
@@ -329,12 +330,12 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
       "WHERE rs.organization_id=$1::uuid AND rs.jurisdiction_code=$2 AND rv.status='approved' " +
       "AND rv.effective_from <= $3::date AND (rv.effective_to IS NULL OR rv.effective_to >= $3::date) " +
       "ORDER BY rs.id,rv.version_no DESC",
-      [organizationId, jurisdictionValue, cutoverDate]
+      [organizationId, jurisdictionCode, cutoverDate]
     );
     if (!versions.length) {
       return {
         evaluationStatus: "blocked", reason: "NO_APPROVED_RULES_FOR_JURISDICTION",
-        jurisdictionCode: jurisdictionValue, evaluated: 0, created: 0, requirements: []
+        jurisdictionCode, evaluated: 0, created: 0, requirements: []
       };
     }
 
