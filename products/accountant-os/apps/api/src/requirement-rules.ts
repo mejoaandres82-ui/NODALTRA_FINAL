@@ -110,8 +110,8 @@ function parseOfficialUrl(value: unknown): string {
   }
   const host = url.hostname.toLowerCase();
   const officialHost = host === "gob.mx" || host.endsWith(".gob.mx");
-  if (url.protocol !== "https:" || !officialHost || url.username || url.password || url.search || url.hash) {
-    throw new HttpError(400, "UNVERIFIABLE_RULE_SOURCE", "Only canonical HTTPS URLs on official *.gob.mx authorities are accepted as rule sources.");
+  if (url.protocol !== "https:" || !officialHost || url.username || url.password || url.hash) {
+    throw new HttpError(400, "UNVERIFIABLE_RULE_SOURCE", "Only HTTPS URLs on official *.gob.mx authorities are accepted as rule sources.");
   }
   return url.toString();
 }
