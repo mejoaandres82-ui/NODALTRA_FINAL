@@ -248,11 +248,11 @@ function renderHome() {
     '<main class="field-page"><header class="field-top"><a class="field-brand" href="/campo" aria-label="NODALTRA inicio"><span class="field-mark">N.</span><span><strong>NODALTRA</strong><small>AYUDA PARA EL CAMPO</small></span></a>'+
     '<button class="field-icon-button" data-action="about" type="button">¿Qué es?</button></header>'+
     '<section class="field-hello"><span class="field-kicker">ESTAMOS CONTIGO</span><h1>Hola'+(name?', '+esc(name):'')+'. ¿Qué necesitas hacer?</h1><p>Elige una opción. Te iremos diciendo qué hacer en cada paso.</p>'+
-    '<div class="field-say"><label for="field-intent">También puedes escribir lo que necesitas</label><div class="field-say-row"><input id="field-intent" type="text" placeholder="Ej. quiero vender mi cosecha"><button class="field-mic" data-action="listen-intent" type="button" aria-label="Hablar con NODALTRA">🎙</button></div><button class="field-button field-button-secondary" data-action="interpret" type="button">Ayúdame con esto</button><p class="field-small">Al usar el micrófono, tu navegador puede procesar la voz. No guardamos una grabación.</p></div></section>'+
+    '</section>'+
     '<section class="field-agent-panel"><div class="field-agent-heading"><span class="field-kicker">ASISTENTE NODALTRA</span><h2>Cuéntame qué necesitas</h2><p>Te puedo orientar y consultar referencias oficiales. Tú decides qué solicitud enviar.</p></div>'+
      '<div id="field-agent-history" class="field-agent-history">'+renderAssistantHistory()+'</div>'+
      (state.assistant.busy?'<p class="field-agent-thinking" role="status">Estoy revisando tu pregunta…</p>':'')+
-     '<div class="field-agent-input-row"><input id="field-agent-input" type="text" maxlength="1200" placeholder="Ej. ¿qué referencia hay para vender ganado?"><button class="field-agent-send" data-action="ask-agent" type="button" '+(state.assistant.busy?'disabled':'')+'>Preguntar</button></div>'+
+     '<div class="field-agent-input-row"><input id="field-agent-input" type="text" maxlength="1200" placeholder="Ej. ¿qué referencia hay para vender ganado?"><button class="field-agent-send" data-action="ask-agent" type="button" '+(state.assistant.busy?'disabled':'')+'>Preguntar</button><button class="field-mic" data-action="listen-intent" type="button" aria-label="Dictar pregunta al asistente">🎙</button></div>'+
      (state.assistant.suggestedFlow?'<button class="field-button field-button-secondary" data-agent-flow="'+esc(state.assistant.suggestedFlow)+'" type="button">Abrir formulario guiado →</button>':'')+
      '<p class="field-small">El chat no guarda un historial en el servidor. No compartas contraseñas, datos bancarios ni documentos personales. La IA puede equivocarse; los datos consultados muestran su fuente y fecha.</p></section>'+
      '<section class="field-section"><h2>¿Qué quieres hacer?</h2><div class="field-actions">'+
@@ -546,7 +546,7 @@ root.addEventListener("click",async event=>{
   if (action==="submit-intake") return submitIntake(button);
 });
 root.addEventListener("keydown",event=>{
-  if (event.key==="Enter" && event.target.id==="field-intent") {
+  if (event.key==="Enter" && event.target.id==="field-agent-input") {
     event.preventDefault(); askAgent(event.target.value);
   }
 });
