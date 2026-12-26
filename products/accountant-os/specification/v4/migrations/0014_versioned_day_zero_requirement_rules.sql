@@ -166,6 +166,8 @@ CREATE INDEX IF NOT EXISTS ix_onboarding_requirements_source_rule
   ON onboarding.onboarding_requirements(organization_id,source_rule_version_id)
   WHERE source_rule_version_id IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS ix_requirement_rule_sets_jurisdiction
+  ON onboarding.requirement_rule_sets(organization_id,jurisdiction_code,rule_key);
 CREATE INDEX IF NOT EXISTS ix_requirement_rule_versions_status
   ON onboarding.requirement_rule_versions(organization_id,rule_set_id,status,version_no DESC);
 CREATE INDEX IF NOT EXISTS ix_requirement_rule_sources_status
