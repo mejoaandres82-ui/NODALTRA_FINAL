@@ -115,7 +115,7 @@ function safeToolResult(value) {
   return json.length <= 9000 ? json : JSON.stringify({ error: "TOOL_RESULT_TOO_LARGE", message: "La consulta devolvió demasiada información. Haz una pregunta más específica." });
 }
 
-export async function runFieldAgent({ ai, model, messages, executeTool, maxToolCalls = 3 }) {
+export async function runFieldAgent({ ai, model, messages, executeTool, enabledTools = null, maxToolCalls = 3 }) {
   const normalized = normalizeAgentMessages(messages);
   const fallback = fallbackFieldAssistant(normalized[normalized.length - 1].content);
   if (!ai || typeof ai.run !== "function") return fallback;
@@ -132,8 +132,7 @@ export async function runFieldAgent({ ai, model, messages, executeTool, maxToolC
         tools: FIELD_AGENT_TOOLS.filter(tool => {
           const name = tool.function.name;
           return name === "suggest_field_flow" ||
-            (name === "get_my_field_requests" && typeof executeTool === "function") ||
-            (name.startsWith("get_agro_") && typeof executeTool === "function");
+            (typeof executeTool === "function" && (!enabledTools || enabledTools.has(name)));
         }),
         tool_choice: "auto",
         max_tokens: 550,
