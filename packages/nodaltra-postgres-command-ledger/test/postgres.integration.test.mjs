@@ -316,8 +316,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.deepEqual(visibleInventory.rows.map(row => row.ingredient_id), ['beans'], 'inventory RLS exposes only the active tenant/location');
       const visibleBalance = await client.query('SELECT quantity::text FROM nodaltra_inventory_balances WHERE ingredient_id=\'beans\'');
       assert.equal(visibleBalance.rows[0].quantity, '1000.000000');
-      const visibleInvitations = await client.query('SELECT email FROM nodaltra_invitations');
-      assert.deepEqual(visibleInvitations.rows.map(row => row.email), ['new@example.com'], 'invitation RLS exposes only the active tenant');
+      const visibleInvitations = await client.query('SELECT email FROM nodaltra_invitations ORDER BY email');
+      assert.deepEqual(visibleInvitations.rows.map(row => row.email), [
+        'new@example.com', 'producer-expired@example.com', 'producer-new@example.com', 'producer-revoked@example.com'
+      ], 'invitation RLS exposes only the active tenant');
       const producerInviteAcceptedForPreflight = await hasValidProducerInvitation(client, {
         tenantId: 'tenant-a', locationId: 'location-a',
         email: 'producer-new@example.com', token: producerSignupToken
