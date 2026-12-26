@@ -79,6 +79,7 @@ required_files = (
     "products/accountant-os/apps/portal/wrangler.toml",
     "products/accountant-os/apps/portal/wrangler.staging.toml",
     "products/accountant-os/apps/portal/public/_headers",
+    "products/accountant-os/apps/portal/scripts/render-static-security-headers.mjs",
 )
 for relative in required_files:
     if not (REPO_ROOT / relative).is_file():
@@ -94,7 +95,7 @@ for name, workflow in (("deploy-accounting-api.yml", api), ("deploy-accounting-s
 portal_job_text = "\n".join(
     str(step.get("run", "")) for step in ((portal.get("jobs") or {}).get("deploy") or {}).get("steps", [])
 )
-for required in ("wrangler.toml", "npm run typecheck", "npm run build", "/auth/callback"):
+for required in ("wrangler.toml", "render-static-security-headers.mjs", "npm run typecheck", "npm run build", "/auth/callback"):
     if required not in portal_job_text:
         fail(f"deploy-accounting-portal.yml is missing required gate: {required}")
 
