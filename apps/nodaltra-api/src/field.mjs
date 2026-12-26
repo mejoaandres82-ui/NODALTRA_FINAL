@@ -1,7 +1,7 @@
 import "./field.css";
 
 const root = document.querySelector("#app");
-const state = { user: null, scopes: [], scope: null, flow: null, receipt: null, busy: false, toastTimer: null };
+const state = { user: null, scopes: [], scope: null, flow: null, receipt: null, busy: false, toastTimer: null, assistant: { messages: [], busy: false, suggestedFlow: null, provider: "" }, myIntakes: [], myIntakesLoaded: false };
 const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -172,6 +172,61 @@ function persistDraft() {
 function removeDraft(id) {
   writeDrafts(readDrafts().filter(item=>item.id!==id));
 }
+function renderAssistantHistory() {
+  const messages=state.assistant.messages.slice(-8);
+  if (!messages.length) return '<p class="field-agent-empty">Puedes preguntarme cómo vender, registrar tu producción, conseguir transporte o entender información agropecuaria.</p>';
+  return messages.map(message=>
+    '<article class="field-agent-message '+(message.role==="user"?"user":"assistant")+'"><span>'+(message.role==="user"?"Tú":"NODALTRA")+'</span><p>'+esc(message.content)+'</p></article>'
+  ).join("");
+}
+function myIntakesMarkup() {
+  const labels={received:"Recibida",reviewed:"En revisión",contacted:"Ya te contactamos",completed:"Atendida"};
+  if (!state.myIntakesLoaded) return '<p class="field-small">Consultando tus solicitudes…</p>';
+  if (!state.myIntakes.length) return '<p class="field-small">Todavía no tienes solicitudes enviadas.</p>';
+  return state.myIntakes.map(item=>
+    '<article class="field-request-card"><div><strong>'+esc(FLOW_DEFS[item.intakeType]?.title||"Solicitud")+'</strong><small>Folio '+esc(String(item.intakeId).slice(0,8).toUpperCase())+' · '+esc(new Date(item.createdAt).toLocaleDateString("es-MX"))+'</small></div><span class="field-request-status '+esc(item.status)+'">'+esc(labels[item.status]||item.status)+'</span>'+
+    (item.latestPublicMessage?'<p>'+esc(item.latestPublicMessage)+'</p>':'')+'</article>'
+  ).join("");
+}
+async function loadMyIntakes() {
+  if (!$("#field-my-intakes")) return;
+  try {
+    const result=await api("/api/field/my-intakes");
+    state.myIntakes=result.intakes||[];
+    state.myIntakesLoaded=true;
+  } catch {
+    state.myIntakes=[];
+    state.myIntakesLoaded=true;
+  }
+  const current=$("#field-my-intakes");
+  if(current)current.innerHTML=myIntakesMarkup();
+}
+async function askAgent(message=null) {
+  const input=$("#field-agent-input");
+  const text=String(message??input?.value??"").trim();
+  if(!text){notify("Escribe o dicta lo que necesitas resolver.",true);return;}
+  if(state.assistant.busy)return;
+  state.assistant.messages.push({role:"user",content:text.slice(0,1200)});
+  state.assistant.messages=state.assistant.messages.slice(-8);
+  state.assistant.busy=true;
+  state.assistant.suggestedFlow=null;
+  renderHome();
+  try {
+    const result=await api("/api/agents/assist",{method:"POST",body:JSON.stringify({messages:state.assistant.messages})});
+    state.assistant.messages.push({role:"assistant",content:result.reply||"No pude preparar una respuesta. Puedes elegir una de las tareas."});
+    state.assistant.messages=state.assistant.messages.slice(-8);
+    state.assistant.suggestedFlow=result.suggestedFlow||null;
+    state.assistant.provider=result.provider||"";
+  } catch(error) {
+    state.assistant.messages.push({role:"assistant",content:error.message||"La ayuda inteligente no está disponible en este momento. Puedes usar las tareas guiadas."});
+    state.assistant.messages=state.assistant.messages.slice(-8);
+    state.assistant.suggestedFlow=null;
+    state.assistant.provider="unavailable";
+  } finally {
+    state.assistant.busy=false;
+    renderHome();
+  }
+}
 function startFlow(type) {
   const definition=FLOW_DEFS[type];
   if (!definition) return;
@@ -194,15 +249,23 @@ function renderHome() {
     '<button class="field-icon-button" data-action="about" type="button">¿Qué es?</button></header>'+
     '<section class="field-hello"><span class="field-kicker">ESTAMOS CONTIGO</span><h1>Hola'+(name?', '+esc(name):'')+'. ¿Qué necesitas hacer?</h1><p>Elige una opción. Te iremos diciendo qué hacer en cada paso.</p>'+
     '<div class="field-say"><label for="field-intent">También puedes escribir lo que necesitas</label><div class="field-say-row"><input id="field-intent" type="text" placeholder="Ej. quiero vender mi cosecha"><button class="field-mic" data-action="listen-intent" type="button" aria-label="Hablar con NODALTRA">🎙</button></div><button class="field-button field-button-secondary" data-action="interpret" type="button">Ayúdame con esto</button><p class="field-small">Al usar el micrófono, tu navegador puede procesar la voz. No guardamos una grabación.</p></div></section>'+
-    '<section class="field-section"><h2>¿Qué quieres hacer?</h2><div class="field-actions">'+
+    '<section class="field-agent-panel"><div class="field-agent-heading"><span class="field-kicker">ASISTENTE NODALTRA</span><h2>Cuéntame qué necesitas</h2><p>Te puedo orientar y consultar referencias oficiales. Tú decides qué solicitud enviar.</p></div>'+
+     '<div id="field-agent-history" class="field-agent-history">'+renderAssistantHistory()+'</div>'+
+     (state.assistant.busy?'<p class="field-agent-thinking" role="status">Estoy revisando tu pregunta…</p>':'')+
+     '<div class="field-agent-input-row"><input id="field-agent-input" type="text" maxlength="1200" placeholder="Ej. ¿qué referencia hay para vender ganado?"><button class="field-agent-send" data-action="ask-agent" type="button" '+(state.assistant.busy?'disabled':'')+'>Preguntar</button></div>'+
+     (state.assistant.suggestedFlow?'<button class="field-button field-button-secondary" data-agent-flow="'+esc(state.assistant.suggestedFlow)+'" type="button">Abrir formulario guiado →</button>':'')+
+     '<p class="field-small">El chat no guarda un historial en el servidor. No compartas contraseñas, datos bancarios ni documentos personales. La IA puede equivocarse; los datos consultados muestran su fuente y fecha.</p></section>'+
+     '<section class="field-section"><h2>¿Qué quieres hacer?</h2><div class="field-actions">'+
     '<button class="field-action-card" data-flow="sale_request" type="button"><span class="field-action-icon">🌾</span><strong>Quiero vender</strong><span>Mi cosecha o mis productos.</span></button>'+
     '<button class="field-action-card" data-flow="production_record" type="button"><span class="field-action-icon">🧺</span><strong>Registrar producción</strong><span>Anotar cuánto produje.</span></button>'+
     '<button class="field-action-card" data-flow="transport_request" type="button"><span class="field-action-icon">🚚</span><strong>Necesito transporte</strong><span>Mover mis productos.</span></button>'+
     '<button class="field-action-card" data-flow="support_request" type="button"><span class="field-action-icon">🤝</span><strong>Necesito ayuda</strong><span>Algo no me queda claro.</span></button></div></section>'+
-    (drafts.length?'<section class="field-section"><h2>Lo que dejaste pendiente</h2><p class="field-small">Estos borradores están guardados en este teléfono.</p><div class="field-drafts">'+drafts.map(item=>'<article class="field-draft"><div><strong>'+esc(FLOW_DEFS[item.type]?.title||"Borrador")+'</strong><small>Guardado '+new Date(item.updatedAt).toLocaleDateString("es-MX")+'</small></div><button class="field-button field-button-secondary" data-resume="'+esc(item.id)+'" type="button">Continuar</button></article>').join("")+'</div><p class="field-small">En un teléfono compartido, otras personas que puedan abrirlo también podrían ver estos borradores.</p></section>':'')+
+    '<section class="field-section"><h2>Mis solicitudes</h2><div id="field-my-intakes" class="field-my-requests">'+myIntakesMarkup()+'</div></section>'+
+     (drafts.length?'<section class="field-section"><h2>Lo que dejaste pendiente</h2><p class="field-small">Estos borradores están guardados en este teléfono.</p><div class="field-drafts">'+drafts.map(item=>'<article class="field-draft"><div><strong>'+esc(FLOW_DEFS[item.type]?.title||"Borrador")+'</strong><small>Guardado '+new Date(item.updatedAt).toLocaleDateString("es-MX")+'</small></div><button class="field-button field-button-secondary" data-resume="'+esc(item.id)+'" type="button">Continuar</button></article>').join("")+'</div><p class="field-small">En un teléfono compartido, otras personas que puedan abrirlo también podrían ver estos borradores.</p></section>':'')+
     '<footer class="field-footer"><span>'+esc(state.scope.tenantName)+' · '+esc(state.scope.locationName)+'</span><button data-action="logout" type="button">Salir de mi cuenta</button></footer>'+
     '<button class="field-help-fab" data-action="help" type="button">Necesito ayuda</button>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
+  loadMyIntakes();
 }
 function currentStep() {
   const definition=FLOW_DEFS[state.flow.type];
@@ -359,7 +422,7 @@ function startVoice(targetId) {
     } else {
       const input=$("#field-intent");
       if (input) input.value=transcript;
-      routeIntent(transcript);
+      askAgent(transcript);
     }
   };
   recognition.onerror=event=>notify(event.error==="not-allowed"?"El micrófono no tiene permiso. Puedes escribir tu respuesta.":"No pude entender el audio. Intenta otra vez o escribe.",true);
@@ -451,9 +514,11 @@ root.addEventListener("click",async event=>{
   if (action==="home") { state.flow=null; state.receipt=null; return renderHome(); }
   if (action==="logout") {
     try { await api("/api/auth/logout",{method:"POST"},false); } catch {}
-    state.user=null; state.scopes=[]; state.scope=null; state.flow=null; return showWelcome();
+    state.user=null; state.scopes=[]; state.scope=null; state.flow=null; state.assistant={messages:[],busy:false,suggestedFlow:null,provider:""}; state.myIntakes=[]; state.myIntakesLoaded=false; return showWelcome();
   }
-  if (action==="interpret") return routeIntent($("#field-intent")?.value||"");
+  if (action==="interpret") return askAgent($("#field-intent")?.value||"");
+  if (action==="ask-agent") return askAgent();
+  if (button.dataset.agentFlow) return startFlow(button.dataset.agentFlow);
   if (action==="listen-intent") return startVoice(null);
   if (action==="listen-answer") return startVoice("field-answer");
   if (action==="speak-step") return speak(currentStep().label+". "+currentStep().help);
@@ -481,7 +546,7 @@ root.addEventListener("click",async event=>{
 });
 root.addEventListener("keydown",event=>{
   if (event.key==="Enter" && event.target.id==="field-intent") {
-    event.preventDefault(); routeIntent(event.target.value);
+    event.preventDefault(); askAgent(event.target.value);
   }
 });
 void start();
