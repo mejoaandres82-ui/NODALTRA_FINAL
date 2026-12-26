@@ -51,7 +51,7 @@ Se añadió una capa inicial de handlers Day Zero para crear/consultar/editar ca
 
 - Las organizaciones pueden crear versiones de reglas; cada versión incluye jurisdicción, vigencia, dominio, evidencia requerida y condiciones de aplicabilidad.
 - Sólo se aceptan fuentes HTTPS bajo dominios oficiales *.gob.mx, identificador público y hash SHA-256 del snapshot que el autor declara haber capturado.
-- El autor no puede verificar su propia fuente. El autor tampoco puede aprobar/rechazar su versión; la aprobación requiere otro usuario.
+- El autor no puede verificar su propia fuente. El aprobador final debe ser una tercera persona, distinta del autor y de cualquier verificador de la fuente. Las decisiones son append-only.
 - Una versión enviada queda congelada. Para cambiarla se crea una nueva versión; las anteriores permanecen como historial.
 - El evaluador sólo procesa versiones aprobadas, con al menos una fuente verificada, en la jurisdicción y fecha de corte del caso.
 - El DSL está limitado a all con operadores eq e in sobre una lista allowlisted de campos de businessProfileSnapshot y taxProfileSnapshot. Campo faltante = unknown y bloquea readiness.
