@@ -30,7 +30,7 @@ Los endpoints nuevos son contratos de API. No implican que existan sus handlers,
 - La fuente contiene 18 tablas; el consolidado tenía 17.
 - La migración 0011 restaura `onboarding.accounting_templates`, con clave por organización, versión, payload de plan de cuentas/políticas y RLS + FORCE RLS.
 - Se restaura el índice `ix_open_inventory_item`.
-- Se identificaron 80 campos de la fuente ausentes en 10 tablas consolidadas. La migración 0011 los incorpora como columnas nullable, sin eliminar las columnas actuales.
+- Se identificaron 80 campos de la fuente ausentes en 11 tablas consolidadas. La migración 0011 los incorpora como columnas nullable, sin eliminar las columnas actuales.
 - No hay backfill automático de importes, fechas, IDs o documentos. En particular, no se convierten códigos a IDs, saldos desconocidos a cero, ni campos parecidos en equivalencias implícitas.
 - Se conserva el esquema consolidado existente (incluidos sus campos y restricciones) y se agregan los campos fuente para que las rutas futuras puedan capturar la información completa. Las equivalencias y reglas de obligatoriedad deben cerrarse en el servicio M28 y en pruebas de aceptación antes de activar el módulo.
 
