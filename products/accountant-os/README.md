@@ -8,14 +8,14 @@
 - Descubrimiento de membresías y entidades legales.
 - API de documentos: referencias HTTPS privadas al almacenamiento del cliente, listado filtrado y consulta de metadatos con permisos `document.read` / `document.read_own`.
 - Portal web en `apps/portal`: login OIDC/PKCE, workbench documental y circuito de alta de clientes por enlace de un solo uso, checklist inicial de 7 documentos, recepción por referencia externa, revisión del despacho y centro de alertas interno con vencimientos y escalamiento.
-- Migraciones PostgreSQL 0001–0010, incluyendo Continuous Update Intelligence (M27), Day Zero / ciclo de negocio (M28), seguridad/runtime, referencias documentales, intake, notificaciones e integración de eventos Agro.
+- Migraciones PostgreSQL 0001–0011, incluyendo Continuous Update Intelligence (M27), Day Zero / ciclo de negocio (M28), seguridad/runtime, referencias documentales, intake, notificaciones e integración de eventos Agro.
 - Pruebas PostgreSQL 17 de migraciones, esquema, RLS, aislamiento entre tenants, auditoría append-only y despacho idempotente de notificaciones.
 - Pruebas unitarias y typecheck de la API, más assertions PostgreSQL para invitaciones, notificaciones, RLS y privilegios mínimos.
 - Workflow de despliegue manual protegido por preflight de base dedicada, Hyperdrive y OIDC; R2 está fuera del alcance activo.
 
 ## Qué no está terminado
 
-El portal actual es una primera superficie documental, no el sistema contable completo. El onboarding de clientes por invitación y checklist documental está integrado en main y validado por CI. Todavía faltan la provisión inicial de la organización y del personal del despacho, envío automático de correo/WhatsApp/SMS y confirmaciones de entrega, verificación de permisos del proveedor de archivos, OCR/lectura documental, contabilización/asientos, cierres, impuestos, nómina y conectores SAT/CFDI/bancos/IMSS. La identidad real, base dedicada, Hyperdrive y hosting de producción aún no están conectados. Las alertas de vencimiento y revisión se entregan dentro del portal cada 15 minutos; la invitación se comparte copiando el enlace o abriendo WhatsApp. No se afirma que exista envío externo automático. R2 está deliberadamente desactivado y no es requisito del primer modo: el cliente conserva los archivos en su proveedor y Accountant OS registra únicamente referencias y metadatos. No usar enlaces públicos ni cargar datos reales hasta cerrar las puertas de identidad, base de datos, permisos y privacidad.
+El portal actual es una primera superficie documental, no el sistema contable completo. M27/M28 tienen especificación, contratos API y esquema PostgreSQL reconciliados, pero sus 25? endpoints aún no tienen handlers de runtime; no deben presentarse como funcionalidades operativas. La migración 0011 recupera 80 campos fuente como columnas nullable y sin backfill: las reglas de obligatoriedad, mapeos semánticos y servicios deben implementarse antes de activar Day Zero. El onboarding de clientes por invitación y checklist documental está integrado en main y validado por CI. Todavía faltan la provisión inicial de la organización y del personal del despacho, envío automático de correo/WhatsApp/SMS y confirmaciones de entrega, verificación de permisos del proveedor de archivos, OCR/lectura documental, contabilización/asientos, cierres, impuestos, nómina y conectores SAT/CFDI/bancos/IMSS. La identidad real, base dedicada, Hyperdrive y hosting de producción aún no están conectados. Las alertas de vencimiento y revisión se entregan dentro del portal cada 15 minutos; la invitación se comparte copiando el enlace o abriendo WhatsApp. No se afirma que exista envío externo automático. R2 está deliberadamente desactivado y no es requisito del primer modo: el cliente conserva los archivos en su proveedor y Accountant OS registra únicamente referencias y metadatos. No usar enlaces públicos ni cargar datos reales hasta cerrar las puertas de identidad, base de datos, permisos y privacidad.
 
 ## Fuentes y especificaciones
 
@@ -35,11 +35,11 @@ npm run typecheck
 npm test
 ```
 
-En PostgreSQL 17, consulta el workflow `.github/workflows/postgres-migrations.yml` para la secuencia ordenada y pruebas de aislamiento.
+En PostgreSQL 17, consulta el workflow raíz `.github/workflows/nodaltra-imported-products.yml`, que aplica migrations 0001–0011 y ejecuta pruebas de aislamiento, RLS y reconciliación de la fuente v4. El backup/restore sintético también se valida en CI.
 
 ## Despliegue controlado
 
-Consulta [docs/PRODUCTION_LAUNCH.md](docs/PRODUCTION_LAUNCH.md). El deploy de producción es manual; necesita un PostgreSQL dedicado vacío, Hyperdrive dedicado y un proveedor OIDC real; el modo actual no usa R2. No reutilizar la base de otro Worker. CI verde no equivale a certificación contable ni autorización de producción.
+Los workflows activos están en la raíz: `.github/workflows/deploy-accounting-staging.yml` y `.github/workflows/deploy-accounting-api.yml`. Ambos son `workflow_dispatch`, exigen confirmación booleana y usan los GitHub Environments `staging` y `production`. Consulta [docs/PRODUCTION_LAUNCH.md](docs/PRODUCTION_LAUNCH.md). El deploy de producción es manual; necesita un PostgreSQL dedicado vacío, Hyperdrive dedicado y un proveedor OIDC real; el modo actual no usa R2. No reutilizar la base de otro Worker. CI verde no equivale a certificación contable ni autorización de producción.
 
 
 ## Estrategia de startup 2027–2028
