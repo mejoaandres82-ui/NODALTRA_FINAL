@@ -72,7 +72,7 @@ Requiere:
 - Sesión autenticada válida.
 - Origin exactamente permitido por APP_ORIGIN.
 - Scope de organización y sucursal seleccionado.
-- Permiso específico field.intake.submit. La migración crea el rol Productor con solo ese permiso y agrega el permiso de envío a los roles owner/manager existentes. Las invitaciones Productor abren `/campo` directamente y caducan a los siete días; el destinatario debe tener una cuenta Supabase con correo verificado. El sistema genera el enlace para que el responsable lo comparta, pero aún no crea ni envía automáticamente cuentas.
+- Permiso específico field.intake.submit. La migración crea el rol Productor con solo ese permiso y agrega el permiso de envío a los roles owner/manager existentes. Las invitaciones Productor abren `/campo` directamente y caducan a los siete días. Si la persona aún no tiene cuenta, puede crearla desde la invitación mediante `POST /api/auth/signup`: el servidor comprueba token, correo invitado, tenant, sucursal activa, rol Productor, revocación y vencimiento antes de llamar a Supabase Auth. No existe registro público sin invitación. Supabase debe tener Confirm email y SMTP habilitados, y `APP_ORIGIN/campo` debe estar en Redirect URLs. La persona confirma su correo, vuelve a abrir el enlace original e inicia sesión; la membresía solo se crea al aceptar la invitación de un solo uso. NODALTRA no almacena contraseñas.
 - Rate limit de mutaciones existente de Cloudflare.
 
 El cuerpo acepta únicamente intakeId, intakeType y los campos de datos propios del flujo. El servidor:
