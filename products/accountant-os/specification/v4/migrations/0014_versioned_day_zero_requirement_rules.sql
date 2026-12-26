@@ -457,7 +457,8 @@ BEGIN
       RAISE EXCEPTION 'The API runtime may only create requirements from approved source-backed rule versions' USING ERRCODE='42501';
     END IF;
     IF NEW.applicability_status NOT IN ('required','unknown','not_applicable')
-       OR NEW.status IS DISTINCT FROM CASE WHEN NEW.applicability_status='unknown' THEN 'blocked' ELSE 'open' END
+       OR ((NEW.applicability_status='unknown' AND NEW.status <> 'blocked')
+       OR (NEW.applicability_status<>'unknown' AND NEW.status <> 'open'))
        OR NEW.applicability_evaluation->>'evaluationStatus' IS DISTINCT FROM NEW.applicability_status
        OR NEW.applicability_evaluation->>'ruleVersionId' IS DISTINCT FROM NEW.source_rule_version_id::text
        OR jsonb_typeof(NEW.applicability_evaluation->'missingProfileFields') IS DISTINCT FROM 'array'
@@ -546,7 +547,8 @@ BEGIN
       RAISE EXCEPTION 'Only untouched generated requirements may be re-evaluated' USING ERRCODE='42501';
     END IF;
     IF NEW.applicability_status NOT IN ('required','unknown','not_applicable')
-       OR NEW.status IS DISTINCT FROM CASE WHEN NEW.applicability_status='unknown' THEN 'blocked' ELSE 'open' END
+       OR ((NEW.applicability_status='unknown' AND NEW.status <> 'blocked')
+       OR (NEW.applicability_status<>'unknown' AND NEW.status <> 'open'))
        OR NEW.applicability_evaluation->>'evaluationStatus' IS DISTINCT FROM NEW.applicability_status
        OR NEW.applicability_evaluation->>'ruleVersionId' IS DISTINCT FROM NEW.source_rule_version_id::text
        OR jsonb_typeof(NEW.applicability_evaluation->'missingProfileFields') IS DISTINCT FROM 'array'
