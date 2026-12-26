@@ -17,6 +17,37 @@ describe("Mexico 2027 source-backed transition pack", () => {
     )).toBe(true);
   });
 
+  it("uses only official fixed government source hosts and preserves pending snapshot status", () => {
+    expect(new Set(MX_FISCAL_2027_SOURCES.map((source) => source.id)).size).toBe(MX_FISCAL_2027_SOURCES.length);
+    for (const source of MX_FISCAL_2027_SOURCES) {
+      const url = new URL(source.url);
+      expect(url.protocol).toBe("https:");
+      expect(url.hostname === "gob.mx" || url.hostname.endsWith(".gob.mx")
+        || url.hostname === "inegi.org.mx" || url.hostname === "www.inegi.org.mx").toBe(true);
+      expect(source.sourceStatus).toBe("official_reference_located_snapshot_pending");
+    }
+  });
+
+  it("preserves the large-company deduction factors and explicit AGAPES/Coordinados exclusion", () => {
+    const candidate = MX_FISCAL_2027_RULE_CANDIDATES.find(
+      (rule) => rule.id === "MX_LISR_2027_78A_F_LARGE_ENTITY_DEDUCTION_LIMITS"
+    );
+    expect(candidate?.conciseEffect).toContain("0.9900");
+    expect(candidate?.conciseEffect).toContain("0.9667");
+    expect(candidate?.conciseEffect).toContain("0.5000");
+    expect(candidate?.conciseEffect).toContain("AGAPES");
+    expect(candidate?.requiredFactsToVerify).toContain("chapter_viii_agapes_or_other_article_78e_exclusion_status");
+  });
+
+  it("captures platform seller withholding rates as creditable amounts, not final tax", () => {
+    const candidate = MX_FISCAL_2027_RULE_CANDIDATES.find(
+      (rule) => rule.id === "MX_LIF_2027_PLATFORM_CORPORATE_SELLER_ISR_WITHHOLDING"
+    );
+    expect(candidate?.conciseEffect).toContain("2.5%");
+    expect(candidate?.conciseEffect).toContain("20%");
+    expect(candidate?.conciseEffect).toContain("may be credited");
+  });
+
   it("records the 2027 laws as published in November 2026 and effective on January 1", () => {
     expect(MX_FISCAL_2027_SOURCES.find((source) => source.id === "DOF_LISR_REFORM_2027"))
       .toMatchObject({ publicationDate: "2026-11-13", effectiveFrom: "2027-01-01" });
@@ -115,6 +146,13 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
       .toThrow(/Professional eligibility/);
     expect(() => previewLif2027VatOption({ ...base, fullCalendarMonth: false }))
       .toThrow(/Professional eligibility/);
+  });
+
+  it("rejects unsupported regimes and does not assume every legal entity is RESICO", () => {
+    expect(() => previewLif2027VatOption({
+      ...base,
+      taxRegime: "AGAPES" as never
+    })).toThrow(/eligible RESICO tax chapters/);
   });
 
   it("routes withholding above the 7% amount to professional review without inventing a payable balance", () => {
