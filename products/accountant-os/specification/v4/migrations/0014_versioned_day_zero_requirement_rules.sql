@@ -170,10 +170,18 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,onboarding,platform
 AS $r$
+DECLARE
+  v_version_status text;
 BEGIN
   IF NEW.created_by IS DISTINCT FROM platform.current_user_id()
      OR NOT platform.has_permission('onboarding.rules.draft') THEN
     RAISE EXCEPTION 'Creating a requirement source requires the draft permission and authenticated actor ownership' USING ERRCODE='42501';
+  END IF;
+  SELECT status INTO v_version_status
+  FROM onboarding.requirement_rule_versions
+  WHERE organization_id=NEW.organization_id AND id=NEW.rule_version_id;
+  IF v_version_status IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'Sources may only be attached to a draft rule version' USING ERRCODE='42501';
   END IF;
   IF NEW.source_status <> 'pending_review' OR NEW.verified_by IS NOT NULL OR NEW.verified_at IS NOT NULL THEN
     RAISE EXCEPTION 'A new source citation must start pending independent review' USING ERRCODE='42501';
@@ -280,6 +288,13 @@ BEGIN
     IF NEW.reviewed_by IS NULL
        OR NEW.reviewed_by IS DISTINCT FROM platform.current_user_id()
        OR NEW.reviewed_by = OLD.created_by
+       OR EXISTS (
+         SELECT 1 FROM onboarding.requirement_rule_sources s
+         WHERE s.organization_id=OLD.organization_id
+           AND s.rule_version_id=OLD.id
+           AND s.source_status='verified'
+           AND s.verified_by=NEW.reviewed_by
+       )
        OR NEW.reviewed_at IS NULL THEN
       RAISE EXCEPTION 'Rule approval requires an independent authenticated reviewer' USING ERRCODE='42501';
     END IF;
@@ -324,8 +339,15 @@ BEGIN
   FROM onboarding.requirement_rule_versions
   WHERE organization_id=NEW.organization_id AND id=NEW.rule_version_id
   FOR UPDATE;
-  IF v_creator IS NULL OR v_status <> 'review_pending' OR NEW.reviewer_user_id=v_creator THEN
-    RAISE EXCEPTION 'Only a different reviewer may decide a submitted rule version' USING ERRCODE='42501';
+  IF v_creator IS NULL OR v_status <> 'review_pending' OR NEW.reviewer_user_id=v_creator
+     OR EXISTS (
+       SELECT 1 FROM onboarding.requirement_rule_sources s
+       WHERE s.organization_id=NEW.organization_id
+         AND s.rule_version_id=NEW.rule_version_id
+         AND s.source_status='verified'
+         AND s.verified_by=NEW.reviewer_user_id
+     ) THEN
+    RAISE EXCEPTION 'Only a reviewer distinct from the author and source verifier may decide a submitted rule version' USING ERRCODE='42501';
   END IF;
   RETURN NEW;
 END;
@@ -385,8 +407,9 @@ GRANT INSERT (
   applicability_evaluation
 ) ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
 
-GRANT UPDATE (is_blocking,updated_at)
-  ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
+GRANT UPDATE (
+  applicability_status,status,is_blocking,not_applicable_reason,applicability_evaluation,updated_at
+) ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
 
 CREATE OR REPLACE FUNCTION onboarding.guard_generated_requirement_insert()
 RETURNS trigger
@@ -448,6 +471,83 @@ CREATE TRIGGER trg_requirement_rule_approval_immutable
 BEFORE UPDATE OR DELETE ON onboarding.requirement_rule_approvals
 FOR EACH ROW EXECUTE FUNCTION onboarding.prevent_requirement_rule_approval_mutation();
 
+CREATE OR REPLACE FUNCTION onboarding.prevent_runtime_requirement_verification()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $r$
+BEGIN
+  IF pg_has_role(session_user,'nodaltra_api_runtime','member')
+     AND NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.status='submitted'
+       AND platform.has_permission('onboarding.evidence.submit') THEN
+      RETURN NEW;
+    END IF;
+    IF OLD.status IN ('open','blocked')
+       AND NEW.status IN ('open','blocked')
+       AND platform.has_permission('onboarding.requirements.evaluate')
+       AND OLD.evidence_refs='[]'::jsonb
+       AND NEW.evidence_refs='[]'::jsonb
+       AND NEW.verified_by IS NULL
+       AND NEW.verified_at IS NULL THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Runtime may submit evidence or safely re-evaluate an untouched requirement, but cannot verify or waive it' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$r$;
+
+CREATE OR REPLACE FUNCTION onboarding.guard_generated_requirement_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $r$
+DECLARE
+  v_rule_status text;
+BEGIN
+  IF pg_has_role(session_user,'nodaltra_api_runtime','member') THEN
+    IF NOT platform.has_permission('onboarding.requirements.evaluate')
+       OR OLD.source_rule_version_id IS NULL
+       OR NEW.source_rule_version_id IS DISTINCT FROM OLD.source_rule_version_id
+       OR OLD.status NOT IN ('open','blocked')
+       OR OLD.evidence_refs <> '[]'::jsonb
+       OR OLD.verified_by IS NOT NULL OR OLD.verified_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Only untouched generated requirements may be re-evaluated' USING ERRCODE='42501';
+    END IF;
+    IF NEW.applicability_status NOT IN ('required','unknown','not_applicable')
+       OR NEW.status IS DISTINCT FROM CASE WHEN NEW.applicability_status='unknown' THEN 'blocked' ELSE 'open' END
+       OR NEW.applicability_evaluation->>'evaluationStatus' IS DISTINCT FROM NEW.applicability_status
+       OR NEW.applicability_evaluation->>'ruleVersionId' IS DISTINCT FROM NEW.source_rule_version_id::text
+       OR jsonb_typeof(NEW.applicability_evaluation->'missingProfileFields') IS DISTINCT FROM 'array'
+       OR NEW.evidence_refs <> OLD.evidence_refs
+       OR NEW.verified_by IS NOT NULL OR NEW.verified_at IS NOT NULL
+       OR (to_jsonb(NEW) - ARRAY['applicability_status','status','not_applicable_reason','applicability_evaluation','updated_at'])
+          IS DISTINCT FROM
+          (to_jsonb(OLD) - ARRAY['applicability_status','status','not_applicable_reason','applicability_evaluation','updated_at']) THEN
+      RAISE EXCEPTION 'Requirement re-evaluation may update only the applicability result while preserving submitted evidence and identity' USING ERRCODE='42501';
+    END IF;
+    SELECT status INTO v_rule_status
+    FROM onboarding.requirement_rule_versions
+    WHERE organization_id=NEW.organization_id AND id=NEW.source_rule_version_id;
+    IF v_rule_status IS DISTINCT FROM 'approved'
+       OR NOT EXISTS (
+         SELECT 1 FROM onboarding.requirement_rule_sources s
+         WHERE s.organization_id=NEW.organization_id
+           AND s.rule_version_id=NEW.source_rule_version_id
+           AND s.source_status='verified'
+       ) THEN
+      RAISE EXCEPTION 'Re-evaluation requires an approved rule and independently verified source' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$r$;
+
+CREATE TRIGGER trg_generated_requirement_update
+BEFORE UPDATE ON onboarding.onboarding_requirements
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_generated_requirement_update();
+
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_set_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_generated_requirement_insert() FROM PUBLIC;
@@ -455,5 +555,6 @@ REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_review() FROM PU
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_version_transition() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_approval_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.prevent_requirement_rule_approval_mutation() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.guard_generated_requirement_update() FROM PUBLIC;
 
 COMMIT;
