@@ -3,7 +3,7 @@
 ## Incorporado en GitHub
 
 - Blueprint maestro v4 y documentos consolidados de Day Zero, readiness, Decision Workbench, cutover, actualización continua y Update Control Tower.
-- Migraciones de trabajo SQL 0001–0010:
+- Migraciones de trabajo SQL 0001–0013:
   - 0001: esquema base (incluye corrección de constraint duplicado).
   - 0002: privilegios y posting controlado.
   - 0003: Continuous Update Intelligence / M27.
@@ -14,6 +14,9 @@
   - 0008: invitación de un solo uso e intake inicial.
   - 0009: notificaciones internas y escalamiento.
   - 0010: ingestión de eventos idempotentes desde NODALTRA Agro.
+  - 0011: reconciliación aditiva de campos/índices fuente M28 y `accounting_templates`.
+  - 0012: privilegios mínimos de runtime para captura Day Zero; estados draft/collecting forzados por triggers.
+  - 0013: referencia tenant-scoped a documento de balance de comprobación administrado por el cliente.
 - API Worker OIDC/JWKS: health, memberships, legal entities y recepción documental en cuarentena.
 - Pruebas PostgreSQL 17 de migraciones, esquema, RLS, aislamiento y auditoría.
 - Typecheck y pruebas unitarias de API.
@@ -39,6 +42,10 @@ La importación de las fuentes originales queda documentada en este repositorio;
 - Las migraciones 0003/0004 no son byte-equivalentes a los snapshots fuente; se reconciliaron sin reemplazo destructivo. M27 conserva sus 16 tablas y sus 11 políticas tenant RLS/FORCE RLS; se añaden ocho índices que faltaban. M28 recupera `accounting_templates`, completa 18 tablas y restituye 80 campos fuente mediante la migración aditiva 0011. Los campos reintroducidos quedan nullable y sin backfill automático hasta implementar el servicio y validar sus reglas de obligatoriedad. Detalle: `specification/v4/SOURCE_RECONCILIATION_REPORT.md`.
 - El validador versionado `validate_package_v4.py` es el gate v4. El `validate_package.py` no versionado conserva expectativas históricas; no usarlo como gate v4.
 
+## Alcance runtime M28 (primer corte)
+
+Se añadió una capa inicial de handlers Day Zero para crear/consultar/editar casos, enviar referencias documentales a requisitos ya existentes, registrar lotes de apertura en draft, capturar metadatos de registros externos sin verificarlos, crear mapeos de flujo en draft y consultar readiness fail-closed. La activación está deshabilitada (409). No se generan automáticamente requisitos legales, no se importan/concilián líneas ni se contabilizan saldos; M27 sigue sin handlers. Ver `docs/DAY_ZERO_RUNTIME_FOUNDATION.md`.
+
 ## Estado de runtime
 
 - Las PR de foundation API/M27/M28, ruta al primer cliente y pipeline de despliegue están integradas en `main`.
@@ -51,5 +58,5 @@ La importación de las fuentes originales queda documentada en este repositorio;
 
 No está completo el sistema contable de 28 módulos. Faltan portal/UI de clientes y contadores, posting contable, cierres, cálculo/impuestos, nómina, conectores SAT/CFDI/bancos/IMSS, escaneo antimalware, aceptación documental, pruebas golden contables, integración/E2E, prueba de restore, pentest, monitoreo operativo y revisión profesional.
 
-Consultar `docs/PRODUCTION_LAUNCH.md`. No introducir datos reales de clientes hasta cerrar los controles anteriores.
+Consultar `docs/PRODUCTION_LAUNCH.md`. No introducir datos reales de clientes hasta cerrar los controles anteriores. Las rutas M28 en draft no equivalen a un proceso Day Zero completo ni autorizado para operar.
 
