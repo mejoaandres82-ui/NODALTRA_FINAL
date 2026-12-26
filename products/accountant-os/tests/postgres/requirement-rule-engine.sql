@@ -19,6 +19,37 @@ BEGIN
     RAISE EXCEPTION 'Expected RLS + FORCE RLS on all four requirement-rule tables, found %',v_tables;
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='onboarding.onboarding_requirements'::regclass
+      AND conname='ck_onboarding_requirement_applicability_evaluation'
+  ) THEN
+    RAISE EXCEPTION 'Applicability evaluation evidence must be constrained to a JSON object';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE NOT tgisinternal
+      AND tgname='trg_requirement_rule_approval_immutable'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE NOT tgisinternal
+      AND tgname='trg_generated_requirement_update'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE NOT tgisinternal
+      AND tgname='trg_generated_requirement_insert'
+  ) THEN
+    RAISE EXCEPTION 'Missing append-only approval or source-backed requirement triggers';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_status','UPDATE')
+     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_evaluation','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','source_rule_version_id','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','verified_at','UPDATE') THEN
+    RAISE EXCEPTION 'Runtime may only update the constrained applicability result, not rule provenance or verification';
+  END IF;
+
   IF NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','SELECT')
      OR NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','SELECT')
      OR NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','SELECT')
