@@ -83,7 +83,7 @@ El cuerpo acepta únicamente intakeId, intakeType y los campos de datos propios 
 - inserta con parámetros SQL y devuelve un recibo;
 - utiliza el folio generado por el cliente como clave idempotente, acotada por tenant y sucursal; una colisión perteneciente a otra cuenta responde conflicto sin revelar el registro.
 
-El endpoint GET /api/field/intakes requiere team.manage y devuelve como máximo 100 solicitudes de la organización/sucursal activa. La consola administrativa muestra esta bandeja y el correo de contacto autorizado. RLS permite lectura al creador de cada solicitud y a miembros con team.manage dentro del tenant/sucursal; por ello, un operador sin team.manage no puede consultar solicitudes ajenas. No hay endpoint de cambio de estado en esta entrega. Los registros aceptados quedan con estado inicial received.
+El endpoint GET /api/field/intakes requiere team.manage y devuelve como máximo 100 solicitudes de la organización/sucursal activa. La consola administrativa muestra esta bandeja y el correo de contacto autorizado. RLS permite lectura al creador de cada solicitud y a miembros con team.manage dentro del tenant/sucursal; por ello, un operador sin team.manage no puede consultar solicitudes ajenas. La migración 035 agrega `nodaltra_field_intake_events`, un historial append-only. Los estados permitidos avanzan `received → reviewed → contacted → completed`; los gerentes pueden agregar un mensaje público en cada transición y el productor consulta su estado y último mensaje en `/api/field/my-intakes`. No se actualiza ni elimina la solicitud original.
 
 ## 8. Persistencia PostgreSQL y aislamiento
 
@@ -119,9 +119,15 @@ Acompaña no hace ninguna de las siguientes cosas:
 
 La pantalla de confirmación aclara que el envío es una solicitud para revisión y seguimiento, no una operación finalizada. El consentimiento identifica expresamente que también se comparte el nombre y correo verificado de la cuenta con el equipo de la organización.
 
-## 10. Evolución prevista de agentes
+## 10. Agente LLM inicial y evolución
 
-La primera entrega es un motor determinista de orientación. La evolución hacia agentes debe ser por capas:
+La integración inicial conecta Cloudflare Workers AI mediante `env.AI` y el modelo configurable `@cf/google/gemma-4-26b-a4b-it`. Se usa function calling con una lista cerrada de cuatro herramientas: referencias económicas, referencias pecuarias, consulta de solicitudes propias y sugerencia de formulario. La lista efectiva se filtra por permisos y se valida otra vez en el servidor antes de ejecutar cada herramienta.
+
+El modelo no tiene acceso SQL ni herramientas de publicación, contratos, pagos o contratación de transporte. El agente puede sugerir un formulario, nunca enviarlo. La interfaz conserva el consentimiento y la confirmación determinista. El historial de chat no se persiste en PostgreSQL. La API limita mensajes, tokens de salida, llamadas a herramientas, payloads, resultados y frecuencia de solicitudes. Cuando el binding o la inferencia no están disponibles, se usa un fallback determinista.
+
+El plan Free de Workers AI documenta 10,000 Neurons gratuitos al día, compartidos por cuenta. Esa cuota no representa conversaciones; el consumo depende del modelo y tokens y puede agotarse. La configuración remota de desarrollo consume cuota real. Ver `docs/NODALTRA_AGENT_ARCHITECTURE.md` y https://developers.cloudflare.com/workers-ai/platform/pricing/.
+
+La evolución hacia agentes debe ser por capas:
 
 1. **Guía de interfaz:** navegación, resaltado y explicación contextual.
 2. **Comprensión de intención:** clasificar solicitudes en flujos permitidos, pedir aclaración y detectar datos faltantes.
@@ -129,6 +135,7 @@ La primera entrega es un motor determinista de orientación. La evolución hacia
 4. **Herramientas autorizadas:** catálogo y funciones de dominio por API, con RBAC, validación y auditoría.
 5. **Modelo conversacional opcional:** adaptador desacoplado del proveedor, con presupuesto, límites, redacción de PII y evaluación de respuestas.
 6. **Escalamiento humano:** transferir casos ambiguos, sensibles o fuera del alcance a un responsable identificado.
+7. **Persistencia/orquestación avanzada:** adoptar Cloudflare Agents para estado durable por proceso o LangGraph.js para workflows con checkpoints solo cuando el volumen y la complejidad lo justifiquen. No instalar frameworks por adelantado.
 
 El modelo nunca será fuente de verdad ni podrá acceder directamente a la base de datos. Las acciones sensibles seguirán requiriendo confirmación humana explícita.
 
@@ -138,7 +145,9 @@ El modelo nunca será fuente de verdad ni podrá acceder directamente a la base 
 - validación de tipos, UUID, unidades, cantidades, fechas y tamaño;
 - normalización de cadenas y descarte de atributos no autorizados;
 - almacenamiento SQL parametrizado, folios idempotentes y conflictos;
-- rate limiting de la ruta de escritura;
+- rate limiting de la ruta de escritura y endpoint LLM con límite dedicado;
+- tool allowlist por permisos de sesión y fallback determinista cuando AI no está disponible;
+- transiciones secuenciales, RLS y eventos inmutables para seguimiento de solicitudes;
 - verificación de sintaxis del módulo de validación;
 - build de Worker y presupuesto de assets a través del workflow existente.
 
@@ -163,7 +172,7 @@ Probar con personas de distintas edades, comunidades y niveles de experiencia di
 ## 12. Despliegue y estado
 
 - Trabajo aislado en feat/nodaltra-acompana-field-guidance.
-- La migración 034 debe pasar el workflow de integración PostgreSQL antes de considerarse válida.
+- Las migraciones 034 y 035 deben pasar el workflow de integración PostgreSQL antes de considerarse válidas.
 - La rama no debe desplegar automáticamente a producción.
 - No se declara aplicado el esquema en Supabase ni publicado el Worker hasta ejecutar un despliegue manual aprobado y pruebas contra un entorno separado.
 - La entrega no se considera lista para piloto hasta validar autorización real, aislamiento RLS, restauración, usabilidad y canal de seguimiento de solicitudes.
