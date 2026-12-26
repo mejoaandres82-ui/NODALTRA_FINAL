@@ -135,6 +135,13 @@ BEGIN
     RAISE EXCEPTION 'Generated requirements must reference a real immutable rule version';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname='onboarding' AND indexname='ix_requirement_rule_sets_jurisdiction'
+  ) THEN
+    RAISE EXCEPTION 'Requirement rules need a tenant/jurisdiction lookup index';
+  END IF;
+
   SELECT count(*) INTO v_permissions
   FROM security.role_permissions
   WHERE (role_key='accountant' AND permission_key IN (
