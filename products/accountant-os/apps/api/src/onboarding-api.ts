@@ -363,7 +363,13 @@ export async function getOpeningReconciliations(request: Request, env: Env, orgI
 
 async function evaluateReadiness(tx: any, organizationId: string, caseId: string) {
   const requirementRows = await tx.unsafe(
-    "SELECT id,requirement_key,title,applicability_status,status,is_blocking FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY requirement_key",
+    "SELECT r.id,r.requirement_key,r.title,r.applicability_status,r.status,r.is_blocking,r.source_rule_version_id," +
+    "rv.status AS source_rule_status," +
+    "EXISTS (SELECT 1 FROM onboarding.requirement_rule_sources s WHERE s.organization_id=r.organization_id " +
+    "AND s.rule_version_id=r.source_rule_version_id AND s.source_status='verified') AS source_rule_has_verified_source " +
+    "FROM onboarding.onboarding_requirements r LEFT JOIN onboarding.requirement_rule_versions rv " +
+    "ON rv.organization_id=r.organization_id AND rv.id=r.source_rule_version_id " +
+    "WHERE r.organization_id=$1::uuid AND r.onboarding_case_id=$2::uuid ORDER BY r.requirement_key",
     [organizationId, caseId]
   );
   const checks = await tx.unsafe(
@@ -381,12 +387,18 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
   const blockers: { key: string; reason: string; resourceId?: string }[] = [];
   if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No profile-specific requirements have been generated; automatic legal applicability is not enabled." });
   for (const req of requirementRows) {
-    if (req.is_blocking === true && req.applicability_status === "unknown") {
-      blockers.push({ key: "REQUIREMENT_APPLICABILITY_UNKNOWN", reason: "Applicability requires professional review: " + req.title, resourceId: String(req.id) });
-    } else if (req.is_blocking === true && req.applicability_status !== "not_applicable" && req.status !== "verified" && req.status !== "waived_with_approval") {
+    if (req.applicability_status === "unknown") {
+      // Missing profile data must never be interpreted as not applicable.
+      blockers.push({ key: "REQUIREMENT_APPLICABILITY_UNKNOWN", reason: "Applicability cannot be determined because required profile data is missing: " + req.title, resourceId: String(req.id) });
+    } else if (req.applicability_status === "not_applicable") {
+      const sourceBackedDecision = Boolean(req.source_rule_version_id)
+        && req.source_rule_status === "approved"
+        && req.source_rule_has_verified_source === true;
+      if (!sourceBackedDecision && req.status !== "waived_with_approval") {
+        blockers.push({ key: "REQUIREMENT_WAIVER_NOT_APPROVED", reason: "Not-applicable status requires a currently approved source-backed rule or an independent waiver: " + req.title, resourceId: String(req.id) });
+      }
+    } else if (req.is_blocking === true && req.status !== "verified" && req.status !== "waived_with_approval") {
       blockers.push({ key: "REQUIREMENT_NOT_VERIFIED", reason: "Required evidence is not verified: " + req.title, resourceId: String(req.id) });
-    } else if (req.applicability_status === "not_applicable" && req.status !== "waived_with_approval") {
-      blockers.push({ key: "REQUIREMENT_WAIVER_NOT_APPROVED", reason: "Not-applicable status requires an approved waiver: " + req.title, resourceId: String(req.id) });
     }
   }
   if (!checks.length) blockers.push({ key: "READINESS_RULES_NOT_CONFIGURED", reason: "No Day Zero readiness checks have been generated for this entity profile." });
@@ -412,8 +424,8 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
     blockers,
     counts: { requirements: requirementRows.length, readinessChecks: checks.length, openingBalanceBatches: batches.length, businessFlowMappings: flows.length },
     limitations: [
-      "M28 profile-specific requirement generation is not yet implemented.",
-      "The readiness rule engine and human verification/waiver workflow are not yet implemented.",
+      "Requirement generation uses only tenant-authored versions with independently verified official sources and independent reviewer approval; no legal requirements are preloaded or inferred by AI.",
+      "Evidence verification and waivers still require a separate professional review workflow.",
       "Opening-balance line import, balancing and accounting posting are not available in this runtime release.",
       "Activation remains disabled until all release gates and professional approvals are implemented."
     ]
