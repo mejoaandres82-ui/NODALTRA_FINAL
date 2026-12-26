@@ -475,8 +475,12 @@ export function previewRfa2026Rule12(input: Rfa12PreviewInput) {
     { key: "livestockFeedCents", amountCents: feed },
     { key: "minorExpenseAdjustedCents", amountCents: minorAdjusted }
   ];
-  const eligibleExpenseTotal = categories.reduce((sum, item) => sum + item.amountCents, 0);
-  const incomeCap = Math.floor(totalOwnIncome / 10);
+  const eligibleExpenseTotalBig = categories.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+  if (eligibleExpenseTotalBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError("Eligible expense total exceeds the safe calculation range.");
+  }
+  const eligibleExpenseTotal = Number(eligibleExpenseTotalBig);
+  const incomeCap = Number(BigInt(totalOwnIncome) / 10n);
   const annualCap = 80000000;
   const ruleCap = Math.min(incomeCap, annualCap);
   const availableBase = Math.max(0, annualAccruedIncome - otherDeductions);
