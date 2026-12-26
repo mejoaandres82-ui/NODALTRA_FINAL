@@ -172,7 +172,7 @@ La ruta `GET /api/agro/livestock?state=MX-QRO` es de solo lectura, requiere sesi
 La ruta `/campo` sirve una experiencia móvil simplificada y separada de la consola operativa `/`. Reutiliza la sesión Supabase Auth, memberships, scope multiempresa y PostgreSQL del Worker; no crea otro sistema de identidad ni otra base.
 
 Primera entrega:
-- Cuatro tareas en lenguaje cotidiano: preparar una solicitud de venta, registrar producción, solicitar transporte y pedir ayuda.
+- Cuatro tareas en lenguaje cotidiano: preparar una solicitud de venta, compartir producción para revisión, solicitar transporte y pedir ayuda.
 - Flujos paso a paso, una pregunta por pantalla, controles grandes, progreso, volver, omitir datos opcionales y resumen antes del envío.
 - Resaltado de la respuesta activa con «Muéstrame dónde tocar» y lectura de instrucciones mediante SpeechSynthesis del navegador.
 - Dictado opcional mediante Web Speech Recognition si el navegador lo soporta y la persona pulsa el botón. Disponibilidad/procesamiento depende del navegador y su proveedor; NODALTRA no conserva grabaciones.
@@ -180,9 +180,9 @@ Primera entrega:
 - El envío requiere consentimiento. Se comparte nombre y correo verificado de la cuenta con la organización para seguimiento.
 
 Acceso y seguimiento:
-- La migración `034_field_assistance_intakes.sql` crea `nodaltra_field_intakes`, el permiso `field.intake.submit` y el rol `producer` con únicamente ese permiso. Los roles `owner` y `manager` existentes reciben el permiso de envío.
+- La migración `034_field_assistance_intakes.sql` crea `nodaltra_field_intakes`, el permiso `field.intake.submit` y el rol `producer` con acceso mínimo de envío. La migración 035 añade `agro.reference.read` para consultar referencias públicas; el rol no recibe permisos operativos ni administrativos. Los roles `owner` y `manager` existentes reciben el permiso de envío.
 - `POST /api/field/intakes` exige sesión, correo Supabase verificado, Origin permitido, scope activo y `field.intake.submit`. Tenant, sucursal y usuario se derivan de la sesión/scope; nunca del JSON del navegador.
-- `GET /api/field/intakes` requiere `team.manage`; la consola muestra la bandeja «Solicitudes de campo» solo a usuarios con ese permiso, limitada a tenant/sucursal.
+- `GET /api/field/intakes` requiere `team.manage`; la consola muestra la bandeja «Solicitudes de campo» solo a usuarios con ese permiso, limitada a tenant/sucursal. `GET /api/field/my-intakes` devuelve únicamente solicitudes propias y el último estado/mensaje público.
 - RLS permite que cada productor lea sus propios envíos y que usuarios con `team.manage` revisen las solicitudes de su alcance. El rol Productor no puede consultar solicitudes ajenas ni administrar operaciones.
 - Las invitaciones con rol Productor abren `/campo` directamente. El responsable comparte manualmente el enlace generado; este caduca a los siete días y solo puede usarse una vez. La invitación no crea ni envía automáticamente una cuenta: el destinatario debe tener una cuenta Supabase con correo verificado.
 
