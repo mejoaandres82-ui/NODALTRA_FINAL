@@ -1,0 +1,322 @@
+-- NODALTRA Accounting OS — versioned, source-backed Day Zero requirement rules.
+-- Rules are tenant-authored; no statutory requirements are seeded or inferred.
+-- Independent source verification and independent reviewer approval are mandatory.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS onboarding.requirement_rule_sets (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  organization_id uuid NOT NULL REFERENCES tenancy.organizations(id),
+  rule_key text NOT NULL,
+  jurisdiction_code text NOT NULL,
+  created_by uuid NOT NULL REFERENCES identity.users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_requirement_rule_sets_org_id UNIQUE (organization_id,id),
+  CONSTRAINT uq_requirement_rule_sets_key UNIQUE (organization_id,rule_key,jurisdiction_code),
+  CONSTRAINT ck_requirement_rule_sets_key CHECK (rule_key ~ '^[a-z][a-z0-9_]{2,63}$'),
+  CONSTRAINT ck_requirement_rule_sets_jurisdiction CHECK (jurisdiction_code ~ '^[A-Z0-9][A-Z0-9._-]{1,31}$')
+);
+
+CREATE TABLE IF NOT EXISTS onboarding.requirement_rule_versions (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  organization_id uuid NOT NULL,
+  rule_set_id uuid NOT NULL,
+  version_no integer NOT NULL CHECK (version_no > 0),
+  requirement_title text NOT NULL,
+  requirement_domain text NOT NULL,
+  owner_role text,
+  is_blocking boolean NOT NULL DEFAULT true,
+  applicability_expression jsonb NOT NULL,
+  required_evidence_types jsonb NOT NULL DEFAULT '[]'::jsonb,
+  effective_from date NOT NULL,
+  effective_to date,
+  status text NOT NULL DEFAULT 'draft'
+    CHECK (status IN ('draft','review_pending','approved','rejected')),
+  created_by uuid NOT NULL REFERENCES identity.users(id),
+  reviewed_by uuid REFERENCES identity.users(id),
+  reviewed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_requirement_rule_versions_org_id UNIQUE (organization_id,id),
+  CONSTRAINT uq_requirement_rule_versions_no UNIQUE (organization_id,rule_set_id,version_no),
+  CONSTRAINT fk_requirement_rule_version_set FOREIGN KEY (organization_id,rule_set_id)
+    REFERENCES onboarding.requirement_rule_sets(organization_id,id),
+  CONSTRAINT ck_requirement_rule_version_title CHECK (length(btrim(requirement_title)) BETWEEN 3 AND 240),
+  CONSTRAINT ck_requirement_rule_version_domain CHECK (requirement_domain ~ '^[a-z][a-z0-9_]{1,47}$'),
+  CONSTRAINT ck_requirement_rule_expression_object CHECK (jsonb_typeof(applicability_expression)='object'),
+  CONSTRAINT ck_requirement_rule_evidence_array CHECK (jsonb_typeof(required_evidence_types)='array'),
+  CONSTRAINT ck_requirement_rule_version_dates CHECK (effective_to IS NULL OR effective_to >= effective_from),
+  CONSTRAINT ck_requirement_rule_review_metadata CHECK (
+    (status IN ('draft','review_pending') AND reviewed_by IS NULL AND reviewed_at IS NULL)
+    OR (status IN ('approved','rejected') AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS onboarding.requirement_rule_sources (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  organization_id uuid NOT NULL,
+  rule_version_id uuid NOT NULL,
+  authority_name text NOT NULL,
+  authority_reference text NOT NULL,
+  source_url text NOT NULL,
+  source_snapshot_sha256 char(64) NOT NULL,
+  source_status text NOT NULL DEFAULT 'pending_review'
+    CHECK (source_status IN ('pending_review','verified','rejected')),
+  verified_by uuid REFERENCES identity.users(id),
+  verified_at timestamptz,
+  verification_note text,
+  created_by uuid NOT NULL REFERENCES identity.users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_requirement_rule_sources_org_id UNIQUE (organization_id,id),
+  CONSTRAINT fk_requirement_rule_source_version FOREIGN KEY (organization_id,rule_version_id)
+    REFERENCES onboarding.requirement_rule_versions(organization_id,id),
+  CONSTRAINT ck_requirement_rule_source_authority CHECK (length(btrim(authority_name)) BETWEEN 2 AND 160),
+  CONSTRAINT ck_requirement_rule_source_reference CHECK (length(btrim(authority_reference)) BETWEEN 2 AND 240),
+  CONSTRAINT ck_requirement_rule_source_url CHECK (
+    source_url ~* '^https://([a-z0-9-]+\.)*gob\.mx(/[^[:space:]#?]*)?$'
+  ),
+  CONSTRAINT ck_requirement_rule_source_sha CHECK (source_snapshot_sha256 ~ '^[a-f0-9]{64}$'),
+  CONSTRAINT ck_requirement_rule_source_verification CHECK (
+    (source_status='pending_review' AND verified_by IS NULL AND verified_at IS NULL)
+    OR (source_status IN ('verified','rejected') AND verified_by IS NOT NULL AND verified_at IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS onboarding.requirement_rule_approvals (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  organization_id uuid NOT NULL,
+  rule_version_id uuid NOT NULL,
+  reviewer_user_id uuid NOT NULL REFERENCES identity.users(id),
+  decision text NOT NULL CHECK (decision IN ('approve','reject')),
+  rationale text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT fk_requirement_rule_approval_version FOREIGN KEY (organization_id,rule_version_id)
+    REFERENCES onboarding.requirement_rule_versions(organization_id,id),
+  CONSTRAINT uq_requirement_rule_approval_version UNIQUE (organization_id,rule_version_id),
+  CONSTRAINT ck_requirement_rule_approval_rationale CHECK (length(btrim(rationale)) >= 15)
+);
+
+ALTER TABLE onboarding.requirement_rule_sets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE onboarding.requirement_rule_sets FORCE ROW LEVEL SECURITY;
+CREATE POLICY pol_requirement_rule_sets_tenant ON onboarding.requirement_rule_sets
+  USING (organization_id=platform.current_organization_id())
+  WITH CHECK (organization_id=platform.current_organization_id());
+
+ALTER TABLE onboarding.requirement_rule_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE onboarding.requirement_rule_versions FORCE ROW LEVEL SECURITY;
+CREATE POLICY pol_requirement_rule_versions_tenant ON onboarding.requirement_rule_versions
+  USING (organization_id=platform.current_organization_id())
+  WITH CHECK (organization_id=platform.current_organization_id());
+
+ALTER TABLE onboarding.requirement_rule_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE onboarding.requirement_rule_sources FORCE ROW LEVEL SECURITY;
+CREATE POLICY pol_requirement_rule_sources_tenant ON onboarding.requirement_rule_sources
+  USING (organization_id=platform.current_organization_id())
+  WITH CHECK (organization_id=platform.current_organization_id());
+
+ALTER TABLE onboarding.requirement_rule_approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE onboarding.requirement_rule_approvals FORCE ROW LEVEL SECURITY;
+CREATE POLICY pol_requirement_rule_approvals_tenant ON onboarding.requirement_rule_approvals
+  USING (organization_id=platform.current_organization_id())
+  WITH CHECK (organization_id=platform.current_organization_id());
+
+CREATE INDEX IF NOT EXISTS ix_requirement_rule_versions_status
+  ON onboarding.requirement_rule_versions(organization_id,rule_set_id,status,version_no DESC);
+CREATE INDEX IF NOT EXISTS ix_requirement_rule_sources_status
+  ON onboarding.requirement_rule_sources(organization_id,rule_version_id,source_status);
+CREATE INDEX IF NOT EXISTS ix_requirement_rule_approvals_reviewer
+  ON onboarding.requirement_rule_approvals(organization_id,reviewer_user_id,created_at DESC);
+
+-- Evidence sources are immutable once reviewed. The person verifying a source
+-- must be authenticated, distinct from its creator, and explicitly permissioned by the API.
+CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_source_review()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $$
+BEGIN
+  IF OLD.source_status <> 'pending_review' THEN
+    RAISE EXCEPTION 'Reviewed rule sources are immutable' USING ERRCODE='42501';
+  END IF;
+  IF NEW.source_status NOT IN ('verified','rejected')
+     OR NEW.verified_by IS DISTINCT FROM platform.current_user_id()
+     OR NEW.verified_by IS NULL
+     OR NEW.verified_by = OLD.created_by
+     OR NEW.verified_at IS NULL
+     OR length(btrim(coalesce(NEW.verification_note,''))) < 15 THEN
+    RAISE EXCEPTION 'Rule source review requires an independent reviewer, timestamp and rationale' USING ERRCODE='42501';
+  END IF;
+  IF (to_jsonb(NEW) - ARRAY['source_status','verified_by','verified_at','verification_note'])
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - ARRAY['source_status','verified_by','verified_at','verification_note']) THEN
+    RAISE EXCEPTION 'Source citation metadata cannot be changed during verification' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_requirement_rule_source_review
+BEFORE UPDATE ON onboarding.requirement_rule_sources
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_requirement_rule_source_review();
+
+-- Versions can be edited only while draft. Submission requires at least one
+-- independently verified official source. A review_pending version is immutable.
+CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_version_transition()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $$
+DECLARE
+  v_verified_sources integer;
+  v_approval_decision text;
+  v_approval_reviewer uuid;
+BEGIN
+  IF TG_OP='INSERT' THEN
+    IF NEW.status <> 'draft' OR NEW.created_by IS DISTINCT FROM platform.current_user_id() THEN
+      RAISE EXCEPTION 'Requirement rule versions must begin as actor-owned drafts' USING ERRCODE='42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.status='draft' AND NEW.status='draft' THEN
+    IF NEW.created_by IS DISTINCT FROM OLD.created_by
+       OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+       OR NEW.rule_set_id IS DISTINCT FROM OLD.rule_set_id
+       OR NEW.version_no IS DISTINCT FROM OLD.version_no THEN
+      RAISE EXCEPTION 'Requirement rule version identity is immutable' USING ERRCODE='42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.status='draft' AND NEW.status='review_pending' THEN
+    SELECT count(*) INTO v_verified_sources
+    FROM onboarding.requirement_rule_sources s
+    WHERE s.organization_id=OLD.organization_id
+      AND s.rule_version_id=OLD.id
+      AND s.source_status='verified'
+      AND s.verified_by IS DISTINCT FROM OLD.created_by;
+    IF v_verified_sources < 1 THEN
+      RAISE EXCEPTION 'At least one independently verified official source is required before rule submission' USING ERRCODE='23514';
+    END IF;
+    IF (to_jsonb(NEW) - ARRAY['status','reviewed_by','reviewed_at','updated_at'])
+       IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['status','reviewed_by','reviewed_at','updated_at']) THEN
+      RAISE EXCEPTION 'Rule content is frozen when submitted for approval' USING ERRCODE='42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.status='review_pending' AND NEW.status IN ('approved','rejected') THEN
+    IF NEW.reviewed_by IS NULL
+       OR NEW.reviewed_by IS DISTINCT FROM platform.current_user_id()
+       OR NEW.reviewed_by = OLD.created_by
+       OR NEW.reviewed_at IS NULL THEN
+      RAISE EXCEPTION 'Rule approval requires an independent authenticated reviewer' USING ERRCODE='42501';
+    END IF;
+    SELECT a.decision,a.reviewer_user_id INTO v_approval_decision,v_approval_reviewer
+    FROM onboarding.requirement_rule_approvals a
+    WHERE a.organization_id=OLD.organization_id
+      AND a.rule_version_id=OLD.id;
+    IF v_approval_reviewer IS DISTINCT FROM NEW.reviewed_by
+       OR v_approval_decision IS DISTINCT FROM CASE WHEN NEW.status='approved' THEN 'approve' ELSE 'reject' END THEN
+      RAISE EXCEPTION 'A matching independent approval record is required for the rule decision' USING ERRCODE='23514';
+    END IF;
+    IF (to_jsonb(NEW) - ARRAY['status','reviewed_by','reviewed_at','updated_at'])
+       IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['status','reviewed_by','reviewed_at','updated_at']) THEN
+      RAISE EXCEPTION 'Rule content cannot change during approval' USING ERRCODE='42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Invalid requirement rule version state transition: % -> %',OLD.status,NEW.status USING ERRCODE='42501';
+END;
+$$;
+
+CREATE TRIGGER trg_requirement_rule_version_transition
+BEFORE INSERT OR UPDATE ON onboarding.requirement_rule_versions
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_requirement_rule_version_transition();
+
+CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_approval_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $$
+DECLARE
+  v_creator uuid;
+  v_status text;
+BEGIN
+  IF NEW.reviewer_user_id IS DISTINCT FROM platform.current_user_id() THEN
+    RAISE EXCEPTION 'Approval reviewer must match the authenticated database context' USING ERRCODE='42501';
+  END IF;
+  SELECT created_by,status INTO v_creator,v_status
+  FROM onboarding.requirement_rule_versions
+  WHERE organization_id=NEW.organization_id AND id=NEW.rule_version_id
+  FOR UPDATE;
+  IF v_creator IS NULL OR v_status <> 'review_pending' OR NEW.reviewer_user_id=v_creator THEN
+    RAISE EXCEPTION 'Only a different reviewer may decide a submitted rule version' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_requirement_rule_approval_insert
+BEFORE INSERT ON onboarding.requirement_rule_approvals
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_requirement_rule_approval_insert();
+
+-- Explicit role permissions; no role receives statutory source content by default.
+INSERT INTO security.role_permissions(role_key,permission_key,effect) VALUES
+  ('accountant','onboarding.rules.read','allow'),
+  ('accountant','onboarding.rules.draft','allow'),
+  ('accountant','onboarding.rules.submit','allow'),
+  ('accountant','onboarding.requirements.evaluate','allow'),
+  ('reviewer','onboarding.rules.read','allow'),
+  ('reviewer','onboarding.rules.source.verify','allow'),
+  ('reviewer','onboarding.rules.approve','allow'),
+  ('auditor','onboarding.rules.read','allow')
+ON CONFLICT(role_key,permission_key) DO UPDATE SET effect=EXCLUDED.effect;
+
+GRANT SELECT ON
+  onboarding.requirement_rule_sets,
+  onboarding.requirement_rule_versions,
+  onboarding.requirement_rule_sources,
+  onboarding.requirement_rule_approvals
+TO nodaltra_api_runtime;
+
+GRANT INSERT (organization_id,rule_key,jurisdiction_code,created_by)
+  ON onboarding.requirement_rule_sets TO nodaltra_api_runtime;
+
+GRANT INSERT (
+  organization_id,rule_set_id,version_no,requirement_title,requirement_domain,
+  owner_role,is_blocking,applicability_expression,required_evidence_types,
+  effective_from,effective_to,status,created_by
+) ON onboarding.requirement_rule_versions TO nodaltra_api_runtime;
+
+GRANT UPDATE (status,reviewed_by,reviewed_at,updated_at)
+  ON onboarding.requirement_rule_versions TO nodaltra_api_runtime;
+
+GRANT INSERT (
+  organization_id,rule_version_id,authority_name,authority_reference,source_url,
+  source_snapshot_sha256,source_status,created_by
+) ON onboarding.requirement_rule_sources TO nodaltra_api_runtime;
+
+GRANT UPDATE (source_status,verified_by,verified_at,verification_note)
+  ON onboarding.requirement_rule_sources TO nodaltra_api_runtime;
+
+GRANT INSERT (
+  organization_id,rule_version_id,reviewer_user_id,decision,rationale
+) ON onboarding.requirement_rule_approvals TO nodaltra_api_runtime;
+
+GRANT INSERT (
+  organization_id,onboarding_case_id,requirement_key,requirement_domain,title,
+  applicability_status,status,is_blocking,owner_role,source_authority_ref,
+  source_rule_version_id,required_evidence_types,evidence_refs,not_applicable_reason
+) ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
+
+GRANT UPDATE (is_blocking,updated_at)
+  ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
+
+REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_review() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_version_transition() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_approval_insert() FROM PUBLIC;
+
+COMMIT;
