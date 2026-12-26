@@ -29,10 +29,10 @@ All routes are scoped under `/api/v1/orgs/{orgId}`.
 
 ## Security and authorization
 
-Migrations 0012–0014 grant only the API operations needed for draft intake, read access, source verification and rule decisions. Rule authorship, source verification and approval are separated:
+Migrations 0012–0014 grant only the API operations needed for draft intake, read access, source verification and rule decisions. Rule authorship, source verification and final approval are three separate duties:
 - the author may create and submit a draft;
-- a different reviewer must verify an official source citation and its captured SHA-256 snapshot;
-- a reviewer distinct from the author must approve/reject the submitted version;
+- a second user must verify an official source citation and its captured SHA-256 snapshot;
+- a third user, distinct from both author and source verifier, must approve/reject the submitted version;
 - submitted and approved rule content is immutable; a change creates a new version;
 - source and approval history is append-only from the API runtime.
 The runtime role still cannot:
