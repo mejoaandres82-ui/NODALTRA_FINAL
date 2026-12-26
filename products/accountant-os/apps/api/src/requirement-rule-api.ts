@@ -260,11 +260,16 @@ export async function decideRequirementRuleVersion(request: Request, env: Env, o
       throw new HttpError(403, "RULE_AUTHOR_CANNOT_APPROVE", "The rule author cannot approve or reject their own version.");
     }
     const verifiedSources = await tx.unsafe(
-      "SELECT count(*)::integer AS count FROM onboarding.requirement_rule_sources WHERE organization_id=$1::uuid AND rule_version_id=$2::uuid AND source_status='verified'",
-      [organizationId, versionId]
+      "SELECT count(*)::integer AS count," +
+      "bool_or(verified_by=$3::uuid) AS reviewer_verified_source " +
+      "FROM onboarding.requirement_rule_sources WHERE organization_id=$1::uuid AND rule_version_id=$2::uuid AND source_status='verified'",
+      [organizationId, versionId, context.user_id]
     );
     if (Number(verifiedSources[0]?.count ?? 0) < 1) {
       throw new HttpError(409, "VERIFIED_SOURCE_REQUIRED", "The rule no longer has an independently verified official source.");
+    }
+    if (verifiedSources[0]?.reviewer_verified_source === true) {
+      throw new HttpError(403, "RULE_SOURCE_VERIFIER_CANNOT_APPROVE", "A user who verified a source for this rule cannot also approve or reject the rule version.");
     }
     await tx.unsafe(
       "INSERT INTO onboarding.requirement_rule_approvals (organization_id,rule_version_id,reviewer_user_id,decision,rationale) VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5)",
