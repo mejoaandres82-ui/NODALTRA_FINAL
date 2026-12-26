@@ -211,7 +211,7 @@ export async function listOnboardingRequirements(request: Request, env: Env, org
     onboardingCaseId: caseId,
     requirementsConfigured: result.length > 0,
     requirements: result,
-    message: result.length ? undefined : "No profile-specific requirements have been generated. The applicability engine is not yet enabled; readiness remains blocked."
+    message: result.length ? undefined : "No approved, source-backed requirement rule has generated this case's requirements yet; readiness remains blocked."
   });
 }
 
@@ -392,7 +392,7 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
     [organizationId, caseId]
   );
   const blockers: { key: string; reason: string; resourceId?: string }[] = [];
-  if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No profile-specific requirements have been generated; automatic legal applicability is not enabled." });
+  if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No approved source-backed requirement rule has generated this case's requirements." });
   for (const req of requirementRows) {
     const sourceBackedDecision = Boolean(req.source_rule_version_id)
       && req.source_rule_status === "approved"
