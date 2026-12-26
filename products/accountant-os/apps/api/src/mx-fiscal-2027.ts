@@ -257,7 +257,7 @@ export interface Lif2027VatOptionInput {
   annualIncomeEffectivelyReceivedCents: number;
   annualTangibleImportValueCents: number;
   taxableAmountsCollectedCents: number;
-  ordinaryVatTransferredCents: number;
+  ordinaryVatNetPayableAfterOrdinaryCreditsCents: number;
   inputVatPaidOrTransferredCents: number;
   vatWithheldDuringMonthCents: number;
   vatNoticeDeadlineMet: boolean;
@@ -271,7 +271,7 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
   const annualIncome = safeCents(input.annualIncomeEffectivelyReceivedCents, "annualIncomeEffectivelyReceivedCents");
   const imports = safeCents(input.annualTangibleImportValueCents, "annualTangibleImportValueCents");
   const collected = safeCents(input.taxableAmountsCollectedCents, "taxableAmountsCollectedCents");
-  const ordinaryVat = safeCents(input.ordinaryVatTransferredCents, "ordinaryVatTransferredCents");
+  const ordinaryVat = safeCents(input.ordinaryVatNetPayableAfterOrdinaryCreditsCents, "ordinaryVatNetPayableAfterOrdinaryCreditsCents");
   const inputVat = safeCents(input.inputVatPaidOrTransferredCents, "inputVatPaidOrTransferredCents");
   const withheld = safeCents(input.vatWithheldDuringMonthCents, "vatWithheldDuringMonthCents");
   const regimeCap = input.taxRegime === "PF_RESICO_113E" ? 500_000_000 : 5_000_000_000;
@@ -296,14 +296,36 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
     } as const;
   }
   const sevenPercentBeforeWithheld = BigInt(collected) * 7n / 100n;
-  if (BigInt(withheld) > sevenPercentBeforeWithheld) {
-    throw new RangeError("VAT withheld during the month cannot exceed the 7% preview amount.");
-  }
   if (sevenPercentBeforeWithheld > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new RangeError("7% VAT preview exceeds the safe calculation range.");
   }
-  const optionVat = Number(sevenPercentBeforeWithheld - BigInt(withheld));
   const withheldTotal = Number(sevenPercentBeforeWithheld);
+  if (BigInt(withheld) > sevenPercentBeforeWithheld) {
+    return {
+      currencyCode: "MXN",
+      fiscalYear: 2027,
+      calculationMode: "professional_review_required",
+      potentiallyEligible: true,
+      regimeIncomeCapCents: regimeCap,
+      regimeIncomeCapLabel: regimeCapLabel,
+      annualIncomeEffectivelyReceivedCents: annualIncome,
+      annualTangibleImportValueCents: imports,
+      taxableAmountsCollectedCents: collected,
+      sevenPercentVatBeforeWithheldCents: withheldTotal,
+      vatWithheldDuringMonthCents: withheld,
+      estimatedDefinitiveVatAfterWithheldCents: null,
+      ordinaryVatWorksheetAmountCents: ordinaryVat,
+      inputVatPaidOrTransferredCents: inputVat,
+      inputVatCreditedUnderOptionCents: 0,
+      inputVatNotCreditedUnderOptionCents: inputVat,
+      reviewRequired: true,
+      reviewReason: "VAT withheld exceeds the 7% arithmetic base; determine the statutory treatment of the excess before any amount is displayed as payable.",
+      recommendationMade: false,
+      taxElectionPerformed: false,
+      filingPerformed: false
+    } as const;
+  }
+  const optionVat = Number(sevenPercentBeforeWithheld - BigInt(withheld));
   return {
     currencyCode: "MXN",
     fiscalYear: 2027,
@@ -317,7 +339,7 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
     sevenPercentVatBeforeWithheldCents: withheldTotal,
     vatWithheldDuringMonthCents: withheld,
     estimatedDefinitiveVatAfterWithheldCents: optionVat,
-    ordinaryVatWorksheetAmountCents: ordinaryVat,
+    ordinaryVatNetPayableAfterOrdinaryCreditsCents: ordinaryVat,
     inputVatPaidOrTransferredCents: inputVat,
     inputVatCreditedUnderOptionCents: 0,
     inputVatNotCreditedUnderOptionCents: inputVat,
