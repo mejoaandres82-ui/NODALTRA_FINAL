@@ -153,7 +153,12 @@ El modelo nunca será fuente de verdad ni podrá acceder directamente a la base 
 
 ### Pruebas manuales requeridas antes del piloto
 1. Abrir /campo con sesión activa y sin sesión.
-2. Enviar una solicitud y verificar que su nombre/correo aparecen solo para el equipo con team.manage.
+2. Crear una invitación con rol Productor, abrir el enlace en una ventana privada y verificar que solo aparece el alta cuando el fragmento contiene una invitación.
+3. Intentar el alta con un correo distinto, una invitación vencida, revocada, ya usada, de otro tenant/sucursal o con rol distinto de Productor; verificar que Supabase Auth no recibe la solicitud de registro.
+4. Crear una cuenta con una invitación válida; comprobar que NODALTRA no inicia sesión ni crea membresía antes de la confirmación de correo.
+5. Confirmar el correo desde el mensaje enviado por Supabase, reabrir el enlace original de invitación, iniciar sesión y verificar que la aceptación crea una única membresía y un único role binding Productor.
+6. Verificar rechazo de contraseña menor de 12 caracteres y límite de cinco registros por minuto/IP en /api/auth/signup.
+7. Enviar una solicitud y verificar que su nombre/correo aparecen solo para el equipo con team.manage.
 3. Verificar que un operador con operations.manage pero sin team.manage no puede consultar la bandeja ni leer solicitudes ajenas.
 4. Verificar que un gerente con team.manage solo ve solicitudes de su tenant y sucursal.
 5. Iniciar sesión y seleccionar scope si existe más de una organización/sucursal.
