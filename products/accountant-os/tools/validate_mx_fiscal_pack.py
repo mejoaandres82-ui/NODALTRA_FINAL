@@ -97,7 +97,7 @@ require('snapshot pending' in doc.lower() or 'snapshot' in doc.lower(),
 
 if errors:
     print("RESULT=FAIL")
-    print("\\n".join(errors))
+    print("\n".join(errors))
     sys.exit(1)
 
 print("RESULT=PASS_STATIC_ONLY")
