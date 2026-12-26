@@ -35,7 +35,7 @@ describe("Mexico 2027 source-backed transition pack", () => {
     );
     expect(candidate?.conciseEffect).toContain("0.9900");
     expect(candidate?.conciseEffect).toContain("0.9667");
-    expect(candidate?.conciseEffect).toContain("0.5000");
+    expect(candidate?.conciseEffect).toContain("50%");
     expect(candidate?.conciseEffect).toContain("AGAPES");
     expect(candidate?.requiredFactsToVerify).toContain("chapter_viii_agapes_or_other_article_78e_exclusion_status");
   });
