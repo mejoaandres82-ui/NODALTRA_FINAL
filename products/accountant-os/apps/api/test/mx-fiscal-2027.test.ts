@@ -5,6 +5,7 @@ import {
   MX_FISCAL_2027_TRANSITION_PACK,
   MX_UMA_2026,
   screenLISR2027AgapesIndividual,
+  lif2027VatOptionNoticeDeadline,
   previewLif2027VatOption
 } from "../src/mx-fiscal-2027";
 
@@ -108,8 +109,10 @@ describe("Mexico 2027 source-backed transition pack", () => {
 describe("LIF 2027 optional 7% RESICO VAT preview", () => {
   const base = {
     professionalEligibilityConfirmed: true,
-    optionElectedAndNoticeFiled: true,
+    optionElected: true,
     fullCalendarMonth: true,
+    firstPaymentReceivedDate: "2027-01-10",
+    optionNoticeFiledDate: "2027-01-30",
     taxRegime: "PF_RESICO_113E" as const,
     annualIncomeEffectivelyReceivedCents: 400_000_000,
     annualTangibleImportValueCents: 100_000_000,
@@ -117,8 +120,20 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
     ordinaryVatNetPayableAfterOrdinaryCreditsCents: 1_600_000,
     inputVatPaidOrTransferredCents: 900_000,
     vatWithheldDuringMonthCents: 100_000,
-    vatNoticeDeadlineMet: true
   };
+
+  it("calculates the 30-calendar-day notice deadline from the first collection", () => {
+    expect(lif2027VatOptionNoticeDeadline("2027-01-10")).toBe("2027-02-09");
+    expect(lif2027VatOptionNoticeDeadline("2027-12-15")).toBe("2028-01-14");
+  });
+
+  it("does not calculate the optional 7% VAT payment when the notice is late or missing", () => {
+    const late = previewLif2027VatOption({ ...base, optionNoticeFiledDate: "2027-02-10" });
+    expect(late.potentiallyEligible).toBe(false);
+    expect(late.estimatedDefinitiveVatAfterWithheldCents).toBe(null);
+    const missing = previewLif2027VatOption({ ...base, optionNoticeFiledDate: null });
+    expect(missing.potentiallyEligible).toBe(false);
+  });
 
   it("calculates the 7% collected-basis preview and explicitly makes input VAT non-creditable", () => {
     const result = previewLif2027VatOption(base);
@@ -142,7 +157,7 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
   });
 
   it("does not calculate unless eligibility, election, notice and full-month conditions are confirmed", () => {
-    expect(() => previewLif2027VatOption({ ...base, optionElectedAndNoticeFiled: false }))
+    expect(() => previewLif2027VatOption({ ...base, optionElected: false }))
       .toThrow(/Professional eligibility/);
     expect(() => previewLif2027VatOption({ ...base, fullCalendarMonth: false }))
       .toThrow(/Professional eligibility/);
