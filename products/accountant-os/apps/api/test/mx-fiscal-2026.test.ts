@@ -22,6 +22,8 @@ describe("Mexico 2026 source-backed fiscal pack", () => {
   it("has unique provision and source identifiers with official HTTPS government URLs", () => {
     const sourceIds = MX_FISCAL_2026_SOURCES.map((item) => item.id);
     expect(new Set(sourceIds).size).toBe(sourceIds.length);
+    const satIndex = MX_FISCAL_2026_SOURCES.find((source) => source.id === "SAT_RMF_2026_INDEX");
+    expect(satIndex).toMatchObject({ publicationDate: null, observedAt: "2026-12-26" });
     const rules = [...MX_AGAPES_RFA_2026_CANDIDATES, ...MX_CFF_CONTROL_CANDIDATES_2026];
     expect(new Set(rules.map((item) => item.id)).size).toBe(rules.length);
     for (const source of MX_FISCAL_2026_SOURCES) {
