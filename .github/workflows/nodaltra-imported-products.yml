@@ -89,6 +89,8 @@ jobs:
         run: python specification/source-archive/v4/validate_package_v4.py
       - name: Validate imported Trust & Integrity source archive
         run: python specification/source-archive/trust-integrity/tools/validate_package.py
+      - name: Validate v4 source-to-consolidated reconciliation
+        run: python tools/validate_source_reconciliation.py
 
   accountant-postgres:
     runs-on: ubuntu-latest
@@ -132,6 +134,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/schema-assertions.sql
+      - name: Verify v4 source schema reconciliation and tenant RLS
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/v4-source-reconciliation.sql
       - name: Verify client intake and task isolation
         env:
           PGPASSWORD: postgres
