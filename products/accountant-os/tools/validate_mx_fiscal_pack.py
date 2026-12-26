@@ -61,14 +61,14 @@ for prefix in rule_ids:
 for control_id in control_ids:
     require(control_id in module, "Missing cross-cutting fiscal control: " + control_id)
 
-urls = re.findall(r'https://[^"\s]+', module)
-require(len(urls) >= 5, "Expected at least five official source URLs.")
+urls = re.findall(r'https://[^"\\s]+', module + "\\n" + module_2027)
+require(len(urls) >= 8, "Expected at least eight official source URLs across the 2026/2027 packs.")
 for url in urls:
     parsed = urlparse(url.rstrip(".,"))
     host = (parsed.hostname or "").lower()
-    require(parsed.scheme == "https" and (host == "gob.mx" or host.endswith(".gob.mx")),
+    official_host = host == "gob.mx" or host.endswith(".gob.mx") or host in {"inegi.org.mx", "www.inegi.org.mx"}
+    require(parsed.scheme == "https" and official_host and not parsed.port and not parsed.username and not parsed.password,
             "Non-official or non-HTTPS source URL: " + url)
-
 require('status: "informational_candidates_only"' in module,
         "The pack must remain informational_candidates_only.")
 require('sha256Verified: false' in module,
@@ -91,9 +91,11 @@ require('const current = grouped.get(key)' in module,
         "RFA 1.4 must aggregate payments by worker and day before applying the daily limit.")
 
 require('MX_FISCAL_2026_RULEPACK' in index and '/api/v1/fiscal/mx/2026/rule-pack' in index,
-        "Authenticated read-only fiscal rule-pack route is missing.")
-require('getMexicoFiscal2026RulePack' in openapi,
-        "Mexico fiscal OpenAPI operation is missing.")
+        "Authenticated read-only fiscal 2026 rule-pack route is missing.")
+require('MX_FISCAL_2027_TRANSITION_PACK' in index and '/api/v1/fiscal/mx/2027/transition-pack' in index,
+        "Authenticated read-only fiscal 2027 transition-pack route is missing.")
+require('getMexicoFiscal2026RulePack' in openapi and 'getMexicoFiscal2027TransitionPack' in openapi,
+        "Mexico fiscal 2026/2027 OpenAPI operations are missing.")
 require('previewRfa2026Rule12' in tests and 'previewRfa2026Rule14' in tests
         and 'checkRfa2026Rule18' in tests and 'checkRfa2026Rule19' in tests,
         "One or more AGAPES arithmetic/control test suites are missing.")
