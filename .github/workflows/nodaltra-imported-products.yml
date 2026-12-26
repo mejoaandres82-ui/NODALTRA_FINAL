@@ -68,6 +68,13 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Validate and render portal CSP using synthetic HTTPS origins
+        env:
+          VITE_API_BASE_URL: https://api.nodaltra.invalid
+          VITE_OIDC_AUTHORITY: https://identity.nodaltra.invalid/tenant
+        run: |
+          node --check scripts/render-static-security-headers.mjs
+          node scripts/render-static-security-headers.mjs
       - name: Production build
         run: npm run build
       - name: Verify static portal security headers are included in the build
@@ -75,6 +82,7 @@ jobs:
           test -f dist/_headers
           grep -q 'Content-Security-Policy:' dist/_headers
           grep -q 'X-Content-Type-Options: nosniff' dist/_headers
+          grep -q "connect-src 'self' https://api.nodaltra.invalid https://identity.nodaltra.invalid" dist/_headers
 
   accountant-specifications:
     runs-on: ubuntu-latest
