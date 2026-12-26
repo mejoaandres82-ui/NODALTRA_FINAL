@@ -4,7 +4,7 @@
 
 This guide provisions a separate Accountant staging stack for `mejoaandres82-ui/NODALTRA_FINAL`. It must not reuse either existing NODALTRA database, the shared `nodaltra-postgres` Hyperdrive, the existing `nodaltra-api` Worker, or Koffein assets.
 
-Use synthetic test identities and synthetic accounting data only. Do not place customer tax records, bank statements, payroll data, identity documents, or live customer URLs in this environment. A free-tier staging database is for integration validation, not a production data store or a production availability guarantee.
+Use synthetic test identities and synthetic accounting data only. Do not place customer tax records, bank statements, payroll data, identity documents, or live customer URLs in this environment. A staging database is for synthetic integration validation only, not a production data store or an availability guarantee.
 
 Cloudflare Workers Static Assets serves the Vite portal as a single-page application; the API and portal are separate Workers. No R2 bucket or object-storage binding is needed.
 
@@ -68,7 +68,7 @@ In the repository settings, create a GitHub Environment named staging.
 | VITE_OIDC_SCOPE | Optional; defaults to openid profile email. |
 | VITE_OIDC_RESOURCE | Optional provider-specific resource parameter; leave empty unless required. |
 
-The Cloudflare account's current workers.dev subdomain is koffein; the workflow uses the separate Worker names above. If you later attach a custom domain, update the portal/API origins, CORS and OIDC callback together.
+The Worker origin examples below use the workers.dev subdomain `koffein`; verify the actual workers.dev subdomain in the target Cloudflare account before provisioning. If the account uses a different subdomain or a custom domain, update the portal/API origins, CORS and OIDC callback together.
 
 ## 4. Configure OIDC
 
