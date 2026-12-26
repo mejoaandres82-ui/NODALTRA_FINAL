@@ -24,7 +24,8 @@ BEGIN
   IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','business_start_date','UPDATE')
      OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','status','UPDATE')
      OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','approved_by','UPDATE')
-     OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','activated_at','UPDATE') THEN
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','activated_at','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_cases','accounting_framework','UPDATE') THEN
     RAISE EXCEPTION 'Onboarding case update privileges are broader than the editable draft fields';
   END IF;
 
