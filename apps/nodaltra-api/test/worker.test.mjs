@@ -310,3 +310,25 @@ test("las solicitudes de Acompaña usan el rate limit de mutaciones antes de aut
   assert.equal(response.headers.get("retry-after"), "60");
   assert.deepEqual(keys, ["mutations:203.0.113.12"]);
 });
+
+test("el asistente LLM aplica un rate limit independiente antes de autenticación", async () => {
+  const keys = [];
+  const response = await app.request("/api/agents/assist", {
+    method: "POST",
+    headers: {
+      origin: "https://app.example.com",
+      "cf-connecting-ip": "203.0.113.45",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({messages:[{role:"user",content:"Hola"}]})
+  }, {
+    APP_ORIGIN: "https://app.example.com",
+    AI_AGENT_LIMITER: {
+      limit: async ({ key }) => { keys.push(key); return { success: false }; }
+    }
+  });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["ai-agent:203.0.113.45"]);
+  assert.equal((await response.json()).error, "RATE_LIMITED");
+});
+
