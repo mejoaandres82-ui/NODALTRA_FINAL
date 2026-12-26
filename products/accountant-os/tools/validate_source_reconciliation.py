@@ -157,6 +157,28 @@ if source_operation_count != 105 or current_operation_count != 105:
 check_refs(current_api, current_api, "current OpenAPI")
 check_path_parameters(current_api, current_paths)
 
+# Additive extensions remain separate so the immutable original v4 core
+# contract can retain exact 98-route / 105-operation source parity.
+rule_extension_path = SPEC / "extensions" / "day-zero-requirement-rule-engine.openapi.yaml"
+rule_extension = load_yaml(rule_extension_path)
+rule_extension_paths = rule_extension.get("paths", {})
+expected_rule_paths = {
+    "/api/v1/orgs/{orgId}/onboarding/requirement-rules",
+    "/api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/sources/{sourceId}/review",
+    "/api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/submit",
+    "/api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/decision",
+    "/api/v1/orgs/{orgId}/onboarding/cases/{caseId}/requirements/evaluate",
+}
+if rule_extension.get("openapi") != "3.1.0":
+    fail("Day Zero requirement-rule extension must use OpenAPI 3.1.0")
+if set(rule_extension_paths) != expected_rule_paths:
+    fail(f"Day Zero rule extension route set differs: found={sorted(rule_extension_paths)}")
+rule_extension_operations, rule_extension_ids = operations(rule_extension_paths)
+if rule_extension_operations != 6:
+    fail(f"Expected 6 Day Zero requirement-rule extension operations, found {rule_extension_operations}")
+check_refs(rule_extension, rule_extension, "Day Zero requirement-rule extension")
+check_path_parameters(rule_extension, rule_extension_paths)
+
 module_contracts_doc = load_yaml(SOURCE / "contracts" / "module-contracts.yaml")
 contracts = module_contracts_doc.get("contracts", [])
 owners = {}
@@ -235,6 +257,8 @@ for index_name in (
 
 print(f"OPENAPI_PATHS={len(current_paths)}")
 print(f"OPENAPI_OPERATIONS={current_operation_count}")
+print(f"RULE_EXTENSION_PATHS={len(rule_extension_paths)}")
+print(f"RULE_EXTENSION_OPERATIONS={rule_extension_operations}")
 print(f"MODULES_WITH_API_ROUTES={len({owner for values in owners.values() for owner in values})}")
 print(f"M27_ROUTES={len(next(c for c in contracts if c.get('module_key') == 'M27').get('api_routes', []))}")
 print(f"M28_ROUTES={len(next(c for c in contracts if c.get('module_key') == 'M28').get('api_routes', []))}")
