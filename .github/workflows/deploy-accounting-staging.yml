@@ -111,6 +111,7 @@ jobs:
           VITE_OIDC_REDIRECT_URI: ${{ vars.VITE_OIDC_REDIRECT_URI }}
           VITE_OIDC_POST_LOGOUT_REDIRECT_URI: ${{ vars.VITE_OIDC_POST_LOGOUT_REDIRECT_URI }}
         run: |
+          node scripts/render-static-security-headers.mjs
           npm install --no-audit --no-fund
           npm run typecheck
           npm run build
