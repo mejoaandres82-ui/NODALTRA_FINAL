@@ -1,7 +1,7 @@
 # Paquete fiscal mexicano 2026 — NODALTRA Accountant OS
 
 **Corte documental:** 26 de diciembre de 2026.  
-**Estado:** catálogo de candidatos informativos; ninguna regla queda activa para calcular, declarar o modificar obligaciones de una empresa.
+**Estado:** catálogo de candidatos informativos; ninguna regla queda activa para calcular, declarar o modificar obligaciones de una empresa. Los snapshots binarios oficiales aún no están archivados y sus hashes SHA-256 no están verificados; la URL por sí sola no demuestra el contenido ni la vigencia.
 
 ## Objetivo
 
