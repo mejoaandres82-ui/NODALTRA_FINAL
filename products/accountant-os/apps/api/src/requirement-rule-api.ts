@@ -334,12 +334,14 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
       "ON rv.organization_id=rs.organization_id AND rv.rule_set_id=rs.id " +
       "WHERE rs.organization_id=$1::uuid AND rs.jurisdiction_code=$2 AND rv.status='approved' " +
       "AND rv.effective_from <= $3::date AND (rv.effective_to IS NULL OR rv.effective_to >= $3::date) " +
+      "AND EXISTS (SELECT 1 FROM onboarding.requirement_rule_sources verified " +
+      "WHERE verified.organization_id=rv.organization_id AND verified.rule_version_id=rv.id AND verified.source_status='verified') " +
       "ORDER BY rs.id,rv.version_no DESC",
       [organizationId, jurisdictionCode, cutoverDate]
     );
     if (!versions.length) {
       return {
-        evaluationStatus: "blocked", reason: "NO_APPROVED_RULES_FOR_JURISDICTION",
+        evaluationStatus: "blocked", reason: "NO_APPROVED_SOURCE_BACKED_RULES_FOR_JURISDICTION",
         jurisdictionCode, evaluated: 0, created: 0, requirements: []
       };
     }
@@ -348,7 +350,9 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
     let created = 0;
     for (const version of versions) {
       const sources = Array.isArray(version.verified_sources) ? version.verified_sources : [];
-      if (!sources.length) continue;
+      if (!sources.length) {
+        throw new HttpError(409, "VERIFIED_SOURCE_REQUIRED", "An approved rule has no verified official source; evaluation has failed closed.");
+      }
       const applicability = evaluateApplicability(
         version.applicability_expression as Parameters<typeof evaluateApplicability>[0], business, tax
       );
@@ -406,14 +410,14 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
 
     await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirements.evaluated",
       "onboarding_case", caseId, trace, {
-        jurisdictionCode: jurisdictionValue, cutoverDate, evaluated: evaluated.length, created
+        jurisdictionCode, cutoverDate, evaluated: evaluated.length, created
       }, "ONBOARDING_REQUIREMENTS_EVALUATED");
     await enqueue(tx, organizationId, caseId, "onboarding.requirements.evaluated", {
-      onboardingCaseId: caseId, jurisdictionCode: jurisdictionValue, evaluated: evaluated.length, created
+      onboardingCaseId: caseId, jurisdictionCode, evaluated: evaluated.length, created
     });
     return {
       evaluationStatus: evaluated.some((item) => item.applicability === "unknown") ? "incomplete" : "completed",
-      jurisdictionCode: jurisdictionValue, effectiveDate: cutoverDate,
+      jurisdictionCode, effectiveDate: cutoverDate,
       evaluated: evaluated.length, created, requirements: evaluated, activationAllowed: false
     };
   });
