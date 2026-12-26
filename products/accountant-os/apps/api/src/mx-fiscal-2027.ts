@@ -61,8 +61,8 @@ export const MX_FISCAL_2027_SOURCES: readonly Mexico2027OfficialSource[] = [
     notes: [
       "Article 25, section XVIII introduces an optional 7% VAT payment method for persons under the specified RESICO individual or legal-entity chapters, subject to conditions.",
       "The option is based on taxable amounts actually collected, requires monthly definitive payments, does not allow crediting VAT transferred/paid on purchases or imports, and allows credit only for VAT withheld during the month.",
-      "The option is irrevocable during the fiscal year, applies to full calendar months and requires notice within 30 days after the first collection in the year; exact eligibility and import thresholds must be professionally verified.",
-      "The law also changes platform-related ISR withholding for specified corporate sellers; the actual transaction, seller type and RFC data determine the rate."
+      "The option is irrevocable during the fiscal year, applies to full calendar months and requires notice within 30 days after the first collection in the year. The IVA transferred to the customer remains at the LIVA rate for the underlying activity; only the monthly payment uses 7%. Exact eligibility and import thresholds must be professionally verified.",
+      "For specified corporate sellers through platforms, the withholding is 2.5% when the seller provides its RFC and 20% in substitution if it does not; the withheld amount may be credited against provisional or annual ISR."
     ]
   },
   {
@@ -121,8 +121,8 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     provision: "LIF 2027 article 25, section XVIII",
     title: "Optional 7% VAT payment method for qualifying RESICO taxpayers",
     domain: "vat_option_comparison",
-    conciseEffect: "Eligible persons under the specified RESICO individual or legal-entity chapters may elect to calculate monthly definitive VAT at 7% of the applicable taxable amounts actually collected, subject to statutory income/import limits, timely notice and full-calendar-month conditions. Only VAT withheld during the month may be credited; VAT paid/transferred on purchases or imports cannot be credited under the option.",
-    requiredFactsToVerify: ["qualifying_resico_chapter", "legal_person_type", "art74_agapes_exclusion_or_other_exception", "first_payment_received_date", "timely_option_notice", "full_calendar_month", "taxable_amounts_collected", "annual_income_threshold", "tangible_import_value", "vat_withheld", "standard_vat_and_input_credit_comparison"],
+    conciseEffect: "Persons taxed under LISR Title IV Chapter II Section IV (RESICO individuals) or Title VII Chapter XII (eligible RESICO legal entities) may elect monthly definitive VAT at 7% of taxable consideration effectively collected, excluding tangible imports. The election requires notice within 30 days of the first collection, applies only to full calendar months and is irrevocable during the year. Only VAT withheld during the month may be reduced; input/import VAT cannot be credited. Customer-facing VAT must still use the rate applicable to the underlying activity; the difference from the 7% payment is not ISR income.",
+    requiredFactsToVerify: ["qualifying_resico_chapter", "legal_person_type", "LISR_article_206_exclusions_including_art74_chapter_VIII", "first_payment_received_date", "timely_option_notice", "full_calendar_month", "taxable_amounts_collected_excluding_tangible_imports", "113E_or_206_regime_status", "annual_tangible_import_value", "vat_withheld", "customer_facing_liva_rate", "standard_vat_and_input_credit_comparison"],
     systemControls: ["require an explicit professional eligibility decision and filed-option evidence", "compare 7% preview with ordinary VAT worksheet without recommending the election", "make non-creditable input VAT visible", "track import and income thresholds", "lock option for the fiscal year after valid election", "preserve monthly received-basis details"],
     automationBoundary: "This is an elective alternative, not a universal 7% rate and not an automatic tax saving. AGAPES legal entities under Title II Chapter VIII must not be presumed eligible for the corporate RESICO route."
   },
@@ -132,9 +132,9 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     provision: "LIF 2027 article 25 platform-related withholding provision",
     title: "ISR withholding reconciliation for corporate sellers using digital platforms",
     domain: "marketplace_tax_reconciliation",
-    conciseEffect: "The 2027 law modifies ISR withholding for specified legal entities selling goods or providing services through digital platforms; the withholding rate depends on required taxpayer information including whether the RFC is provided.",
+    conciseEffect: "Specified legal entities receiving income from goods sales or services through digital platforms are subject to 2.5% ISR withholding without deductions; if they do not provide their RFC to the platform, 20% applies instead. The withholding may be credited against provisional payments or the annual ISR return.",
     requiredFactsToVerify: ["seller_is_legal_entity", "platform_is_withholding_agent", "transaction_is_within_scope", "seller_rfc_delivery_status", "withholding_certificate", "gross_settlement_and_platform_fee"],
-    systemControls: ["separate gross customer amount, platform fees, withheld ISR and net settlement", "reconcile withholding certificate to monthly ledger", "alert when RFC data is missing or inconsistent", "track withholding as a potential credit, not a final tax"],
+    systemControls: ["separate gross customer amount, platform fees, withheld ISR and net settlement", "apply 2.5% only after confirming legal-entity seller, in-scope platform and RFC delivery", "flag the 20% substitution rate if RFC was not supplied", "reconcile withholding certificate to monthly ledger", "track withholding as a credit against provisional/annual ISR, not a final tax"],
     automationBoundary: "Do not apply platform withholding to off-platform sales or all Agro transactions. Verify current operative article and seller category."
   },
   {
