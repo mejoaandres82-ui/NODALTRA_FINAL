@@ -1,13 +1,17 @@
 import { Hono } from "hono";
 import { randomUUID, createHash } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, verifyAccessToken } from "./auth.mjs";
+import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import { readKitchenOverview } from "./kitchen.mjs";
 import economicNetworkApi from "./economic-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
+import { normalizeFieldIntake, storeFieldIntake } from "./field-assistance.mjs";
+import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs";
+import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
+import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
 import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
 import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
@@ -26,7 +30,7 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "strict-origin-when-cross-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()"
+  "permissions-policy": "camera=(), microphone=(self), geolocation=()"
 };
 
 function rateLimitResponse(context, status, code, message, retryAfter) {
@@ -85,9 +89,15 @@ app.use("*", async (context, next) => {
     if (method === "POST") {
       let bindingName = null;
       let keyPrefix = null;
-      if (path === "/api/auth/login") {
+      if (path === "/api/auth/signup") {
+        bindingName = "AUTH_SIGNUP_LIMITER";
+        keyPrefix = "auth-signup";
+      } else if (path === "/api/auth/login") {
         bindingName = "AUTH_LOGIN_LIMITER";
         keyPrefix = "auth-login";
+      } else if (path === "/api/agents/assist") {
+        bindingName = "AI_AGENT_LIMITER";
+        keyPrefix = "ai-agent";
       } else if (
         path === "/api/commands" ||
         path === "/api/platform/bootstrap" ||
@@ -96,6 +106,8 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/inventory/") ||
         path.startsWith("/api/catalog/") ||
         path.startsWith("/api/economic/") ||
+        path.startsWith("/api/field/") ||
+        path.startsWith("/api/agents/") ||
         path.startsWith("/api/members/invitations") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
@@ -138,6 +150,222 @@ app.use("*", async (context, next) => {
 
 app.onError((error, context) => errorResponse(context, error));
 app.route("/api/economic", economicNetworkApi);
+
+app.post("/api/field/intakes", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const user = await requireUser(context, env);
+  const verifiedEmail = await requireVerifiedEmail(context, env, user);
+  const body = ensureBodyObject(await readJson(context, 16 * 1024));
+  const intake = normalizeFieldIntake(body);
+  const saved = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "field.intake.submit",
+    (client, authorization) => storeFieldIntake(client, {
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      userId: user.userId,
+      userEmail: verifiedEmail,
+      userName: user.displayName,
+      intake
+    })
+  );
+  return context.json({ ok: true, intake: saved }, saved.duplicate ? 200 : 201);
+});
+
+const FIELD_INTAKE_LIST_SQL =
+  "SELECT i.intake_id AS \"intakeId\",i.intake_type AS \"intakeType\",i.payload," +
+  "COALESCE(e.status,'received') AS status,COALESCE(e.public_message,'') AS \"latestPublicMessage\"," +
+  "i.created_by_email AS \"createdByEmail\",i.created_by_name AS \"createdByName\",i.created_at AS \"createdAt\"," +
+  "COALESCE(e.created_at,i.created_at) AS \"updatedAt\" " +
+  "FROM public.nodaltra_field_intakes i LEFT JOIN LATERAL (" +
+  "SELECT status,public_message,created_at FROM public.nodaltra_field_intake_events e " +
+  "WHERE e.tenant_id=i.tenant_id AND e.location_id=i.location_id AND e.intake_id=i.intake_id " +
+  "ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1) e ON true ";
+
+app.get("/api/field/intakes", async context => {
+  const env = context.env || {};
+  const user = await requireUser(context, env);
+  const intakes = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "team.manage",
+    async (client, authorization) => {
+      const result = await client.query(
+        FIELD_INTAKE_LIST_SQL +
+        "WHERE i.tenant_id=$1 AND i.location_id=$2 ORDER BY i.created_at DESC LIMIT 100",
+        [authorization.tenantId, authorization.locationId]
+      );
+      return result.rows;
+    }
+  );
+  return context.json({ intakes });
+});
+
+app.get("/api/field/my-intakes", async context => {
+  const env = context.env || {};
+  const user = await requireUser(context, env);
+  const intakes = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "field.intake.submit",
+    async (client, authorization) => {
+      const result = await client.query(
+        FIELD_INTAKE_LIST_SQL +
+        "WHERE i.tenant_id=$1 AND i.location_id=$2 AND i.created_by=$3 ORDER BY i.created_at DESC LIMIT 30",
+        [authorization.tenantId, authorization.locationId, user.userId]
+      );
+      return result.rows;
+    }
+  );
+  return context.json({ intakes });
+});
+
+app.post("/api/field/intakes/:intakeId/events", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const user = await requireUser(context, env);
+  const body = ensureBodyObject(await readJson(context, 4 * 1024));
+  const event = normalizeFieldEvent(body, context.req.param("intakeId"));
+  const saved = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "team.manage",
+    (client, authorization) => appendFieldIntakeEvent(client, {
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      userId: user.userId,
+      event
+    })
+  );
+  return context.json({ ok: true, event: saved }, saved.duplicate ? 200 : 201);
+});
+
+app.post("/api/agents/assist", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const user = await requireUser(context, env);
+  const body = ensureBodyObject(await readJson(context, 12 * 1024));
+  const messages = normalizeAgentMessages(body.messages);
+  const scope = scopeHeaders(context);
+  const access = await withAuthorizedScope(
+    env,
+    user,
+    scope,
+    "field.intake.submit",
+    async (_client, authorization) => ({ permissions: authorization.permissions || [] })
+  );
+  const permissions = new Set(access.permissions);
+  const enabledTools = new Set(["suggest_field_flow","get_my_field_requests"]);
+  if (permissions.has("agro.reference.read") || permissions.has("operations.read")) {
+    enabledTools.add("get_agro_economic_reference");
+    enabledTools.add("get_livestock_reference");
+  }
+  if (permissions.has("agro.public_demand.read")) enabledTools.add("get_public_buyer_demand");
+
+  const executeTool = async (name, args) => {
+    if (name === "suggest_field_flow") {
+      const allowed = new Set(["sale_request","production_record","transport_request","support_request"]);
+      if (!allowed.has(args.flow)) return { ok:false, message:"Ese flujo no está disponible." };
+      return { ok:true, suggestedFlow:args.flow, reason:typeof args.reason==="string"?args.reason.slice(0,180):"" };
+    }
+    if (name === "get_my_field_requests") {
+      return withAuthorizedScope(env,user,scope,"field.intake.submit",async client=>{
+        const result=await client.query(
+          FIELD_INTAKE_LIST_SQL+
+          "WHERE i.tenant_id=$1 AND i.location_id=$2 AND i.created_by=$3 ORDER BY i.created_at DESC LIMIT 10",
+          [scope.tenantId,scope.locationId,user.userId]
+        );
+        return { intakes:result.rows };
+      });
+    }
+    if (name === "get_public_buyer_demand") {
+      return withAuthorizedScope(env,user,scope,"agro.public_demand.read",async client=>{
+        const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+        if (!/^MX-[A-Z]{3}$/.test(stateCode)) return {ok:false,message:"La clave geográfica no es válida."};
+        const search=typeof args.query==="string"?args.query.trim().slice(0,100):"";
+        const categories=new Set(["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"]);
+        const category=typeof args.productCategory==="string"&&categories.has(args.productCategory)?args.productCategory:null;
+        const rows=await client.query(
+          "SELECT public_ref AS \"publicRef\",product_category AS \"productCategory\",product_name AS \"productName\","+
+          "quantity_open::text AS \"quantityOpen\",quantity_unit AS \"quantityUnit\",target_price_minor AS \"targetPriceMinor\",currency,"+
+          "destination_state_code AS \"stateCode\",destination_municipality_name AS \"municipalityName\","+
+          "delivery_from AS \"deliveryFrom\",delivery_until AS \"deliveryUntil\" "+
+          "FROM public.nodaltra_agro_public_demand WHERE destination_state_code=$1 "+
+          "AND ($2::text IS NULL OR product_name ILIKE ('%' || $2 || '%')) "+
+          "AND ($3::text IS NULL OR product_category=$3) "+
+          "ORDER BY delivery_from NULLS LAST,product_name LIMIT 8",
+          [stateCode,search||null,category]
+        );
+        return {
+          scope:stateCode,
+          visibility:"public_anonymized",
+          demands:rows.rows,
+          notice:"Solo se muestran solicitudes de compra públicas y anonimizadas. No son compradores verificados ni compromisos de compra."
+        };
+      });
+    }
+    if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
+      const permission=permissions.has("agro.reference.read")?"agro.reference.read":"operations.read";
+      const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+      if (!/^MX-[A-Z]{3}$/.test(stateCode)) return { ok:false, message:"La clave geográfica no es válida." };
+      return withAuthorizedScope(env,user,scope,permission,async client=>{
+        if (name === "get_agro_economic_reference") {
+          const data=await readAgroEconomicIntelligence(client,{stateCode});
+          return {
+            geographyCode:data.geographyCode,
+            asOf:data.asOf,
+            indicators:(data.indicators||[]).slice(0,20).map(row=>({
+              source:row.source_name,authority:row.authority,name:row.indicator_name,
+              periodEnd:row.period_end,geography:row.geography_label,value:row.value,
+              unit:row.unit,variationBasis:row.variation_basis,referenceBase:row.reference_base,
+              sourceUrl:row.source_url
+            })),
+            marketQuotes:(data.marketQuotes||[]).slice(0,12).map(row=>({
+              observedOn:row.observed_on,market:row.market_name,product:row.product_name,
+              origin:row.origin,quality:row.quality_grade,presentation:row.presentation,
+              minimum:row.price_min,maximum:row.price_max,mode:row.price_mode,
+              currency:row.currency_code,source:row.source_name,sourceUrl:row.source_url
+            })),
+            interpretationRules:data.interpretationRules
+          };
+        }
+        const data=await readAgroLivestockIntelligence(client,{stateCode});
+        return {
+          geographyCode:data.geographyCode,
+          asOf:data.asOf,
+          summary:data.summary,
+          production:(data.production||[]).slice(0,25).map(row=>({
+            source:row.source_code,periodEnd:row.period_end,geography:row.geography_label,
+            municipality:row.municipality_label,species:row.species_name,product:row.product_name,
+            stage:row.production_stage,volume:row.volume,unit:row.volume_unit,
+            annualChangePct:row.annual_change_pct,averagePriceMxn:row.average_price_mxn,
+            priceUnit:row.price_unit,productionValueMxn:row.production_value_mxn,
+            sourceUrl:row.source_url
+          })),
+          priceIndicators:(data.priceIndicators||[]).slice(0,15),
+          marketReferenceQuotes:(data.marketReferenceQuotes||[]).slice(0,12),
+          interpretationRules:data.interpretationRules
+        };
+      });
+    }
+    return { ok:false, message:"Herramienta no permitida." };
+  };
+
+  const result=await runFieldAgent({
+    ai:env.AI,
+    model:env.NODALTRA_AGENT_MODEL||"@cf/google/gemma-4-26b-a4b-it",
+    messages,
+    executeTool,
+    enabledTools
+  });
+  return context.json({ok:true,...result});
+});
 
 // Official INEGI/SIAP/SNIIM reference intelligence. Read-only for tenant users.
 app.get("/api/agro/economic-intelligence", async context => {
@@ -253,6 +481,41 @@ app.get("/api/auth/bootstrap-status", async context => {
     bootstrapRequired: !bootstrapped,
     bootstrapAvailable: !bootstrapped && typeof context.env?.BOOTSTRAP_SECRET === "string" && context.env.BOOTSTRAP_SECRET.length >= 32
   });
+});
+
+
+app.post("/api/auth/signup", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const body = ensureBodyObject(await readJson(context, 12 * 1024));
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
+  const locationId = typeof body.locationId === "string" ? body.locationId : "";
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId) ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(locationId) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    throw new AuthError("INVALID_SIGNUP", "El enlace de invitación o los datos de registro no son válidos.", 400);
+  }
+
+  const invitationValid = await withTransaction(getPool(env), client =>
+    hasValidProducerInvitation(client, { tenantId, locationId, email, token })
+  );
+  if (!invitationValid) {
+    throw new AuthError("INVITATION_INVALID_OR_EXPIRED", "La invitación no existe, expiró, fue revocada o no corresponde a este correo.", 403);
+  }
+
+  await signUpWithEmail(env, {
+    email,
+    password: body.password,
+    displayName: body.displayName
+  });
+  return context.json({
+    ok: true,
+    confirmationRequired: true,
+    message: "Te enviamos un correo para confirmar tu cuenta. Después de confirmarlo, vuelve a abrir el enlace de invitación e inicia sesión para activar tu acceso."
+  }, 202);
 });
 
 app.post("/api/auth/login", async context => {
@@ -387,10 +650,11 @@ app.post("/api/platform/bootstrap", async context => {
   const roleId = randomUUID();
   const bindingId = randomUUID();
   const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
+    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
+    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
     { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
-    { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] }
+    { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
+    { roleId: randomUUID(), code: "producer", name: "Productor", permissions: ["field.intake.submit", "agro.reference.read", "agro.public_demand.read"] }
   ];
   await withTransaction(getPool(context.env || {}), async client => {
     await client.query("SELECT set_config('app.user_id',$1,true)", [user.userId]);

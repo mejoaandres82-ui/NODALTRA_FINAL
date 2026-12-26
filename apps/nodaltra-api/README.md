@@ -82,6 +82,7 @@ Cloudflare's in-Worker rate limiter is approximate and scoped to each Cloudflare
 ## API
 
 - \`GET /healthz\`, \`GET /readyz\`
+- \`POST /api/auth/signup\` (registro Productor solo con invitación vigente; exige confirmación de correo)
 - \`POST /api/auth/login\`, \`POST /api/auth/refresh\`, \`POST /api/auth/logout\`
 - \`GET /api/auth/me\`, \`GET /api/auth/scopes\`, \`GET /api/auth/bootstrap-status\`
 - \`POST /api/platform/bootstrap\` (autenticado y de un solo uso)
@@ -109,7 +110,7 @@ La migración 012 instala la función PostgreSQL nodaltra_list_dispatch_scopes. 
 
 ## Membresías e invitaciones
 
-La migración 011 agrega invitaciones por organización con token aleatorio de 256 bits; PostgreSQL almacena únicamente SHA-256 del token, nunca el enlace en claro. Cada invitación tiene rol, alcance tenant/sucursal, expiración de siete días, revocación y aceptación de un solo uso. El invitado debe tener una cuenta Supabase Auth y confirmar el mismo correo al que se envió el enlace. El token viaja en el fragmento URL (#), no en query strings ni en solicitudes HTTP/Referer. El bootstrap crea roles Propietario, Gerente, Operador y Solo lectura. La gestión de equipo requiere team.manage; el Gerente puede invitar/revocar solo dentro de su sucursal y no puede asignar permisos que no posee. El Propietario puede invitar a toda la organización. El panel Equipo permite crear invitaciones, copiar el enlace y revocar pendientes. El envío de correo no está conectado: el propietario comparte manualmente el enlace generado. Los permisos del rol asignado no pueden superar los permisos que posee quien invita.
+La migración 011 agrega invitaciones por organización con token aleatorio de 256 bits; PostgreSQL almacena únicamente SHA-256 del token, nunca el enlace en claro. Cada invitación tiene rol, alcance tenant/sucursal, expiración de siete días, revocación y aceptación de un solo uso. El token viaja en el fragmento URL (#), no en query strings ni en solicitudes HTTP/Referer. Las invitaciones Productor permiten iniciar un registro restringido a ese enlace: el servidor verifica token, correo, alcance y vigencia antes de solicitar el alta a Supabase Auth. La cuenta no recibe membresía hasta confirmar el correo y aceptar la invitación. Las invitaciones de otros roles siguen requiriendo una cuenta Supabase Auth existente. Supabase debe tener Confirm email habilitado, SMTP de confirmación operativo y `APP_ORIGIN/campo` permitido en Redirect URLs. El productor confirma el correo y vuelve a abrir el enlace original para completar la aceptación. El bootstrap crea roles Propietario, Gerente, Operador y Solo lectura. La gestión de equipo requiere team.manage; el Gerente puede invitar/revocar solo dentro de su sucursal y no puede asignar permisos que no posee. El Propietario puede invitar a toda la organización. El panel Equipo permite crear invitaciones, copiar el enlace y revocar pendientes. El envío del enlace de invitación lo realiza manualmente el responsable. Los permisos del rol asignado no pueden superar los permisos que posee quien invita.
 
 Endpoints: GET /api/members/roles, GET /api/members/invitations, POST /api/members/invitations, POST /api/members/invitations/:invitationId/revoke y POST /api/members/invitations/accept. La aceptación verifica el correo confirmado consultando Supabase Auth y crea membership + role binding + aceptación de invitación en una sola transacción.
 
@@ -165,3 +166,41 @@ La ruta `GET /api/agro/economic-intelligence?state=MX-QRO` es de solo lectura, r
 La migración 022 agrega `nodaltra_agro_ref_livestock_production`, con especies, productos, etapas, volumen, precio medio rural, valor, peso vivo/canal, sacrificio e inventario. La primera carga incluye valor SIACON 2025 nacional/Querétaro, volúmenes IVF de diciembre de 2025 y los indicadores oficiales de 2026. Ver [NODALTRA Agro — inteligencia pecuaria oficial](../../docs/NODALTRA_AGRO_LIVESTOCK_INTELLIGENCE.md).
 
 La ruta `GET /api/agro/livestock?state=MX-QRO` es de solo lectura, requiere sesión, scope y `operations.read`. Conserva las unidades y periodos originales; no confunde INPC, INPP y precio medio rural. La descarga e importación completa del CSV municipal de cierre pecuario 2025 y la programación de actualizaciones quedan pendientes.
+
+
+## NODALTRA Acompaña — experiencia guiada para productores
+
+La ruta `/campo` sirve una experiencia móvil simplificada y separada de la consola operativa `/`. Reutiliza la sesión Supabase Auth, memberships, scope multiempresa y PostgreSQL del Worker; no crea otro sistema de identidad ni otra base.
+
+Primera entrega:
+- Cuatro tareas en lenguaje cotidiano: preparar una solicitud de venta, compartir producción para revisión, solicitar transporte y pedir ayuda.
+- Flujos paso a paso, una pregunta por pantalla, controles grandes, progreso, volver, omitir datos opcionales y resumen antes del envío.
+- Resaltado de la respuesta activa con «Muéstrame dónde tocar» y lectura de instrucciones mediante SpeechSynthesis del navegador.
+- Dictado opcional mediante Web Speech Recognition si el navegador lo soporta y la persona pulsa el botón. Disponibilidad/procesamiento depende del navegador y su proveedor; NODALTRA no conserva grabaciones.
+- Borradores locales en el dispositivo para continuar después. No están cifrados ni sincronizados en esta versión; en dispositivos compartidos otra persona con acceso al mismo perfil del navegador podría verlos.
+- El envío requiere consentimiento. Se comparte nombre y correo verificado de la cuenta con la organización para seguimiento.
+
+Acceso y seguimiento:
+- La migración `034_field_assistance_intakes.sql` crea `nodaltra_field_intakes`, el permiso `field.intake.submit` y el rol `producer` con acceso mínimo de envío. La migración 035 añade `agro.reference.read` para consultar referencias públicas; el rol no recibe permisos operativos ni administrativos. Los roles `owner` y `manager` existentes reciben el permiso de envío.
+- `POST /api/field/intakes` exige sesión, correo Supabase verificado, Origin permitido, scope activo y `field.intake.submit`. Tenant, sucursal y usuario se derivan de la sesión/scope; nunca del JSON del navegador.
+- `GET /api/field/intakes` requiere `team.manage`; la consola muestra la bandeja «Solicitudes de campo» solo a usuarios con ese permiso, limitada a tenant/sucursal. `GET /api/field/my-intakes` devuelve únicamente solicitudes propias y el último estado/mensaje público.
+- RLS permite que cada productor lea sus propios envíos y que usuarios con `team.manage` revisen las solicitudes de su alcance. El rol Productor no puede consultar solicitudes ajenas ni administrar operaciones.
+- Las invitaciones con rol Productor abren `/campo` directamente. El responsable comparte manualmente el enlace; caduca a los siete días y solo puede usarse una vez. Cuando no existe una cuenta, la persona puede crearla desde ese enlace: `POST /api/auth/signup` verifica la invitación Productor, el correo invitado, el tenant, la sucursal activa y la vigencia antes de llamar a Supabase Auth. El endpoint no es un registro público: sin invitación válida no crea cuentas. Supabase debe exigir confirmación de correo y tener SMTP y Redirect URL configurados. Después de confirmar, la persona vuelve a abrir el enlace original e inicia sesión; solo entonces se consume el token y se crea la membresía. La cuenta se autentica en Supabase; NODALTRA no almacena contraseñas. El endpoint tiene un límite dedicado de cinco intentos por minuto/IP.
+
+Límites deliberados:
+- Los cuatro formularios y sus transiciones son deterministas. El asistente LLM de alcance limitado está disponible cuando el binding Workers AI responde; si falla o se agota la cuota, se conserva el fallback determinista.
+- Una solicitud no publica producto, no confirma comprador/precio/venta ni contrata transporte.
+- No ejecuta pagos/contratos, no acepta ofertas, no carga fotografías/documentos y no ofrece funcionamiento offline integral.
+- La migración `035_field_intake_events.sql` añade un historial append-only: `received → reviewed → contacted → completed`. La gerencia puede avanzar un estado por vez y adjuntar un mensaje público; el productor ve el estado y la respuesta en `/campo`. No se modifican ni eliminan los eventos históricos.
+
+## Asistente LLM con cuota gratuita
+
+`POST /api/agents/assist` conecta el binding nativo `env.AI` de Cloudflare Workers AI con el módulo `src/field-agent.mjs`. El modelo inicial es configurable con `NODALTRA_AGENT_MODEL` y por defecto usa `@cf/google/gemma-4-26b-a4b-it`. La integración no añade un framework externo ni otro servidor.
+
+La capa expone cinco herramientas declaradas: referencias económicas oficiales, referencias pecuarias, búsqueda de demanda B2B pública y anonimizada, consulta de solicitudes propias y sugerencia de uno de los cuatro formularios. La búsqueda B2B lee `nodaltra_agro_public_demand` y no expone identidad ni contacto de compradores. Los permisos de la membresía filtran las herramientas disponibles y se vuelven a comprobar antes de cada ejecución. No existe herramienta SQL, publicación de productos, creación de pedidos, reservas, pagos, contratos ni contratación de transporte. El agente solo puede sugerir un flujo; el productor revisa y autoriza el envío.
+
+Workers AI documenta una asignación gratuita de 10,000 Neurons al día en el plan Free; la cuota es compartida por la cuenta y depende del modelo/tokens, no equivale a 10,000 conversaciones. Al faltar el binding, fallar la inferencia o agotarse la cuota, `fallbackFieldAssistant` mantiene la orientación determinista. El endpoint aplica un rate limit de 10 solicitudes/minuto/IP además del control general de mutaciones. Desarrollo remoto con `bindings.ai({ dev: { remote: true } })` consume la cuota real de la cuenta. Precios y condiciones: https://developers.cloudflare.com/workers-ai/platform/pricing/.
+
+Repositorio de evaluación y decisión de arquitectura: [NODALTRA_AGENT_ARCHITECTURE.md](../../docs/NODALTRA_AGENT_ARCHITECTURE.md).
+
+Ver [especificación NODALTRA Acompaña](../../docs/NODALTRA_ACOMPANA_SPEC.md). No desplegar la migración ni la ruta en producción hasta que el PR y las pruebas de integración sean aprobados.
