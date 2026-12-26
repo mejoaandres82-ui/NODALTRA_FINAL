@@ -353,34 +353,49 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
         ? "Approved source-backed applicability conditions did not match the case profile."
         : null;
       const requirementStatus = applicability.status === "unknown" ? "blocked" : "open";
-      const inserted = await tx.unsafe(
-        "INSERT INTO onboarding.onboarding_requirements " +
-        "(organization_id,onboarding_case_id,requirement_key,requirement_domain,title,applicability_status," +
-        "status,is_blocking,owner_role,source_authority_ref,source_rule_version_id,required_evidence_types,evidence_refs," +
-        "not_applicable_reason,applicability_evaluation) " +
-        "VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12::jsonb,'[]'::jsonb,$13,$14::jsonb) " +
-        "ON CONFLICT (organization_id,onboarding_case_id,requirement_key) DO NOTHING RETURNING id",
-        [
-          organizationId, caseId, requirementKey, version.requirement_domain, version.requirement_title,
-          applicability.status, requirementStatus, version.is_blocking, version.owner_role,
-          sourceAuthorityRef, version.rule_version_id, JSON.stringify(version.required_evidence_types), notApplicableReason,
-          JSON.stringify({
-            evaluationStatus: applicability.status,
-            missingProfileFields: applicability.missingProfileFields,
-            ruleKey: version.rule_key,
-            ruleVersionId: version.rule_version_id,
-            versionNo: version.version_no,
-            effectiveDate: cutoverDate,
-            evaluatedAt: new Date().toISOString()
-          })
-        ]
+      const evaluationEvidence = JSON.stringify({
+        evaluationStatus: applicability.status,
+        missingProfileFields: applicability.missingProfileFields,
+        ruleKey: version.rule_key,
+        ruleVersionId: version.rule_version_id,
+        versionNo: version.version_no,
+        effectiveDate: cutoverDate,
+        evaluatedAt: new Date().toISOString()
+      });
+      const refreshed = await tx.unsafe(
+        "UPDATE onboarding.onboarding_requirements SET applicability_status=$4,status=$5," +
+        "not_applicable_reason=$6,applicability_evaluation=$7::jsonb,updated_at=now() " +
+        "WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid AND requirement_key=$3 " +
+        "AND source_rule_version_id=$8::uuid AND status IN ('open','blocked') AND evidence_refs='[]'::jsonb " +
+        "AND verified_by IS NULL AND verified_at IS NULL RETURNING id",
+        [organizationId, caseId, requirementKey, applicability.status, requirementStatus,
+          notApplicableReason, evaluationEvidence, version.rule_version_id]
       );
-      if (inserted.length) created += 1;
+      let requirementCreated = false;
+      const requirementRefreshed = refreshed.length > 0;
+      if (!requirementRefreshed) {
+        const inserted = await tx.unsafe(
+          "INSERT INTO onboarding.onboarding_requirements " +
+          "(organization_id,onboarding_case_id,requirement_key,requirement_domain,title,applicability_status," +
+          "status,is_blocking,owner_role,source_authority_ref,source_rule_version_id,required_evidence_types,evidence_refs," +
+          "not_applicable_reason,applicability_evaluation) " +
+          "VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12::jsonb,'[]'::jsonb,$13,$14::jsonb) " +
+          "ON CONFLICT (organization_id,onboarding_case_id,requirement_key) DO NOTHING RETURNING id",
+          [
+            organizationId, caseId, requirementKey, version.requirement_domain, version.requirement_title,
+            applicability.status, requirementStatus, version.is_blocking, version.owner_role,
+            sourceAuthorityRef, version.rule_version_id, JSON.stringify(version.required_evidence_types),
+            notApplicableReason, evaluationEvidence
+          ]
+        );
+        requirementCreated = inserted.length > 0;
+        if (requirementCreated) created += 1;
+      }
       evaluated.push({
         ruleKey: version.rule_key, ruleVersionId: version.rule_version_id,
         versionNo: version.version_no, requirementKey,
         applicability: applicability.status, missingProfileFields: applicability.missingProfileFields,
-        requirementCreated: inserted.length > 0
+        requirementCreated, requirementRefreshed
       });
     }
 
