@@ -115,7 +115,7 @@ jobs:
           npm run typecheck
           npm run build
       - name: Deploy static portal to its own staging Worker
-        working-directory: apps/portal
+        working-directory: products/accountant-os/apps/portal
         run: ../api/node_modules/.bin/wrangler deploy --config wrangler.staging.toml
       - name: Verify portal root and OIDC callback route
         run: |
