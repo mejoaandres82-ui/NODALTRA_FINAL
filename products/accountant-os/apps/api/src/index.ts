@@ -41,6 +41,7 @@ import {
   decideRequirementRuleVersion,
   evaluateCaseRequirements
 } from "./requirement-rule-api";
+import { MX_FISCAL_2026_RULEPACK } from "./mx-fiscal-2026";
 import type { Env } from "./types";
 
 function json(data: unknown, status = 200): Response {
@@ -725,6 +726,10 @@ async function route(request: Request, env: Env, traceId: string): Promise<Respo
     return json({ status: "ready", dependencies: { database: "reachable" }, traceId });
   }
   if (request.method === "GET" && url.pathname === "/api/v1/me") return getMemberships(request, env);
+  if (request.method === "GET" && url.pathname === "/api/v1/fiscal/mx/2026/rule-pack") {
+    await authenticate(request, env);
+    return json({ rulePack: MX_FISCAL_2026_RULEPACK });
+  }
   if (request.method === "GET" && url.pathname === "/api/v1/integrations/nodaltra-agro/status") {
     return verifyNodaltraAgroConnectionToken(request, env, traceId);
   }
