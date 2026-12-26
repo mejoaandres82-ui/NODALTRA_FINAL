@@ -34,7 +34,6 @@ export interface UpdateOnboardingCaseInput {
   businessStartDate?: string;
   accountingCutoverDate?: string;
   fiscalYearStartMonth?: number;
-  accountingFramework?: string;
   sourceSystem?: string | null;
   businessProfileSnapshot?: Record<string, unknown>;
   taxProfileSnapshot?: Record<string, unknown>;
@@ -149,8 +148,11 @@ function safeObject(value: unknown, field: string, maxBytes = 8192): Record<stri
         }
       }
       seen.delete(node);
-    } else if (typeof node === "string" && node.length > 2000) {
-      throw new HttpError(400, "ONBOARDING_VALUE_TOO_LONG", field + " contains an oversized string.");
+    } else if (typeof node === "string") {
+      if (/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i.test(node)) {
+        throw new HttpError(400, "PRIVATE_KEY_NOT_ALLOWED", field + " cannot contain private-key material.");
+      }
+      if (node.length > 2000) throw new HttpError(400, "ONBOARDING_VALUE_TOO_LONG", field + " contains an oversized string.");
     }
   };
   walk(input, 0);
@@ -187,7 +189,7 @@ export function parseUpdateOnboardingCase(value: unknown): UpdateOnboardingCaseI
   const body = record(value, "INVALID_ONBOARDING_CASE_UPDATE");
   const allowed = new Set([
     "businessStartDate", "accountingCutoverDate", "fiscalYearStartMonth",
-    "accountingFramework", "sourceSystem", "businessProfileSnapshot", "taxProfileSnapshot"
+    "sourceSystem", "businessProfileSnapshot", "taxProfileSnapshot"
   ]);
   const unexpected = Object.keys(body).filter((key) => !allowed.has(key));
   if (unexpected.length) throw new HttpError(400, "IMMUTABLE_ONBOARDING_FIELD", "These fields cannot be changed: " + unexpected.join(", ") + ".");
@@ -196,11 +198,6 @@ export function parseUpdateOnboardingCase(value: unknown): UpdateOnboardingCaseI
   if ("businessStartDate" in body) out.businessStartDate = assertDateOnly(body.businessStartDate, "businessStartDate")!;
   if ("accountingCutoverDate" in body) out.accountingCutoverDate = assertDateOnly(body.accountingCutoverDate, "accountingCutoverDate")!;
   if ("fiscalYearStartMonth" in body) out.fiscalYearStartMonth = month(body.fiscalYearStartMonth, "fiscalYearStartMonth");
-  if ("accountingFramework" in body) {
-    const framework = boundedString(body.accountingFramework, "accountingFramework", 48)!;
-    if (!/^[A-Za-z0-9._-]+$/.test(framework)) throw new HttpError(400, "INVALID_ACCOUNTING_FRAMEWORK", "accountingFramework must be a code.");
-    out.accountingFramework = framework.toUpperCase();
-  }
   if ("sourceSystem" in body) out.sourceSystem = boundedString(body.sourceSystem, "sourceSystem", 80, false);
   if ("businessProfileSnapshot" in body) out.businessProfileSnapshot = safeObject(body.businessProfileSnapshot, "businessProfileSnapshot");
   if ("taxProfileSnapshot" in body) out.taxProfileSnapshot = safeObject(body.taxProfileSnapshot, "taxProfileSnapshot");
