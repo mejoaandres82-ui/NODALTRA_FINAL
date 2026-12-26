@@ -119,6 +119,27 @@ CREATE POLICY pol_requirement_rule_approvals_tenant ON onboarding.requirement_ru
   USING (organization_id=platform.current_organization_id())
   WITH CHECK (organization_id=platform.current_organization_id());
 
+ALTER TABLE onboarding.onboarding_requirements
+  ADD COLUMN IF NOT EXISTS applicability_evaluation jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname='fk_onboarding_requirement_rule_version'
+      AND conrelid='onboarding.onboarding_requirements'::regclass
+  ) THEN
+    ALTER TABLE onboarding.onboarding_requirements
+      ADD CONSTRAINT fk_onboarding_requirement_rule_version
+      FOREIGN KEY (organization_id,source_rule_version_id)
+      REFERENCES onboarding.requirement_rule_versions(organization_id,id);
+  END IF;
+END $;
+
+CREATE INDEX IF NOT EXISTS ix_onboarding_requirements_source_rule
+  ON onboarding.onboarding_requirements(organization_id,source_rule_version_id)
+  WHERE source_rule_version_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS ix_requirement_rule_versions_status
   ON onboarding.requirement_rule_versions(organization_id,rule_set_id,status,version_no DESC);
 CREATE INDEX IF NOT EXISTS ix_requirement_rule_sources_status
@@ -309,7 +330,8 @@ GRANT INSERT (
 GRANT INSERT (
   organization_id,onboarding_case_id,requirement_key,requirement_domain,title,
   applicability_status,status,is_blocking,owner_role,source_authority_ref,
-  source_rule_version_id,required_evidence_types,evidence_refs,not_applicable_reason
+  source_rule_version_id,required_evidence_types,evidence_refs,not_applicable_reason,
+  applicability_evaluation
 ) ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
 
 GRANT UPDATE (is_blocking,updated_at)
