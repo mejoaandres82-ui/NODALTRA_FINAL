@@ -101,7 +101,7 @@ Controles:
 - sin privilegios runtime de UPDATE o DELETE;
 - PUBLIC, anon, authenticated y service_role no reciben privilegios sobre la tabla.
 
-El estado reservado en el esquema permite definir una gestión futura; no se expone una función para cambiarlo durante esta primera etapa.
+La columna `status` de la solicitud original conserva el estado inicial `received` y no se modifica. Las transiciones posteriores se guardan como eventos en la tabla append-only `nodaltra_field_intake_events` (migración 035). El estado efectivo se calcula como el evento más reciente.
 
 ## 9. Límites de seguridad y honestidad comercial
 
@@ -163,16 +163,21 @@ El modelo nunca será fuente de verdad ni podrá acceder directamente a la base 
 9. Verificar el comportamiento sin micrófono, micrófono denegado y navegador sin Web Speech.
 10. Desconectar Internet durante el envío y confirmar que el borrador permanece.
 11. Enviar con consentimiento y verificar un único registro, estado received, y ausencia de publicación/orden/transporte.
-12. Intentar acceder con una membresía sin field.intake.submit; el rol Productor no debe recibir permisos administrativos.
-13. Intentar lectura/escritura cruzada con usuarios, organizaciones y sucursales distintas; verificar RLS en PostgreSQL de prueba.
+12. Consultar con el agente las referencias de Agro y comprobar que el resultado conserva periodo, unidad, fuente y límites metodológicos.
+13. Simular AI ausente/agotado y confirmar que se conserva el fallback determinista.
+14. Verificar que el agente no llama una herramienta fuera del permiso efectivo de la membresía.
+15. Avanzar una solicitud por reviewed, contacted y completed; verificar que cada mensaje aparece al productor y que no puede editarse ni saltarse el orden.
+16. Intentar acceder con una membresía sin field.intake.submit; el rol Productor no debe recibir permisos administrativos.
+17. Intentar lectura/escritura cruzada con usuarios, organizaciones y sucursales distintas; verificar RLS en PostgreSQL de prueba.
 
 ### Validación de campo
 Probar con personas de distintas edades, comunidades y niveles de experiencia digital. Medir finalización sin ayuda externa, errores por paso, tiempo, abandonos, comprensión del recibo y preferencia de voz/texto/botones. Las metas iniciales (por ejemplo, 80% de finalización) deben tratarse como hipótesis de piloto, no como resultados ya medidos.
 
 ## 12. Despliegue y estado
 
-- Trabajo aislado en feat/nodaltra-acompana-field-guidance.
+- Trabajo aislado en `feat/nodaltra-acompana-field-guidance-main`.
 - Las migraciones 034 y 035 deben pasar el workflow de integración PostgreSQL antes de considerarse válidas.
 - La rama no debe desplegar automáticamente a producción.
 - No se declara aplicado el esquema en Supabase ni publicado el Worker hasta ejecutar un despliegue manual aprobado y pruebas contra un entorno separado.
 - La entrega no se considera lista para piloto hasta validar autorización real, aislamiento RLS, restauración, usabilidad y canal de seguimiento de solicitudes.
+- El agente requiere el binding AI y quota real de Cloudflare; no se declara como gratuito ilimitado ni se garantiza disponibilidad de inferencia sin coste.
