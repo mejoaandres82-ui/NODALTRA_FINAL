@@ -164,14 +164,14 @@ jobs:
       - name: Create synthetic PostgreSQL backup
         env:
           PGPASSWORD: postgres
-        run: pg_dump -h localhost -U postgres -d nodaltra_test --format=custom --no-owner --no-acl --file "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
+        run: pg_dump -h localhost -U postgres -d nodaltra_test --format=custom --file "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
       - name: Restore into a separate empty PostgreSQL database
         env:
           PGPASSWORD: postgres
         run: |
           set -euo pipefail
           createdb -h localhost -U postgres nodaltra_restore_test
-          pg_restore -h localhost -U postgres -d nodaltra_restore_test --exit-on-error --no-owner --no-acl "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
+          pg_restore -h localhost -U postgres -d nodaltra_restore_test --exit-on-error "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
       - name: Verify restored schema, RLS and reconciled v4 fields
         env:
           PGPASSWORD: postgres
