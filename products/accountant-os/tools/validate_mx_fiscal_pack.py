@@ -61,7 +61,7 @@ for prefix in rule_ids:
 for control_id in control_ids:
     require(control_id in module, "Missing cross-cutting fiscal control: " + control_id)
 
-urls = re.findall(r'https://[^"\\s]+', module + "\\n" + module_2027)
+urls = re.findall(r'https://[^"\s]+', module + "\n" + module_2027)
 require(len(urls) >= 8, "Expected at least eight official source URLs across the 2026/2027 packs.")
 for url in urls:
     parsed = urlparse(url.rstrip(".,"))
