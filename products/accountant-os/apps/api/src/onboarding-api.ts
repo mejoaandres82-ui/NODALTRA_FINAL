@@ -163,10 +163,12 @@ export async function updateOnboardingCase(request: Request, env: Env, orgId: st
     if (existing.case_type === "greenfield" && nextCutover < nextStart) {
       throw new HttpError(400, "INVALID_ONBOARDING_DATE_ORDER", "A greenfield cutover date cannot precede the business start date.");
     }
-    const values: unknown[] = [organizationId, caseId];
+    const values: Array<string | number | null> = [organizationId, caseId];
     const sets: string[] = [];
-    const add = (column: string, value: unknown, json = false) => {
-      values.push(json ? JSON.stringify(value) : value);
+    const add = (column: string, value: string | number | null | Record<string, unknown>, json = false) => {
+      if (json) values.push(JSON.stringify(value));
+      else if (typeof value === "string" || typeof value === "number" || value === null) values.push(value);
+      else throw new HttpError(400, "INVALID_ONBOARDING_UPDATE", "The supplied field has an invalid type.");
       sets.push(column + "=$" + values.length + (json ? "::jsonb" : ""));
     };
     if (input.businessStartDate !== undefined) add("business_start_date", input.businessStartDate);
@@ -295,7 +297,8 @@ export async function createOpeningBalanceBatch(
       "SELECT functional_currency FROM tenancy.legal_entities WHERE organization_id=$1::uuid AND id=$2::uuid",
       [organizationId, onboardingCase.legal_entity_id]
     );
-    if (!entityRows.length || String(entityRows[0].functional_currency).trim().toUpperCase() !== input.currencyCode) {
+    const entityRow = entityRows[0];
+    if (!entityRow || String(entityRow.functional_currency).trim().toUpperCase() !== input.currencyCode) {
       throw new HttpError(409, "OPENING_BATCH_CURRENCY_MISMATCH", "The opening batch currency must match the legal entity functional currency.");
     }
     let documentId: string | null = null;
@@ -306,8 +309,9 @@ export async function createOpeningBalanceBatch(
         "SELECT id,sha256 FROM documents.documents WHERE organization_id=$1::uuid AND id=$2::uuid AND legal_entity_id=$3::uuid AND status='accepted'",
         [organizationId, input.sourceTrialBalanceDocumentId, onboardingCase.legal_entity_id]
       );
-      if (!documents.length) throw new HttpError(404, "ACCEPTED_TRIAL_BALANCE_DOCUMENT_NOT_FOUND", "An accepted source document for this legal entity was not found.");
-      const actualHash = String(documents[0].sha256).trim().toLowerCase();
+      const document = documents[0];
+      if (!document) throw new HttpError(404, "ACCEPTED_TRIAL_BALANCE_DOCUMENT_NOT_FOUND", "An accepted source document for this legal entity was not found.");
+      const actualHash = String(document.sha256).trim().toLowerCase();
       if (input.sourceHash && input.sourceHash !== actualHash) throw new HttpError(409, "TRIAL_BALANCE_HASH_MISMATCH", "sourceHash does not match the accepted document SHA-256.");
       documentId = input.sourceTrialBalanceDocumentId;
       sourceHash = actualHash;
@@ -560,8 +564,8 @@ export async function validateBusinessFlowMapping(request: Request, env: Env, or
       "SELECT flow_code,source_system,source_channel,target_module,target_subledger,idempotency_namespace,event_mapping,dimension_mapping,required_documents,control_totals_schema,cadence,effective_from,effective_to,status,target_account_id FROM onboarding.business_flow_mappings WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid AND id=$3::uuid",
       [organizationId, caseId, flowId]
     );
-    if (!rows.length) throw new HttpError(404, "BUSINESS_FLOW_NOT_FOUND", "The business-flow mapping was not found in this onboarding case.");
     const row = rows[0];
+    if (!row) throw new HttpError(404, "BUSINESS_FLOW_NOT_FOUND", "The business-flow mapping was not found in this onboarding case.");
     const checks = validateBusinessFlow({
       flowCode: String(row.flow_code), sourceSystem: String(row.source_system), sourceChannel: String(row.source_channel),
       targetModule: String(row.target_module), targetSubledger: row.target_subledger ? String(row.target_subledger) : null,
