@@ -172,11 +172,6 @@ export async function updateOnboardingCase(request: Request, env: Env, orgId: st
     if (input.businessStartDate !== undefined) add("business_start_date", input.businessStartDate);
     if (input.accountingCutoverDate !== undefined) add("accounting_cutover_date", input.accountingCutoverDate);
     if (input.fiscalYearStartMonth !== undefined) add("fiscal_year_start_month", input.fiscalYearStartMonth);
-    if (input.accountingFramework !== undefined) {
-      if (input.accountingFramework !== String(existing.accounting_framework).trim().toUpperCase()) {
-        throw new HttpError(409, "ACCOUNTING_FRAMEWORK_IMMUTABLE", "Changing the accounting framework requires a separately reviewed legal-entity configuration change.");
-      }
-    }
     if (input.sourceSystem !== undefined) add("source_system", input.sourceSystem);
     if (input.businessProfileSnapshot !== undefined) add("business_profile_snapshot", input.businessProfileSnapshot, true);
     if (input.taxProfileSnapshot !== undefined) add("tax_profile_snapshot", input.taxProfileSnapshot, true);
