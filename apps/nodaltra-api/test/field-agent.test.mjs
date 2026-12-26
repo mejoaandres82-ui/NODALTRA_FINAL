@@ -29,7 +29,7 @@ test("fallback distingue logística, producción y solicitud de ayuda", () => {
 
 test("expone únicamente herramientas de dominio declaradas", () => {
   const names=FIELD_AGENT_TOOLS.map(tool=>tool.function.name);
-  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_my_field_requests","suggest_field_flow"]);
+  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_my_field_requests","suggest_field_flow"]);
   assert.equal(names.includes("execute_sql"),false);
   assert.equal(names.includes("publish_product"),false);
   assert.equal(names.includes("create_payment"),false);
@@ -56,6 +56,30 @@ test("ejecuta una herramienta permitida y continúa hasta obtener respuesta", as
   assert.equal(calls[1].messages.at(-1).role,"tool");
 });
 
+test("puede consultar demandas públicas anonimizadas cuando la membresía lo permite", async () => {
+  const calls=[];
+  const ai={run:async(model,params)=>{
+    calls.push(params);
+    if(calls.length===1)return {choices:[{message:{content:"",tool_calls:[{id:"demand-1",type:"function",function:{name:"get_public_buyer_demand",arguments:JSON.stringify({stateCode:"MX-QRO",query:"maíz"})}}]}}]};
+    return {choices:[{message:{content:"Encontré solicitudes públicas para revisar; no son compromisos de compra."}}]};
+  }};
+  let executed=0;
+  const result=await runFieldAgent({
+    ai,
+    enabledTools:new Set(["get_public_buyer_demand"]),
+    messages:[{role:"user",content:"¿Hay compradores buscando maíz en Querétaro?"}],
+    executeTool:async(name,args)=>{
+      executed+=1;
+      assert.equal(name,"get_public_buyer_demand");
+      assert.equal(args.stateCode,"MX-QRO");
+      return {visibility:"public_anonymized",demands:[{productName:"Maíz",quantityOpen:"10",stateCode:"MX-QRO"}]};
+    }
+  });
+  assert.equal(executed,1);
+  assert.equal(result.provider,"cloudflare_workers_ai");
+  assert.match(result.reply,/solicitudes públicas/);
+});
+
 test("no ejecuta herramientas desconocidas aunque el modelo las solicite", async () => {
   let executed=0;
   const ai={run:async()=>({choices:[{message:{content:"",tool_calls:[{id:"call-bad",type:"function",function:{name:"execute_sql",arguments:"{}"}}]}}]})};
@@ -71,6 +95,19 @@ test("limita el número de llamadas a herramientas por conversación", async () 
   assert.equal(executed,1);
   assert.equal(result.provider,"deterministic_fallback");
   assert.ok(calls<=2);
+});
+
+test("rechaza llamadas a herramientas que no están en la allowlist de permisos", async () => {
+  let executed=0;
+  const ai={run:async()=>({choices:[{message:{content:"",tool_calls:[{id:"denied",function:{name:"get_my_field_requests",arguments:"{}"}}]}}]})};
+  const result=await runFieldAgent({
+    ai,
+    enabledTools:new Set(["suggest_field_flow"]),
+    messages:[{role:"user",content:"Consulta mis solicitudes"}],
+    executeTool:async()=>{executed+=1;return {intakes:[]};}
+  });
+  assert.equal(executed,0);
+  assert.equal(result.provider,"deterministic_fallback");
 });
 
 test("no confía en respuestas vacías ni en argumentos mal formados", async () => {

@@ -31,12 +31,18 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      AI: bindings.ai({ dev: { remote: true } }),
+      NODALTRA_AGENT_MODEL: bindings.text("@cf/google/gemma-4-26b-a4b-it"),
       ...(hyperdriveId ? { HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }) } : {}),
       SUPABASE_URL: bindings.text("https://upjnqzfwujoebzwekpiw.supabase.co"),
       APP_ORIGIN: bindings.text("https://nodaltra-api.koffein.workers.dev"),
       SUPABASE_PUBLISHABLE_KEY: bindings.secret(),
       AUTH_LOGIN_LIMITER: bindings.rateLimit({
         namespace: "1206101001",
+        simple: { limit: 10, period: 60 }
+      }),
+      AI_AGENT_LIMITER: bindings.rateLimit({
+        namespace: "1206101003",
         simple: { limit: 10, period: 60 }
       }),
       MUTATION_LIMITER: bindings.rateLimit({
