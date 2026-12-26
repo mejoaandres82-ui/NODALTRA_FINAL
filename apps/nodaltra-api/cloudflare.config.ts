@@ -45,6 +45,10 @@ export default defineConfig({
         namespace: "1206101003",
         simple: { limit: 10, period: 60 }
       }),
+      AUTH_SIGNUP_LIMITER: bindings.rateLimit({
+        namespace: "1206101004",
+        simple: { limit: 5, period: 60 }
+      }),
       MUTATION_LIMITER: bindings.rateLimit({
         namespace: "1206101002",
         simple: { limit: 60, period: 60 }
