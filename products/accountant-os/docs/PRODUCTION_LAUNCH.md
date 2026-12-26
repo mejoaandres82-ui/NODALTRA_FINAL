@@ -60,6 +60,12 @@ Never commit these values or paste them into GitHub issues.
 | `OIDC_JWKS_URL` | HTTPS JWKS endpoint |
 | `CORS_ORIGINS` | Exact HTTPS portal origins; wildcard rejected |
 | `WORKER_BASE_URL` | Exact HTTPS API Worker origin |
+| `PORTAL_BASE_URL` | Exact HTTPS origin of the deployed production portal Worker/domain |
+| `VITE_OIDC_CLIENT_ID` | Public OIDC SPA client identifier |
+| `VITE_OIDC_REDIRECT_URI` | Exactly `PORTAL_BASE_URL/auth/callback` |
+| `VITE_OIDC_POST_LOGOUT_REDIRECT_URI` | Exactly `PORTAL_BASE_URL` |
+| `VITE_OIDC_SCOPE` | Optional; defaults to `openid profile email` |
+| `VITE_OIDC_RESOURCE` | Optional provider-specific resource parameter |
 
 ### Required infrastructure
 
@@ -74,6 +80,9 @@ Never commit these values or paste them into GitHub issues.
 
 **No R2 bucket, R2 binding, R2 token permission or R2 spend is needed for this release mode.**
 
+**Active root workflows:** `.github/workflows/deploy-accounting-staging.yml`, `.github/workflows/deploy-accounting-api.yml`, and `.github/workflows/deploy-accounting-portal.yml`. The API must be deployed and ready before publishing the portal. Each workflow is manual, requires a false-by-default confirmation input and uses the staging/production GitHub Environment; no deploy is started by ordinary CI.
+
+
 ## 4. What the active root-level deployment workflows do
 
 GitHub recognizes the deploy workflows at the repository root: `.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`. The similarly named files under `products/accountant-os/.github/workflows/` are retained as imported source history; GitHub does not execute workflows from nested product folders. Both active workflows are manual (`workflow_dispatch`), require an explicit boolean confirmation, and use protected GitHub Environments.
@@ -85,6 +94,7 @@ GitHub recognizes the deploy workflows at the repository root: `.github/workflow
 5. Runs API typecheck and tests, then Wrangler dry-run.
 6. Applies ordered migrations to a new dedicated empty database with SHA-256 migration checksums.
 7. Deploys the Worker and checks `/health/live` and `/health/ready`.
+8. The separate root workflow `.github/workflows/deploy-accounting-portal.yml` builds and publishes the static portal after API readiness, then probes the portal root and OIDC callback. Its production Environment must use the exact portal/API origins and callback URLs.
 
 The migration step refuses to bootstrap a non-empty, untracked database or modify checksums of already-applied migrations.
 
