@@ -57,6 +57,7 @@ The API can invite client members into an existing organization and legal entity
 - The UI does not transfer file bytes or expose storage credentials. The external source URL is shown only to authorized organization members.
 - The intake checklist tracks submission and accountant review, but it does not inspect, scan, OCR or certify file contents. The customer’s file provider remains responsible for access controls and malware checks.
 - The portal does not expose accounting posting, tax filing, payroll, payments or irreversible operations. M27/M28 have API contracts and database schema only; their service handlers are not yet implemented.
+- Production and staging builds render Content-Security-Policy `connect-src` to the configured HTTPS API and OIDC origins. Cloudflare static assets also serve frame-denial, nosniff, permissions and referrer headers.
 - The static build includes Cloudflare `_headers` with CSP, frame-denial, nosniff and referrer controls. The active production static Worker config is `wrangler.toml`; the manual deployment workflow is `.github/workflows/deploy-accounting-portal.yml` at repository root.
 - Never use real client records until the production launch gates in `products/accountant-os/docs/PRODUCTION_LAUNCH.md` are closed.
 
