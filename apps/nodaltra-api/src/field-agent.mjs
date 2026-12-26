@@ -1,0 +1,209 @@
+const FLOWS = new Set(["sale_request","production_record","transport_request","support_request"]);
+const TOOL_NAMES = new Set([
+  "get_agro_economic_reference",
+  "get_livestock_reference",
+  "get_my_field_requests",
+  "suggest_field_flow"
+]);
+
+export const FIELD_AGENT_SYSTEM_PROMPT = [
+  "Eres NODALTRA Acompaña, un asistente de apoyo para personas que trabajan en el campo en México.",
+  "Responde en español claro, respetuoso y breve. Una pregunta por vez. No infantilices ni presupongas conocimientos.",
+  "Tu trabajo es explicar, orientar y ayudar a preparar solicitudes. Nunca afirmes que una venta, comprador, precio, transporte, contrato, pago o registro oficial ya quedó confirmado.",
+  "Usa herramientas para consultar datos. No inventes cifras, precios, periodos, fuentes ni disponibilidades. Si no hay observación, dilo.",
+  "Los precios de SNIIM son referencias de mercado y no son automáticamente precios pagados al productor. INPC mide precios al consumidor; INPP mide precios al productor por agregados. No los confundas con cotizaciones en origen.",
+  "SIAP, SIACON, INEGI y SNIIM tienen periodos, unidades y coberturas distintas. Menciona la fecha de corte y la fuente cuando uses sus datos.",
+  "No solicites contraseñas, datos bancarios, identificaciones oficiales ni domicilios exactos. No pidas información que no sea necesaria.",
+  "Solo puedes sugerir uno de los cuatro flujos permitidos con suggest_field_flow. El usuario debe revisar, autorizar y enviar cualquier solicitud.",
+  "No intentes llamar herramientas que no estén disponibles. No puedes ejecutar SQL, código, pagos, publicaciones ni acciones externas.",
+  "Si no entiendes, pregunta una sola cosa concreta. Si la pregunta requiere decisión profesional, recomienda validación humana."
+].join(" ");
+
+const FLOW_TOOL = {
+  type: "function",
+  function: {
+    name: "suggest_field_flow",
+    description: "Sugiere abrir uno de los flujos guiados de NODALTRA. No crea ni envía solicitudes.",
+    parameters: {
+      type: "object",
+      properties: {
+        flow: { type: "string", enum: ["sale_request","production_record","transport_request","support_request"] },
+        reason: { type: "string", maxLength: 180 }
+      },
+      required: ["flow"],
+      additionalProperties: false
+    }
+  }
+};
+
+const STATE_PATTERN = "^MX-[A-Z]{3}$";
+function referenceTool(name, description) {
+  return {
+    type: "function",
+    function: {
+      name,
+      description,
+      parameters: {
+        type: "object",
+        properties: {
+          stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado. Para Querétaro usa MX-QRO; si no se especifica, usa MX-QRO." }
+        },
+        additionalProperties: false
+      }
+    }
+  };
+}
+
+export const FIELD_AGENT_TOOLS = Object.freeze([
+  referenceTool("get_agro_economic_reference", "Consulta indicadores económicos oficiales e información de precios de mercado de Querétaro o del estado indicado."),
+  referenceTool("get_livestock_reference", "Consulta producción pecuaria SIAP, indicadores de precios y referencias de mercados de ganado."),
+  {
+    type: "function",
+    function: {
+      name: "get_my_field_requests",
+      description: "Consulta el estado de las solicitudes que la persona autenticada envió a su organización.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  FLOW_TOOL
+]);
+
+export function normalizeAgentMessages(input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 8) {
+    throw Object.assign(new Error("Envía entre uno y ocho mensajes de conversación."), { code: "INVALID_AGENT_MESSAGES", status: 400 });
+  }
+  const messages = input.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw Object.assign(new Error("Un mensaje no tiene el formato esperado."), { code: "INVALID_AGENT_MESSAGE", status: 400 });
+    }
+    if (item.role !== "user" && item.role !== "assistant") {
+      throw Object.assign(new Error("Solo se aceptan mensajes de usuario y asistente."), { code: "INVALID_AGENT_ROLE", status: 400 });
+    }
+    if (typeof item.content !== "string" || !item.content.trim() || item.content.length > 1200) {
+      throw Object.assign(new Error("Cada mensaje debe contener texto de hasta 1,200 caracteres."), { code: "INVALID_AGENT_CONTENT", status: 400 });
+    }
+    return { role: item.role, content: item.content.trim() };
+  });
+  if (messages[messages.length - 1].role !== "user") {
+    throw Object.assign(new Error("El último mensaje debe ser una pregunta de la persona."), { code: "INVALID_AGENT_SEQUENCE", status: 400 });
+  }
+  return messages;
+}
+
+export function fallbackFieldAssistant(message) {
+  const text = String(message || "").toLocaleLowerCase("es-MX");
+  let suggestedFlow = null;
+  let reply = "Puedo ayudarte a preparar una solicitud, registrar información de producción o consultar referencias agropecuarias. ¿Qué necesitas resolver primero?";
+  if (/(vender|comprador|venta|comercializar|cosecha|colocar mi producto)/.test(text)) {
+    suggestedFlow = "sale_request";
+    reply = "Puedo ayudarte a preparar una solicitud para vender tu producción. El equipo revisará la información contigo; todavía no hay una venta ni un comprador confirmado.";
+  } else if (/(transporte|camion|camión|flete|traslad|mover mi producto)/.test(text)) {
+    suggestedFlow = "transport_request";
+    reply = "Puedo ayudarte a preparar una solicitud de transporte. Enviar la solicitud no contrata un viaje ni confirma disponibilidad.";
+  } else if (/(produc|cosech|siembra|sembr|ganado|animal|registro)/.test(text)) {
+    suggestedFlow = "production_record";
+    reply = "Puedo ayudarte a compartir información de tu producción para que el equipo la revise. No modificará un inventario ni un registro oficial.";
+  } else if (/(ayuda|problema|no entiendo|no puedo|no sé|no se)/.test(text)) {
+    suggestedFlow = "support_request";
+    reply = "Vamos paso a paso. Cuéntame qué parte se te está complicando y te ayudo a preparar una solicitud de apoyo.";
+  }
+  return { reply, suggestedFlow, provider: "deterministic_fallback", toolCalls: 0 };
+}
+
+function safeToolResult(value) {
+  const json = JSON.stringify(value ?? null);
+  return json.length <= 9000 ? json : JSON.stringify({ error: "TOOL_RESULT_TOO_LARGE", message: "La consulta devolvió demasiada información. Haz una pregunta más específica." });
+}
+
+export async function runFieldAgent({ ai, model, messages, executeTool, maxToolCalls = 3 }) {
+  const normalized = normalizeAgentMessages(messages);
+  const fallback = fallbackFieldAssistant(normalized[normalized.length - 1].content);
+  if (!ai || typeof ai.run !== "function") return fallback;
+
+  const conversation = [...normalized];
+  let toolCalls = 0;
+  let suggestedFlow = null;
+  let suggestedReason = "";
+
+  try {
+    for (let round = 0; round < 3; round += 1) {
+      const response = await ai.run(model || "@cf/google/gemma-4-26b-a4b-it", {
+        messages: [{ role: "system", content: FIELD_AGENT_SYSTEM_PROMPT }, ...conversation],
+        tools: FIELD_AGENT_TOOLS.filter(tool => {
+          const name = tool.function.name;
+          return name === "suggest_field_flow" ||
+            (name === "get_my_field_requests" && typeof executeTool === "function") ||
+            (name.startsWith("get_agro_") && typeof executeTool === "function");
+        }),
+        tool_choice: "auto",
+        max_tokens: 550,
+        temperature: 0.2
+      });
+
+      const message = response?.choices?.[0]?.message;
+      if (!message || (typeof message.content !== "string" && !Array.isArray(message.tool_calls))) {
+        return fallback;
+      }
+
+      const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      if (!calls.length) {
+        const reply = typeof message.content === "string" ? message.content.trim().slice(0, 2400) : "";
+        if (!reply) return fallback;
+        return { reply, suggestedFlow, suggestedReason, provider: "cloudflare_workers_ai", toolCalls };
+      }
+
+      if (calls.length > 2 || toolCalls + calls.length > maxToolCalls) {
+        return { ...fallback, suggestedFlow: suggestedFlow || fallback.suggestedFlow, toolCalls, provider: "deterministic_fallback" };
+      }
+
+      conversation.push({
+        role: "assistant",
+        content: typeof message.content === "string" ? message.content : "",
+        tool_calls: calls
+      });
+
+      for (const call of calls) {
+        const name = call?.function?.name;
+        if (!TOOL_NAMES.has(name) || typeof executeTool !== "function") {
+          conversation.push({
+            role: "tool",
+            tool_call_id: String(call?.id || "unknown"),
+            content: safeToolResult({ error: "TOOL_NOT_ALLOWED", message: "Esta herramienta no está disponible." })
+          });
+          continue;
+        }
+
+        let args = {};
+        try {
+          const raw = call.function.arguments || "{}";
+          if (typeof raw !== "string" || raw.length > 2000) throw new Error("Argumentos demasiado largos.");
+          args = JSON.parse(raw);
+          if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("Argumentos no válidos.");
+        } catch {
+          conversation.push({
+            role: "tool",
+            tool_call_id: String(call?.id || "unknown"),
+            content: safeToolResult({ error: "INVALID_TOOL_ARGUMENTS", message: "Los argumentos de consulta no son válidos." })
+          });
+          continue;
+        }
+
+        const result = await executeTool(name, args);
+        toolCalls += 1;
+        if (name === "suggest_field_flow" && FLOWS.has(args.flow)) {
+          suggestedFlow = args.flow;
+          suggestedReason = typeof args.reason === "string" ? args.reason.slice(0, 180) : "";
+        }
+        conversation.push({
+          role: "tool",
+          tool_call_id: String(call.id || "unknown"),
+          content: safeToolResult(result)
+        });
+      }
+    }
+  } catch {
+    return { ...fallback, suggestedFlow: suggestedFlow || fallback.suggestedFlow, toolCalls, provider: "deterministic_fallback" };
+  }
+
+  return { ...fallback, suggestedFlow: suggestedFlow || fallback.suggestedFlow, toolCalls, provider: "deterministic_fallback" };
+}
