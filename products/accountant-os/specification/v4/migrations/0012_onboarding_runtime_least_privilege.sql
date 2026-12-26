@@ -36,7 +36,7 @@ GRANT INSERT (
 
 GRANT UPDATE (
   business_start_date,accounting_cutover_date,fiscal_year_start_month,
-  accounting_framework,tax_profile_snapshot,business_profile_snapshot,source_system,updated_at
+  tax_profile_snapshot,business_profile_snapshot,source_system,updated_at
 ) ON onboarding.onboarding_cases TO nodaltra_api_runtime;
 
 GRANT UPDATE (status,evidence_refs,updated_at)
