@@ -136,6 +136,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["actual_activity", "animal_ownership", "exclusive_activity", "fattening_period", "industrial_transformation_status"],
     systemControls: ["record animal ownership and lot identity", "record acquisition and fattening dates", "link first sale to production and delivery evidence"],
     automationBoundary: "Do not infer AGAPES status from an industry label or a CFDI product description."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_2_FIELD_EXPENSE_FACILITY",
@@ -149,6 +150,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     systemControls: ["separate field labor/feed/minor expense categories", "validate every minor-expense item against MXN 5,000", "retain payee/date/quantity-description/unit value/total", "track year-to-date cap", "require accountant-approved minor-expense adjustment", "exclude fuel"],
     automationBoundary: "The calculator is an arithmetic preview only. Eligibility and the minor-expense prior-year adjustment must be approved by a qualified professional; no deduction is posted or declared automatically.",
     calculator: "previewRfa2026Rule12"
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_3_SEMIANNUAL_OPTION",
@@ -161,6 +163,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["LISR_article_74_chapter_viii_status", "election_status", "notice_filing_receipt", "withholdings_periods", "vat_periods"],
     systemControls: ["store election and evidence of the filed notice", "lock period cadence for the fiscal year", "reconcile ISR, withholding and VAT calendars"],
     automationBoundary: "Do not enable a historical election or infer that a taxpayer timely filed the notice. 2026 dates are historic by the 2026-12-26 system cut."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_4_FIELD_WORKER_4_PERCENT",
@@ -174,6 +177,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     systemControls: ["track worker and day-level payments", "validate daily amount against location-specific limit", "segregate workers outside the option", "create 2027-02-15 notice task only where 2026 option was used", "retain payroll CFDI and payment evidence"],
     automationBoundary: "The 4% preview is withheld from use unless a professional confirms eligibility and the option; payments over the applicable cap are routed to ordinary payroll-tax calculation.",
     calculator: "previewRfa2026Rule14"
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_5_DISTRIBUTOR_LIQUIDATIONS",
@@ -186,6 +190,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["distributor_type", "residency_and_permanent_establishment_status", "distributor_tax_document", "liquidation_content", "expense_deductibility_if_included"],
     systemControls: ["link liquidation to producer, sales lot, settlement and bank receipt", "store CFDI/distributor references", "restrict expense deductions to eligible supported items"],
     automationBoundary: "Do not treat any marketplace settlement or buyer statement as a qualifying liquidation without review."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_6_AGRARIAN_ENTITY_EXEMPTION",
@@ -198,6 +203,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["agrarian_legal_form", "LISR_article_74_status", "member_count_and_identity", "annual_UMA_value_for_relevant_year", "per_member_income", "aggregate_income", "ejido_or_community_status"],
     systemControls: ["maintain member register and income attribution", "version annual UMA values by effective year", "block exemption when member/aggregate tests are incomplete"],
     automationBoundary: "Do not suppress filing reminders until legal form, income tests and professional approval are complete."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_7_NON_MEMBER_BUSINESS_FACILITIES",
@@ -210,6 +216,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["exclusive_primary_activity", "LISR_title_II_chapter_VIII_status", "business_activities_on_behalf_of_members"],
     systemControls: ["record whether entity operates for members", "apply only the facilities legally available to its classification"],
     automationBoundary: "Do not assume the same rule set for member-account entities and non-member operating entities."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_8_SMALL_PAYMENT_METHOD_EXCEPTION",
@@ -223,6 +230,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     systemControls: ["aggregate by payer/payee/calendar month", "alert before crossing MXN 5,000", "retain supplier qualification evidence"],
     automationBoundary: "Do not interpret this as a general cash-payment allowance or as an exemption from CFDI/recordkeeping requirements.",
     calculator: "checkRfa2026Rule18"
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_9_FUEL_PAYMENT_MIX",
@@ -236,6 +244,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     systemControls: ["aggregate fuel payment mix year-to-date", "verify supplier permit for invoice date", "flag CFDI missing permit data", "do not include fuel in rule 1.2 expenses"],
     automationBoundary: "A supplier permit is not considered verified based only on user-entered text; retain the official verification evidence.",
     calculator: "checkRfa2026Rule19"
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_10_VAT_BY_MEMBERS",
@@ -248,6 +257,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["member_relationship", "member_tax_id_or_curp", "operation_through_entity", "member_income_and_deduction_attribution", "complement_publication_and_version"],
     systemControls: ["member-level subledger", "consecutive liquidation numbering", "member income/deduction/tax attribution", "global-vs-member return reconciliation"],
     automationBoundary: "The Complemento de Liquidación availability and exact version must be checked at the date of issuance; do not fabricate the complement."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_11_AGAPES_30_PERCENT_REDUCTION",
@@ -260,6 +270,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["entity_exclusively_primary_sector", "all_members_are_individuals", "annual_income_per_member", "aggregate_annual_income", "annual_UMA_value", "article_74_tax_calculation"],
     systemControls: ["member-by-member annual income aggregation", "version annual UMA", "retain member composition and annual close evidence"],
     automationBoundary: "Do not calculate or apply the reduction until the base ISR calculation, UMA thresholds and member eligibility are professionally approved."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_12_VAT_SUPPLIER_INFORMATION",
@@ -272,6 +283,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["valid_rule_1_3_option", "period_calendar", "member_operating_model", "supplier_vat_data"],
     systemControls: ["align DIOT/supplier-information calendar to the approved option", "reconcile global and member transactions"],
     automationBoundary: "Do not change statutory filing cadence from the generic monthly calendar without evidence of a valid option."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RFA_2026_1_13_FUEL_TAX_CREDIT",
@@ -284,6 +296,7 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["article_74_status", "annual_ISR_income", "fuel_import_or_acquisition", "stimulus_source_and_amount", "refund_request_status", "credit_already_used"],
     systemControls: ["track stimulus source, period and tax application", "prevent duplicate crediting", "include credited stimulus in cumulative income when required"],
     automationBoundary: "Do not calculate the underlying LIF stimulus from this rule alone; separate official LIF, commodity and fuel data validation is required."
+    status: "candidate_requires_professional_validation",
   }
 ] as const;
 
@@ -299,6 +312,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["current_CFF_text", "taxpayer_regime", "notice_or_authority_event", "CFDI_and_return_reconciliation", "effective_date_for_specific_amendment"],
     systemControls: ["reconcile CFDI and returns", "monitor official notices and deadlines", "preserve source XML/payment/bank evidence", "track CSD status only from authoritative evidence"],
     automationBoundary: "NODALTRA may flag a discrepancy for review; it must not assert that the CSD is restricted or that a statutory ground is met without an official status/notice."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_CFF_2025_ARTICLE_49_BIS_CASE",
@@ -311,6 +325,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["official_notice", "service_date", "procedure_state", "statutory_deadline", "evidence_submitted", "final_resolution"],
     systemControls: ["open a formal authority case only from an authenticated notice", "preserve the original notice and receipt timestamp", "calculate deadline from the applicable legal calendar", "require counsel/contador review before response"],
     automationBoundary: "No automatic admissions, submissions, appeals, public-status claims or CSD changes."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_CFF_2025_ARTICLES_29A_29ABIS_30B",
@@ -323,6 +338,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["consolidated_CFF_text", "CFDI_version_and_complement", "applicable_RMF_rule", "relevant_technical_annex", "transaction_evidence"],
     systemControls: ["version CFDI validators", "retain XML and cancellation/acceptance history", "reconcile CFDI to contract, delivery, payment and accounting"],
     automationBoundary: "Do not invent new CFDI fields or reject an invoice based on an unvalidated interpretation."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RMF_2026_5TH_CHANGELOG",
@@ -335,6 +351,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["procedure_type", "taxpayer_person_type", "RESICO_eligibility", "application_received_date", "diesel_purchase_date_and_source"],
     systemControls: ["version holiday/business-day calendar", "shift receipt date for the period only when legally applicable", "keep RFC/RESICO onboarding evidence", "store diesel values by exact effective week"],
     automationBoundary: "The calendar rule affects date handling; it does not extend every private contractual or non-SAT deadline."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_RMF_2026_ANNEX29_CFDI_VALIDATION",
@@ -347,6 +364,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
     requiredFactsToVerify: ["exact_annex_revision", "applicable_effective_date", "CFDI_version", "complement_type", "authority_lookup_result"],
     systemControls: ["version validation rules with annex release", "store the lookup source and timestamp", "retain rejection/acceptance reason and validator version"],
     automationBoundary: "Do not claim to be a PAC or alter SAT certification; local validation is advisory unless the system is operating under the required authorization."
+    status: "candidate_requires_professional_validation",
   }
 ] as const;
 
