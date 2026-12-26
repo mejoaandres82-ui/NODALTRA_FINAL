@@ -58,11 +58,19 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','UPDATE') AS app_update,
         has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','DELETE') AS app_delete,
         has_table_privilege('authenticated','public.nodaltra_field_intakes','SELECT') AS authenticated_read,
-        has_table_privilege('anon','public.nodaltra_field_intakes','INSERT') AS anon_insert
+        has_table_privilege('anon','public.nodaltra_field_intakes','INSERT') AS anon_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','SELECT') AS events_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','INSERT') AS events_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','UPDATE') AS events_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','DELETE') AS events_delete,
+        has_table_privilege('authenticated','public.nodaltra_field_intake_events','SELECT') AS events_authenticated_read,
+        has_table_privilege('anon','public.nodaltra_field_intake_events','INSERT') AS events_anon_insert
     `);
     assert.deepEqual(fieldIntakePrivileges.rows[0], {
       app_read: true, app_insert: true, app_update: false, app_delete: false,
-      authenticated_read: false, anon_insert: false
+      authenticated_read: false, anon_insert: false,
+      events_read: true, events_insert: true, events_update: false, events_delete: false,
+      events_authenticated_read: false, events_anon_insert: false
     });
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
@@ -148,7 +156,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'restaurant','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_field_intakes'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_field_intakes','nodaltra_field_intake_events'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -215,6 +223,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await client.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userC]);
       const producerScope = await authorizeScope(client,{userId:userC,tenantId:'tenant-a',locationId:'location-a'},'field.intake.submit');
       assert.equal(producerScope.permissions.includes('field.intake.submit'),true);
+      assert.equal(producerScope.permissions.includes('agro.reference.read'),true);
       assert.equal(producerScope.permissions.includes('operations.manage'),false);
       assert.equal(producerScope.permissions.includes('team.manage'),false);
       await client.query(
@@ -232,6 +241,44 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         error => error.code === '42501'
       );
       await client.query('ROLLBACK TO SAVEPOINT field_intake_immutable');
+      const fieldEventId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1';
+      await client.query(
+        "INSERT INTO nodaltra_field_intake_events(tenant_id,location_id,event_id,intake_id,status,public_message,created_by) VALUES ('tenant-a','location-a',$1,$2,'reviewed','Ya estamos revisando tu solicitud.', $3)",
+        [fieldEventId,fieldIntakeC,userA]
+      );
+      const managerEventVisible = await client.query(
+        "SELECT status,public_message FROM nodaltra_field_intake_events WHERE intake_id=$1",
+        [fieldIntakeC]
+      );
+      assert.deepEqual(managerEventVisible.rows,[{status:'reviewed',public_message:'Ya estamos revisando tu solicitud.'}]);
+      await client.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userC]);
+      const producerEventVisible = await client.query(
+        "SELECT status,public_message FROM nodaltra_field_intake_events WHERE intake_id=$1",
+        [fieldIntakeC]
+      );
+      assert.deepEqual(producerEventVisible.rows,[{status:'reviewed',public_message:'Ya estamos revisando tu solicitud.'}],'producer sees the manager response on own request');
+      await client.query('SAVEPOINT producer_cannot_update_field_event');
+      await assert.rejects(
+        () => client.query("UPDATE nodaltra_field_intake_events SET public_message='tampered' WHERE event_id=$1",[fieldEventId]),
+        error => error.code === '42501'
+      );
+      await client.query('ROLLBACK TO SAVEPOINT producer_cannot_update_field_event');
+      await client.query('SAVEPOINT producer_cannot_insert_field_event');
+      await assert.rejects(
+        () => client.query(
+          "INSERT INTO nodaltra_field_intake_events(tenant_id,location_id,event_id,intake_id,status,public_message,created_by) VALUES ('tenant-a','location-a','ffffffff-ffff-4fff-8fff-fffffffffff1',$1,'contacted','Self update',$2)",
+          [fieldIntakeC,userC]
+        ),
+        error => error.code === '42501'
+      );
+      await client.query('ROLLBACK TO SAVEPOINT producer_cannot_insert_field_event');
+      await client.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+      await client.query('SAVEPOINT manager_cannot_update_field_event');
+      await assert.rejects(
+        () => client.query("UPDATE nodaltra_field_intake_events SET status='contacted' WHERE event_id=$1",[fieldEventId]),
+        error => error.code === '42501'
+      );
+      await client.query('ROLLBACK TO SAVEPOINT manager_cannot_update_field_event');
       await assert.rejects(
         () => authorizeScope(client,{userId:userA,tenantId:'tenant-b',locationId:'location-b'},'operations.read'),
         { code:'SCOPE_NOT_AUTHORIZED' }
