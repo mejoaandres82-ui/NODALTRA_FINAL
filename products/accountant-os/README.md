@@ -35,7 +35,7 @@ npm run typecheck
 npm test
 ```
 
-En PostgreSQL 17, consulta el workflow raíz `.github/workflows/nodaltra-imported-products.yml`, que aplica migrations 0001–0014 y ejecuta pruebas de aislamiento, RLS y reconciliación de la fuente v4. El backup/restore sintético también se valida en CI.
+En PostgreSQL 17, consulta el workflow raíz `.github/workflows/nodaltra-imported-products.yml`, que aplica migrations 0001–0015 y ejecuta pruebas de aislamiento, RLS y reconciliación de la fuente v4. El backup/restore sintético también se valida en CI.
 
 ## Despliegue controlado
 
@@ -73,3 +73,12 @@ Estos documentos son estrategia y especificación. No cambian el estado operativ
 - [Contrato OpenAPI del paquete fiscal México 2026](specification/extensions/mx-fiscal-2026.openapi.yaml)
 
 La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule-pack` con autenticación. No activa reglas por tenant ni presenta declaraciones. Las fuentes están localizadas, pero sus snapshots binarios y hashes aún no están archivados/verificados.
+
+
+## Normativa mexicana 2026–2027
+
+- [Base fiscal México 2026: RFA AGAPES, CFF, RMF y CFDI](docs/MEXICO_FISCAL_BASELINE_2026.md)
+- [Transición fiscal México 2027: RESICO, AGAPES, IVA 7%, plataformas y UMA](docs/MEXICO_FISCAL_BASELINE_2027.md)
+- API informativa autenticada: `GET /api/v1/fiscal/mx/2026/rule-pack` y `GET /api/v1/fiscal/mx/2027/transition-pack`.
+
+Los paquetes contienen candidatos y comparadores, no obligaciones activas. Las fuentes están localizadas, pero sus snapshots y SHA-256 aún están pendientes. El endpoint no requiere membresía de organización y no consulta datos de clientes.
