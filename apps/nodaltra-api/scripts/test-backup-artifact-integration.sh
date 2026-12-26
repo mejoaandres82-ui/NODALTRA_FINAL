@@ -22,11 +22,13 @@ createdb --maintenance-db="$NODALTRA_TEST_DATABASE_URL" "$SOURCE_DB"
 createdb --maintenance-db="$NODALTRA_TEST_DATABASE_URL" "$RESTORE_DB"
 DB_URLS="$(python3 - "$NODALTRA_TEST_DATABASE_URL" "$SOURCE_DB" "$RESTORE_DB" <<'PY'
 import sys
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 base, source, restore = sys.argv[1:]
 parts = urlsplit(base)
+query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k.lower() != "sslmode"]
+query.append(("sslmode", "disable"))
 def build(name):
-    return urlunsplit((parts.scheme, parts.netloc, "/" + name, parts.query, parts.fragment))
+    return urlunsplit((parts.scheme, parts.netloc, "/" + name, urlencode(query), parts.fragment))
 print(build(source))
 print(build(restore))
 PY

@@ -31,13 +31,18 @@ placeholders = ("YOUR-PASSWORD", "YOUR_DATABASE_URL", "PROJECT_REF", "[", "]")
 valid_scheme = parsed.scheme in ("postgresql", "postgres")
 valid_endpoint = bool(parsed.hostname and parsed.path.strip("/"))
 valid_user = bool(parsed.username)
-valid_tls = query.get("sslmode", [""])[0].lower() in ("require", "verify-ca", "verify-full")
+sslmode = query.get("sslmode", [""])[0].lower()
+host = (parsed.hostname or "").lower()
+local_host = host in ("localhost", "127.0.0.1", "::1")
+valid_tls = sslmode in ("require", "verify-ca", "verify-full")
+valid_local_test = local_host and sslmode == "disable"
 has_placeholder = any(token in raw for token in placeholders)
-if not (valid_scheme and valid_endpoint and valid_user and valid_tls and not has_placeholder):
+if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and not has_placeholder):
     raise SystemExit(
         "Backup stopped before pg_dump: SUPABASE_BACKUP_DATABASE_URL must be a complete "
-        "postgresql:// URI with username, remote host, database path and sslmode=require "
-        "(or verify-ca/verify-full). Update the GitHub Secret; never paste it into logs or chat."
+        "postgresql:// URI with username, remote host, database path and TLS "
+        "(sslmode=require/verify-ca/verify-full). sslmode=disable is allowed only for "
+        "localhost/127.0.0.1/::1 test databases. Update the GitHub Secret; never paste it into logs or chat."
     )
 PY
 
