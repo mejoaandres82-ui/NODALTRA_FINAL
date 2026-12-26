@@ -1,7 +1,7 @@
 # Day Zero runtime foundation — M28 first slice
 
 **Status:** limited onboarding API implementation; not production onboarding or accounting automation.  
-**Migrations:** 0012 (runtime least-privilege permissions) and 0013 (customer-managed trial-balance reference).  
+**Migrations:** 0012–0013 (runtime least-privilege intake and customer-managed trial-balance reference) and 0014 (source-backed, versioned requirement rules).  
 **Authentication:** existing OIDC/JWKS API authentication plus verified organization membership and permission keys.  
 **Data isolation:** explicit organization/entity ownership checks, PostgreSQL RLS/FORCE RLS and column-level grants.
 
@@ -21,18 +21,29 @@ All routes are scoped under `/api/v1/orgs/{orgId}`.
 | `/onboarding/cases/{caseId}/registrations` | GET, POST | Reads or records metadata for external registrations in `not_started` / `in_progress` only. It cannot mark them verified/active or accept credentials/private keys. |
 | `/onboarding/cases/{caseId}/business-flows` | GET, POST | Reads or creates draft mappings for known business-flow categories; no account is inferred or assigned. |
 | `/onboarding/cases/{caseId}/business-flows/{flowId}/validate` | POST | Read-only structural validation; it never approves, activates or executes a mapping. |
+| `/onboarding/requirement-rules` | GET, POST | Lists tenant-owned rule versions or creates a draft version. A rule is not operational until a source is independently verified and a separate reviewer approves the version. |
+| `/onboarding/requirement-rules/{versionId}/sources/{sourceId}/review` | POST | Verifies or rejects an official source citation. The author cannot verify their own source. |
+| `/onboarding/requirement-rules/{versionId}/submit` | POST | Freezes a draft and sends it to independent review; at least one verified source is required. |
+| `/onboarding/requirement-rules/{versionId}/decision` | POST | Approves or rejects a submitted rule. The author cannot decide their own version. |
+| `/onboarding/cases/{caseId}/requirements/evaluate` | POST | Evaluates approved rules for the case jurisdiction and cutover date. Missing profile values produce `unknown`; no legal obligations are preloaded. |
 
 ## Security and authorization
 
-Migration 0012 grants only the API operations needed for draft intake and read access. The runtime role cannot:
-- mark requirements verified or waive them;
+Migrations 0012–0014 grant only the API operations needed for draft intake, read access, source verification and rule decisions. Rule authorship, source verification and approval are separated:
+- the author may create and submit a draft;
+- a different reviewer must verify an official source citation and its captured SHA-256 snapshot;
+- a reviewer distinct from the author must approve/reject the submitted version;
+- submitted and approved rule content is immutable; a change creates a new version;
+- source and approval history is append-only from the API runtime.
+The runtime role still cannot:
+- mark requirement evidence verified or waive a requirement;
 - approve a registration or mark it active;
 - approve a business-flow mapping or assign its accounting target;
 - approve/post opening balances;
 - change the legal entity, accounting framework, case approval or activation fields;
 - read/write the protected `onboarding.accounting_templates` catalog.
 
-Database triggers enforce collecting/draft states even if an application request attempts a forbidden transition. Migrations 0012–0013 preserve tenant scope and do not add a broad table-level grant.
+Database triggers enforce collecting/draft states and two-person rule/source review even if an application request attempts a forbidden transition. The applicability DSL is deliberately limited to `all` conditions over an allowlist of profile fields with `eq` and `in`; it does not execute SQL, JavaScript, regular expressions or arbitrary expressions. Only HTTPS `*.gob.mx` sources are accepted. Migrations 0012–0014 preserve tenant scope and use column-level grants rather than broad writes.
 
 Evidence is represented by reference IDs. For customer-managed storage, the API does not fetch, download, hash, OCR, scan or copy the file bytes. A metadata reference hash is not treated as a file hash.
 
@@ -40,22 +51,24 @@ Snapshots are bounded JSON objects and reject credential-like keys and private-k
 
 ## Explicitly not implemented
 
-1. Automatic profile-specific legal/fiscal requirement generation and source-rule versioning.
-2. Human review/verification/waiver endpoints and approval SoD enforcement at the service layer.
-3. Day Zero field-level completeness and source-to-target mapping for the 80 nullable v4 source columns.
-4. Trial-balance parsing/OCR, opening-line import, account mapping, auxiliary-ledger reconciliation, balanced-batch validation and posting.
-5. A validated readiness rule engine and entity activation.
-6. Operational registration connectors for SAT, IMSS, INFONAVIT, banks or municipalities.
-7. Business-flow event execution, inbox/outbox consumers, mapping activation and posting.
-8. Full browser/client/contador UI for the M28 flow and end-to-end tests with real OIDC.
-9. Real backup-provider PITR and a restore exercise against a dedicated staging database.
+1. No legal rules are preloaded. Each tenant must author its own candidate rule and cite an official source; this engine is not a legal database or legal opinion.
+2. Profile-specific evaluation supports only the allowlisted fields and `all` + `eq`/`in` predicates. More complex applicability, conditional timelines, exceptions and cross-module calculations are not implemented.
+3. A source SHA-256 is supplied by the author and checked by a separate human reviewer against the cited public authority. The system does not crawl the authority, fetch legal text or attest that a source is current.
+4. Evidence verification and waiver endpoints are not implemented; submitted evidence remains pending professional verification.
+5. Day Zero field-level completeness and source-to-target mapping for the 80 nullable v4 source columns remain incomplete.
+6. Trial-balance parsing/OCR, opening-line import, account mapping, auxiliary-ledger reconciliation, balanced-batch validation and posting remain unavailable.
+7. The broader readiness engine, professional sign-off and entity activation remain incomplete; activation still returns 409.
+8. Operational registration connectors for SAT, IMSS, INFONAVIT, banks or municipalities are not implemented.
+9. Business-flow event execution, inbox/outbox consumers, mapping activation and posting are not implemented.
+10. Full browser/client/contador UI for the M28 flow and end-to-end tests with real OIDC are not implemented.
+11. Real backup-provider PITR and a restore exercise against a dedicated staging database remain outstanding.
 
-Readiness therefore remains `blocked` until profile-specific requirements, checks and balanced reviewed opening data are provided. This release does not claim to calculate tax, file returns, create journal entries, pay vendors or activate a business.
+Readiness remains `blocked` when no approved source-backed rules exist for the case jurisdiction, required profile fields are missing (`unknown`), evidence is unverified, readiness checks are absent, or opening balances are not reconciled and reviewed. This release does not claim to calculate tax, file returns, create journal entries, pay vendors or activate a business.
 
 ## Verification
 
-- Unit tests: `apps/api/test/onboarding-workflow.test.ts`.
-- PostgreSQL permission assertions: `tests/postgres/onboarding-runtime-permissions.sql`.
+- Unit tests: `apps/api/test/onboarding-workflow.test.ts` and `apps/api/test/requirement-rules.test.ts`.
+- PostgreSQL permission assertions: `tests/postgres/onboarding-runtime-permissions.sql` and `tests/postgres/requirement-rule-engine.sql`.
 - All migrations are applied in order to a clean PostgreSQL 17 instance by the root workflow `.github/workflows/nodaltra-imported-products.yml`.
 - API typecheck and tests run in the same CI workflow.
 
