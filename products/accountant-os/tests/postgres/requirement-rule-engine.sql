@@ -165,7 +165,7 @@ BEGIN
     FROM pg_constraint
     WHERE conrelid='onboarding.requirement_rule_sources'::regclass
       AND conname='ck_requirement_rule_source_url'
-      AND position('inegi.org.mx' IN pg_get_constraintdef(oid)) > 0
+      AND position('inegi[.]org[.]mx' IN pg_get_constraintdef(oid)) > 0
   ) THEN
     RAISE EXCEPTION 'Official INEGI source host must be permitted by the source URL constraint';
   END IF;
