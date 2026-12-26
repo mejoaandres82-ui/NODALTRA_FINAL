@@ -131,7 +131,7 @@ The migration step refuses to bootstrap a non-empty, untracked database or modif
 ### Product functionality not yet implemented
 
 - [x] Implement initial M28 Day Zero API handlers with tenant/role checks and draft-only/fail-closed state transitions.
-- [x] Implement a configurable versioned requirement-rule lifecycle: official-source citations, independent source verification, separate reviewer approval/rejection, immutable versions, and deterministic evaluation against allowlisted profile fields. No statutory rule catalog is preloaded; each tenant must provide and professionally validate its own rules.
+- [x] Implement a configurable versioned requirement-rule lifecycle: official-source citations, three-person segregation between author/source verifier/final approver, immutable versions, and deterministic evaluation against allowlisted profile fields. No statutory rule catalog is preloaded; each tenant must provide and professionally validate its own rules.
 - [ ] Build the complete M28 human workflow for evidence verification, waivers, readiness checks, opening-balance import/reconciliation and activation. M27 runtime handlers remain unimplemented.
 - [ ] Define field-level source mapping, validation and mandatory-input rules for the 80 nullable M28 fields before any onboarding workflow writes them. No guessed values or zero-balance backfills.
 - [ ] Have a qualified professional validate each tenant-authored legal/fiscal rule against the applicable official publication and its effective dates. The platform verifies review workflow and citation metadata; it does not certify legal interpretation.
