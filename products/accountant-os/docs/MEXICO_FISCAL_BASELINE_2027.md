@@ -9,6 +9,7 @@
 - [DOF — Reforma a la Ley del Impuesto sobre la Renta, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803758&fecha=13/11/2026)
 - [DOF — Ley de Ingresos de la Federación 2027, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803757&fecha=13/11/2026)
 - [DOF — Aviso del INEGI con UMA 2026, publicado el 09-01-2026](https://dof.gob.mx/nota_detalle.php?codigo=5778072&fecha=09/01/2026)
+- [SAT — Índice normativo; al corte 26-12-2026 muestra la RMF 2026 y sus cinco modificaciones, no una ficha RMF 2027](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
 - [SAT — Índice oficial RMF, RGCE y RFA](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
 
 ## Cambios que el producto debe modelar
@@ -24,6 +25,7 @@ El artículo 113-E establece para personas físicas dedicadas exclusivamente a a
 **Diseño de datos/control:**
 
 - Separar facturación emitida, ingreso devengado e ingreso efectivamente cobrado.
+- Registrar el mes en que se exceda el millón; la ley vincula el pago en RESICO con la declaración mensual correspondiente.
 - Probar exclusividad del sector primario sobre el 100% de los ingresos que corresponda considerar, no por una etiqueta del negocio.
 - Mantener acumulado anual por RFC, fecha de cobro, actividad y tipo de ingreso.
 - Identificar exactamente el mes de cruce del umbral y conservar evidencia.
@@ -33,13 +35,13 @@ La función `screenLISR2027AgapesIndividual` solo clasifica el umbral aritmétic
 
 ### 3. Empresas grandes y límites de deducciones/pérdidas: artículos 78-A a 78-F
 
-La reforma crea factores y límites para determinadas deducciones y pérdidas de personas morales del Título II con ingresos acumulables por encima de $50 millones. El artículo 78-E excluye a las personas morales del Título II, Capítulo VIII (AGAPES), del mecanismo al que se refiere esa disposición.
+La reforma crea factores y límites para determinadas deducciones y pérdidas de personas morales residentes en México del Título II que tengan ingresos acumulables superiores a $50 millones y determinen utilidad fiscal en términos del artículo 9. El artículo 78-B usa los factores 0.9900 o 0.9667 según la proporción de deducciones respecto de ingresos; el artículo 78-C limita normalmente a 50% las pérdidas fiscales anteriores que pueden disminuirse. Para pagos provisionales de 2027, el transitorio también establece multiplicadores del coeficiente de utilidad de 1.0658 o 2.6162 según el resultado del análisis de la última declaración anual. El artículo 78-E excluye a las personas morales del Título II, Capítulo VIII (AGAPES), así como a coordinados y otros supuestos expresos, de ese capítulo.
 
 **Control necesario:** identificar título y capítulo fiscales efectivos antes de aplicar factores, límites o pérdidas. No basta con que una compañía se describa como agrícola o ganadera. El sistema debe conservar la prueba que sostiene la clasificación AGAPES y su exclusividad. Los factores y transitorios requieren una matriz por tipo de deducción revisada por especialista; esta versión no calcula ese ajuste.
 
 ### 4. Opción de IVA al 7% para determinados contribuyentes RESICO
 
-El artículo 25, fracción XVIII de la LIF 2027 permite que contribuyentes que se ubiquen en los capítulos RESICO expresamente señalados puedan optar por un pago mensual definitivo calculado al 7% sobre los importes gravados efectivamente cobrados, sujeto a límites de ingreso/importaciones y a otros requisitos.
+El artículo 25, fracción XVIII de la LIF 2027 permite a personas físicas bajo el Título IV, Capítulo II, Sección IV (RESICO) y personas morales elegibles del Título VII, Capítulo XII optar por un pago mensual definitivo calculado al 7% sobre las contraprestaciones gravadas efectivamente cobradas, sujeto a límites de importación y a otros requisitos. Las personas morales tributantes de Título II, Capítulo VIII (AGAPES) están expresamente fuera de RESICO PM conforme al artículo 206; NODALTRA no debe asumir que son elegibles para esa ruta.
 
 Condiciones relevantes que deben modelarse:
 
@@ -49,7 +51,9 @@ Condiciones relevantes que deben modelarse:
 - Irrevocabilidad de la opción durante el ejercicio fiscal.
 - Solo puede acreditarse el IVA que haya sido retenido durante el mes; el IVA trasladado o pagado en compras e importaciones no se acredita bajo esta opción.
 - El IVA que se cobra al cliente sigue dependiendo de la tasa de la operación conforme a la LIVA. No debe confundirse el porcentaje de pago con la tasa trasladada al comprador.
-- Deben vigilarse los límites de ingresos y de importación de bienes tangibles; rebasarlos puede hacer cesar la opción desde el periodo indicado por la ley.
+- Deben vigilarse los límites de importación de bienes tangibles; al rebasarlos, la ley ordena dejar la opción desde el mes inmediato siguiente.
+- La diferencia entre el IVA trasladado al cliente conforme a LIVA y el pago mensual al 7% no se considera ingreso para ISR.
+- Solo las personas físicas bajo esta opción quedan exentas de llevar contabilidad por las actividades cubiertas; NODALTRA debe conservar de todas formas registros operativos y de costos para trazabilidad y gestión.
 
 La opción no es universal y no equivale a un ahorro automático. Las personas morales del Título II, Capítulo VIII AGAPES no deben presumirse elegibles por la ruta RESICO corporativa del Capítulo XII.
 
@@ -57,7 +61,7 @@ La opción no es universal y no equivale a un ahorro automático. Las personas m
 
 ### 5. Retención ISR para personas morales que venden mediante plataformas digitales
 
-La LIF 2027 establece retención de ISR del **2.5%** para ciertas personas morales que obtengan ingresos por enajenación de bienes o prestación de servicios mediante plataformas digitales; si no entregan su RFC a la plataforma, se aplica el **20%** en sustitución. El ISR retenido puede acreditarse contra pagos provisionales o declaración anual.
+La LIF 2027 establece retención de ISR del **2.5% sin deducción** para ciertas personas morales que obtengan ingresos por enajenación de bienes o prestación de servicios mediante plataformas digitales; si no entregan su RFC a la plataforma, se aplica el **20%** en sustitución. El ISR retenido puede acreditarse contra pagos provisionales o declaración anual.
 
 NODALTRA debe separar:
 
