@@ -99,6 +99,15 @@ describe("RFA 2026 rule 1.2 arithmetic preview", () => {
     expect(() => previewRfa2026Rule12({ ...base, temporaryFieldLaborCents: 100.5 }))
       .toThrow(/safe integer/);
   });
+
+  it("rejects aggregate expense totals beyond the safe integer range", () => {
+    expect(() => previewRfa2026Rule12({
+      ...base,
+      temporaryFieldLaborCents: Number.MAX_SAFE_INTEGER,
+      livestockFeedCents: Number.MAX_SAFE_INTEGER,
+      annualAccruedIncomeCents: Number.MAX_SAFE_INTEGER
+    })).toThrow(/safe calculation range/);
+  });
 });
 
 describe("RFA 2026 rules 1.4, 1.8 and 1.9 screening helpers", () => {
