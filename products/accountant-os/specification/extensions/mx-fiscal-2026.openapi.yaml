@@ -87,7 +87,7 @@ components:
               type: array
               items:
                 type: object
-                required: [id, authority, instrument, officialReference, publicationDate, url, sourceStatus, notes]
+                required: [id, authority, instrument, officialReference, url, sourceStatus, notes]
                 properties:
                   id:
                     type: string
@@ -98,6 +98,9 @@ components:
                   officialReference:
                     type: string
                   publicationDate:
+                    type: [string, 'null']
+                    format: date
+                  observedAt:
                     type: string
                     format: date
                   effectiveFrom:
