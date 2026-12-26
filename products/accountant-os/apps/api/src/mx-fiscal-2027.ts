@@ -271,7 +271,7 @@ export interface Lif2027VatOptionInput {
 }
 
 function parseIsoDate(value: string, field: string): Date {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) {
     throw new TypeError(field + " must use YYYY-MM-DD.");
   }
   const [year, month, day] = value.split("-").map(Number);
@@ -377,7 +377,7 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       sevenPercentVatBeforeWithheldCents: withheldTotal,
       vatWithheldDuringMonthCents: withheld,
       estimatedDefinitiveVatAfterWithheldCents: null,
-      ordinaryVatWorksheetAmountCents: ordinaryVat,
+      ordinaryVatNetPayableAfterOrdinaryCreditsCents: ordinaryVat,
       inputVatPaidOrTransferredCents: inputVat,
       inputVatCreditedUnderOptionCents: 0,
       inputVatNotCreditedUnderOptionCents: inputVat,
