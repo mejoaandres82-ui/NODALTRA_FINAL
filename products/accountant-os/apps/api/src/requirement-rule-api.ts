@@ -103,14 +103,17 @@ export async function createRequirementRuleVersion(request: Request, env: Env, o
       [organizationId, input.ruleKey, input.jurisdictionCode]
     );
     let ruleSetId: string;
-    if (!ruleSets.length) {
+    const existingRuleSet = ruleSets[0];
+    if (!existingRuleSet) {
       const inserted = await tx.unsafe(
         "INSERT INTO onboarding.requirement_rule_sets (organization_id,rule_key,jurisdiction_code,created_by) VALUES ($1::uuid,$2,$3,$4::uuid) RETURNING id",
         [organizationId, input.ruleKey, input.jurisdictionCode, context.user_id]
       );
-      ruleSetId = String(inserted[0].id);
+      const insertedRuleSet = inserted[0];
+      if (!insertedRuleSet) throw new HttpError(500, "RULE_SET_CREATE_FAILED", "The requirement rule set could not be created.");
+      ruleSetId = String(insertedRuleSet.id);
     } else {
-      ruleSetId = String(ruleSets[0].id);
+      ruleSetId = String(existingRuleSet.id);
     }
 
     const latest = await tx.unsafe(
@@ -135,6 +138,8 @@ export async function createRequirementRuleVersion(request: Request, env: Env, o
         input.effectiveFrom, input.effectiveTo, context.user_id
       ]
     );
+    const insertedVersionRow = insertedVersion[0];
+    if (!insertedVersionRow) throw new HttpError(500, "RULE_VERSION_CREATE_FAILED", "The requirement rule version could not be created.");
     const sourceIds: string[] = [];
     for (const source of input.sources) {
       const sourceRows = await tx.unsafe(
@@ -144,7 +149,9 @@ export async function createRequirementRuleVersion(request: Request, env: Env, o
         [organizationId, versionId, source.authorityName, source.authorityReference,
           source.sourceUrl, source.sourceSnapshotSha256, context.user_id]
       );
-      sourceIds.push(String(sourceRows[0].id));
+      const insertedSource = sourceRows[0];
+      if (!insertedSource) throw new HttpError(500, "RULE_SOURCE_CREATE_FAILED", "A rule source citation could not be created.");
+      sourceIds.push(String(insertedSource.id));
     }
     await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirement_rule.version_created",
       "requirement_rule_version", versionId, trace, {
@@ -154,7 +161,7 @@ export async function createRequirementRuleVersion(request: Request, env: Env, o
     await enqueue(tx, organizationId, versionId, "onboarding.requirement_rule.drafted", {
       ruleVersionId: versionId, ruleKey: input.ruleKey, versionNo, sourceCount: sourceIds.length
     });
-    return { ruleSetId, ruleVersion: insertedVersion[0], sourceIds };
+    return { ruleSetId, ruleVersion: insertedVersionRow, sourceIds };
   });
   return json({ ...result, nextStep: "independent_source_verification", statutoryEffect: "none_until_reviewed_and_approved" }, 201);
 }
