@@ -116,7 +116,21 @@ describe("RFA 2026 rules 1.4, 1.8 and 1.9 screening helpers", () => {
       dailyPayments: [{ workerReference: "worker-2", workDate: "2026-12-01", paymentCents: 63_001 }]
     });
     expect(outside.eligibleForFourPercentPreview).toBe(false);
-    expect(outside.estimatedWithholdingCents).toBe(null);
+    expect(outside.estimatedFourPercentWithholdingCents).toBe(null);
+  });
+
+  it("aggregates multiple same-worker same-day payments before applying the daily cap", () => {
+    const result = previewRfa2026Rule14({
+      professionalEligibilityConfirmed: true,
+      optedIntoFourPercent: true,
+      locationZone: "REST_OF_MX",
+      dailyPayments: [
+        { workerReference: "worker-3", workDate: "2026-12-02", paymentCents: 40_000 },
+        { workerReference: "worker-3", workDate: "2026-12-02", paymentCents: 25_001 }
+      ]
+    });
+    expect(result.eligibleForFourPercentPreview).toBe(false);
+    expect(result.estimatedFourPercentWithholdingCents).toBe(null);
   });
 
   it("checks the MXN 5,000 same-person same-month payment threshold", () => {
@@ -152,5 +166,15 @@ describe("RFA 2026 rules 1.4, 1.8 and 1.9 screening helpers", () => {
     });
     expect(missingPermit.paymentMixWithinLimit).toBe(true);
     expect(missingPermit.controlPasses).toBe(false);
+
+    const justOver = checkRfa2026Rule19({
+      professionalEligibilityConfirmed: true,
+      fuelPayments: [
+        { amountCents: 849_999, paymentMethod: "authorized", supplierPermitVerifiedAtInvoiceDate: true },
+        { amountCents: 150_001, paymentMethod: "alternative", supplierPermitVerifiedAtInvoiceDate: true }
+      ]
+    });
+    expect(justOver.alternativeShareBasisPoints).toBe(1500);
+    expect(justOver.paymentMixWithinLimit).toBe(false);
   });
 });
