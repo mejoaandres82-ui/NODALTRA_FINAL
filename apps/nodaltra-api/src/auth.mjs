@@ -113,6 +113,57 @@ export async function login(context, env, { email, password }) {
   return { ok: true, expiresIn: age, user: { id: identity.userId, email: identity.email, displayName: identity.displayName } };
 }
 
+
+/** Create an account through Supabase Auth. Membership is still granted only by accepting a valid, email-bound invitation. */
+export async function signUpWithEmail(env, { email, password, displayName }) {
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+    throw new AuthError("INVALID_SIGNUP", "Indica un correo electrónico válido.", 400);
+  }
+  if (typeof password !== "string" || password.length < 12 || password.length > 128) {
+    throw new AuthError("INVALID_SIGNUP", "La contraseña debe tener entre 12 y 128 caracteres.", 400);
+  }
+  const name = typeof displayName === "string" ? displayName.normalize("NFC").replace(/\\s+/g, " ").trim().slice(0, 160) : "";
+  const base = cleanUrl(env?.APP_ORIGIN);
+  let redirectTo;
+  try {
+    const origin = new URL(base);
+    if (origin.protocol !== "https:" || origin.origin !== base) throw new Error("Invalid application origin");
+    redirectTo = new URL("/campo", origin).toString();
+  } catch {
+    throw new AuthError("AUTH_PROVIDER_NOT_CONFIGURED", "El origen de confirmación no está configurado correctamente.", 503);
+  }
+  getJwks(env);
+  let response;
+  try {
+    response = await fetch(authBase(env) + "/signup?redirect_to=" + encodeURIComponent(redirectTo), {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, "content-type": "application/json" },
+      body: JSON.stringify({
+        email: normalizedEmail,
+        password,
+        data: name ? { full_name: name } : {}
+      })
+    });
+  } catch {
+    throw new AuthError("AUTH_PROVIDER_UNAVAILABLE", "No se pudo conectar con el servicio de registro. Intenta más tarde.", 503);
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 429) throw new AuthError("AUTH_RATE_LIMITED", "El proveedor de identidad limitó temporalmente los registros.", 429);
+    if (response.status >= 500) throw new AuthError("AUTH_PROVIDER_ERROR", "El proveedor de identidad no pudo completar el registro.", 503);
+    throw new AuthError("SIGNUP_REJECTED", "No se pudo iniciar el registro. Revisa el correo y la contraseña o entra si ya tienes una cuenta.", 400);
+  }
+  const user = result?.user || result;
+  if (!user?.id) throw new AuthError("AUTH_PROVIDER_ERROR", "El proveedor no devolvió una cuenta válida.", 503);
+  // Never create a NODALTRA session from sign-up. A separate email confirmation
+  // must happen before login and before the invitation can be consumed.
+  if (result?.session || result?.access_token || result?.refresh_token || user.email_confirmed_at) {
+    throw new AuthError("EMAIL_CONFIRMATION_REQUIRED", "El proyecto Supabase debe exigir confirmación de correo antes de permitir el alta.", 503);
+  }
+  return { ok: true, confirmationRequired: true, email: normalizedEmail };
+}
+
 export async function refresh(context, env, refreshToken) {
   if (typeof refreshToken !== "string" || refreshToken.length < 20 || refreshToken.length > 8192) {
     throw new AuthError("AUTHENTICATION_REQUIRED", "La sesión expiró. Inicia sesión nuevamente.");
