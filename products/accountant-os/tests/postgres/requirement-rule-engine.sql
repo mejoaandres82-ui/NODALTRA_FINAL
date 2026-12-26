@@ -135,70 +135,6 @@ BEGIN
     RAISE EXCEPTION 'Generated requirements must reference a real immutable rule version';
   END IF;
 
-  IF position('inegi.org.mx' IN pg_get_constraintdef(
-       'onboarding.ck_requirement_rule_source_url'::regclass
-     )) = 0 THEN
-    RAISE EXCEPTION 'Official INEGI source host must be permitted by the source URL constraint';
-  END IF;
-
-  IF NOT (
-    'https://www.inegi.org.mx/temas/uma/' ~*
-    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?
-    RAISE EXCEPTION 'Requirement rules need a tenant/jurisdiction lookup index';
-  END IF;
-
-  SELECT count(*) INTO v_permissions
-  FROM security.role_permissions
-  WHERE (role_key='accountant' AND permission_key IN (
-    'onboarding.rules.read','onboarding.rules.draft','onboarding.rules.submit','onboarding.requirements.evaluate'
-  )) OR (role_key='reviewer' AND permission_key IN (
-    'onboarding.rules.read','onboarding.rules.source.verify','onboarding.rules.approve'
-  )) OR (role_key='auditor' AND permission_key='onboarding.rules.read');
-
-  IF v_permissions <> 8 THEN
-    RAISE EXCEPTION 'Expected 8 role-specific requirement-rule permissions, found %',v_permissions;
-  END IF;
-
-  IF has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','TRUNCATE')
-     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','DELETE')
-     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','DELETE') THEN
-    RAISE EXCEPTION 'Runtime must not erase the versioned source/approval history';
-  END IF;
-
-  RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
-END $$;
-
-  ) OR (
-    'https://inegi.org.mx.evil.example/temas/uma/' ~*
-    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?
-    RAISE EXCEPTION 'Requirement rules need a tenant/jurisdiction lookup index';
-  END IF;
-
-  SELECT count(*) INTO v_permissions
-  FROM security.role_permissions
-  WHERE (role_key='accountant' AND permission_key IN (
-    'onboarding.rules.read','onboarding.rules.draft','onboarding.rules.submit','onboarding.requirements.evaluate'
-  )) OR (role_key='reviewer' AND permission_key IN (
-    'onboarding.rules.read','onboarding.rules.source.verify','onboarding.rules.approve'
-  )) OR (role_key='auditor' AND permission_key='onboarding.rules.read');
-
-  IF v_permissions <> 8 THEN
-    RAISE EXCEPTION 'Expected 8 role-specific requirement-rule permissions, found %',v_permissions;
-  END IF;
-
-  IF has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','TRUNCATE')
-     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','DELETE')
-     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','DELETE') THEN
-    RAISE EXCEPTION 'Runtime must not erase the versioned source/approval history';
-  END IF;
-
-  RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
-END $$;
-
-  ) THEN
-    RAISE EXCEPTION 'INEGI source host allowlist must accept official URLs and reject deceptive domains';
-  END IF;
-
   IF NOT EXISTS (
     SELECT 1 FROM pg_indexes
     WHERE schemaname='onboarding' AND indexname='ix_requirement_rule_sets_jurisdiction'
@@ -222,6 +158,24 @@ END $$;
      OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','DELETE')
      OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','DELETE') THEN
     RAISE EXCEPTION 'Runtime must not erase the versioned source/approval history';
+  END IF;
+
+  IF position('inegi.org.mx' IN pg_get_constraintdef(
+       'onboarding.ck_requirement_rule_source_url'::regclass
+     )) = 0 THEN
+    RAISE EXCEPTION 'Official INEGI source host must be permitted by the source URL constraint';
+  END IF;
+
+  IF NOT (
+    'https://www.inegi.org.mx/temas/uma/' ~*
+    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?END $$;
+
+  ) OR (
+    'https://inegi.org.mx.evil.example/temas/uma/' ~*
+    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?END $$;
+
+  ) THEN
+    RAISE EXCEPTION 'INEGI source host allowlist must accept official URLs and reject deceptive domains';
   END IF;
 
   RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
