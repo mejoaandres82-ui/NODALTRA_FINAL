@@ -163,7 +163,7 @@ export async function runFieldAgent({ ai, model, messages, executeTool, enabledT
 
       for (const call of calls) {
         const name = call?.function?.name;
-        if (!TOOL_NAMES.has(name) || typeof executeTool !== "function") {
+        if (!TOOL_NAMES.has(name) || typeof executeTool !== "function" || (enabledTools && name !== "suggest_field_flow" && !enabledTools.has(name))) {
           conversation.push({
             role: "tool",
             tool_call_id: String(call?.id || "unknown"),
