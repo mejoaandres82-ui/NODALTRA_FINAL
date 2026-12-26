@@ -29,7 +29,7 @@ Los ZIP originales y sus 106 archivos (80 v4 y 26 Trust & Integrity) se incorpor
 - 106 archivos extraídos; 2,113,816 bytes de contenido.
 - Manifiesto por archivo: `specification/source-archive-provenance/SHA256SUMS.original.txt`.
 
-Mantener abierto el Issue #1 hasta que los ZIP y los 106 archivos estén efectivamente versionados y verificados.
+La importación de las fuentes originales queda documentada en este repositorio; los ZIP, archivos extraídos, manifiesto y reporte de ejecución se conservan como evidencia de procedencia.
 
 ### Hallazgos de reconciliación
 
