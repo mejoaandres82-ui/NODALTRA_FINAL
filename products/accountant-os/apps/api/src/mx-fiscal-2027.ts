@@ -264,6 +264,9 @@ export interface Lif2027VatOptionInput {
 }
 
 export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
+  if (input.taxRegime !== "PF_RESICO_113E" && input.taxRegime !== "PM_RESICO_206") {
+    throw new TypeError("taxRegime must be one of the eligible RESICO tax chapters.");
+  }
   if (input.professionalEligibilityConfirmed !== true || input.optionElectedAndNoticeFiled !== true ||
       input.fullCalendarMonth !== true || input.vatNoticeDeadlineMet !== true) {
     throw new TypeError("Professional eligibility, valid election/notice and full-calendar-month conditions must be confirmed.");
@@ -288,7 +291,7 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       annualTangibleImportValueCents: imports,
       sevenPercentVatBeforeWithheldCents: null,
       estimatedDefinitiveVatAfterWithheldCents: null,
-      ordinaryVatWorksheetAmountCents: ordinaryVat,
+      ordinaryVatNetPayableAfterOrdinaryCreditsCents: ordinaryVat,
       inputVatNotCreditedUnderOptionCents: inputVat,
       route: "ordinary_vat_calculation_and_professional_review",
       recommendationMade: false,
