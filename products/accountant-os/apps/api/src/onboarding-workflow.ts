@@ -41,14 +41,15 @@ export interface UpdateOnboardingCaseInput {
 }
 
 export interface RequirementEvidenceInput {
+  requirementId: string;
   documentReferenceIds: string[];
-  note: string | null;
 }
 
 export interface OpeningBatchInput {
   asOfDate: string;
   currencyCode: string;
   sourceTrialBalanceDocumentId: string | null;
+  sourceTrialBalanceReferenceId: string | null;
   sourceHash: string | null;
 }
 
@@ -211,14 +212,14 @@ export function parseUpdateOnboardingCase(value: unknown): UpdateOnboardingCaseI
 
 export function parseRequirementEvidence(value: unknown): RequirementEvidenceInput {
   const body = record(value, "INVALID_REQUIREMENT_EVIDENCE");
+  const requirementId = uuid(body.requirementId, "requirementId")!;
   const refs = body.documentReferenceIds;
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > 20) {
     throw new HttpError(400, "DOCUMENT_REFERENCES_REQUIRED", "Supply between 1 and 20 customer-managed document reference IDs.");
   }
   const ids = refs.map((item, index) => uuid(item, "documentReferenceIds[" + index + "]")!);
   if (new Set(ids).size !== ids.length) throw new HttpError(400, "DUPLICATE_DOCUMENT_REFERENCE", "Document reference IDs must be unique.");
-  const note = boundedString(body.note, "note", 1000, false);
-  return { documentReferenceIds: ids, note };
+  return { requirementId, documentReferenceIds: ids };
 }
 
 export function parseOpeningBatch(value: unknown): OpeningBatchInput {
@@ -226,11 +227,19 @@ export function parseOpeningBatch(value: unknown): OpeningBatchInput {
   const asOfDate = assertDateOnly(body.asOfDate, "asOfDate")!;
   const currencyCode = boundedString(body.currencyCode, "currencyCode", 3)!.toUpperCase();
   if (!/^[A-Z]{3}$/.test(currencyCode)) throw new HttpError(400, "INVALID_CURRENCY", "currencyCode must be a three-letter code.");
+  const sourceDocumentId = uuid(body.sourceTrialBalanceDocumentId, "sourceTrialBalanceDocumentId", false);
+  const sourceReferenceId = uuid(body.sourceTrialBalanceReferenceId, "sourceTrialBalanceReferenceId", false);
+  if (Boolean(sourceDocumentId) === Boolean(sourceReferenceId)) {
+    throw new HttpError(400, "TRIAL_BALANCE_SOURCE_REQUIRED", "Supply exactly one accepted internal document ID or customer-managed reference ID.");
+  }
   const sourceHash = boundedString(body.sourceHash, "sourceHash", 64, false);
   if (sourceHash && !SHA256.test(sourceHash)) throw new HttpError(400, "INVALID_SOURCE_HASH", "sourceHash must be a SHA-256 hex digest.");
+  if (sourceReferenceId && sourceHash) throw new HttpError(400, "UNVERIFIED_SOURCE_HASH", "A customer-managed link has no verifiable file hash; do not submit the reference metadata hash as a file hash.");
+  if (sourceDocumentId && !sourceHash) throw new HttpError(400, "SOURCE_HASH_REQUIRED", "An accepted internal source document must include its SHA-256 hash.");
   return {
     asOfDate, currencyCode,
-    sourceTrialBalanceDocumentId: uuid(body.sourceTrialBalanceDocumentId, "sourceTrialBalanceDocumentId", false),
+    sourceTrialBalanceDocumentId: sourceDocumentId,
+    sourceTrialBalanceReferenceId: sourceReferenceId,
     sourceHash: sourceHash?.toLowerCase() ?? null
   };
 }
