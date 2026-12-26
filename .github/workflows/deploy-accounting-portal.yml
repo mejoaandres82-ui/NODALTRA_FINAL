@@ -1,0 +1,107 @@
+name: Deploy Accountant portal (manual production release)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: "Confirm that this deploy publishes the Accountant portal to the production HTTPS origin."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-accounting-portal-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_production }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      PORTAL_BASE_URL: ${{ vars.PORTAL_BASE_URL }}
+      CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+      VITE_API_BASE_URL: ${{ vars.WORKER_BASE_URL }}
+      VITE_OIDC_AUTHORITY: ${{ vars.OIDC_ISSUER }}
+      VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
+      VITE_OIDC_SCOPE: ${{ vars.VITE_OIDC_SCOPE || 'openid profile email' }}
+      VITE_OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
+      VITE_OIDC_RESOURCE: ${{ vars.VITE_OIDC_RESOURCE }}
+      VITE_OIDC_REDIRECT_URI: ${{ vars.VITE_OIDC_REDIRECT_URI }}
+      VITE_OIDC_POST_LOGOUT_REDIRECT_URI: ${{ vars.VITE_OIDC_POST_LOGOUT_REDIRECT_URI }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate production portal, API, OIDC and CORS origins
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const required = [
+            "CLOUDFLARE_ACCOUNT_ID",
+            "CLOUDFLARE_API_TOKEN",
+            "PORTAL_BASE_URL",
+            "CORS_ORIGINS",
+            "VITE_API_BASE_URL",
+            "VITE_OIDC_AUTHORITY",
+            "VITE_OIDC_CLIENT_ID",
+            "VITE_OIDC_AUDIENCE",
+            "VITE_OIDC_REDIRECT_URI",
+            "VITE_OIDC_POST_LOGOUT_REDIRECT_URI"
+          ];
+          for (const name of required) {
+            if (!process.env[name]?.trim()) throw new Error(\`Missing required production value: ${process.env[name]}\`);
+          }
+          function exactHttpsOrigin(name) {
+            const raw = process.env[name];
+            const parsed = new URL(raw);
+            if (parsed.protocol !== "https:" || parsed.origin !== raw || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+              throw new Error(\`${name} must be an exact HTTPS origin without path/query/fragment\`);
+            }
+            return parsed.origin;
+          }
+          const portal = exactHttpsOrigin("PORTAL_BASE_URL");
+          exactHttpsOrigin("VITE_API_BASE_URL");
+          exactHttpsOrigin("VITE_OIDC_AUTHORITY");
+          const allowed = process.env.CORS_ORIGINS.split(",").map(x => x.trim()).filter(Boolean);
+          if (!allowed.includes(portal)) throw new Error("CORS_ORIGINS must include PORTAL_BASE_URL exactly");
+          if (process.env.VITE_OIDC_REDIRECT_URI !== \`${portal}/auth/callback\`) {
+            throw new Error("VITE_OIDC_REDIRECT_URI must equal PORTAL_BASE_URL/auth/callback");
+          }
+          if (process.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI !== portal) {
+            throw new Error("VITE_OIDC_POST_LOGOUT_REDIRECT_URI must equal PORTAL_BASE_URL");
+          }
+          console.log("ACCOUNTANT_PORTAL_PRODUCTION_CONFIG=PASS");
+          NODE
+      - name: Install pinned Wrangler CLI
+        working-directory: products/accountant-os/apps/api
+        run: npm install --no-audit --no-fund
+      - name: Install portal dependencies, typecheck and build
+        working-directory: products/accountant-os/apps/portal
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build
+      - name: Validate production static Worker bundle
+        working-directory: products/accountant-os/apps/portal
+        run: ../api/node_modules/.bin/wrangler deploy --config wrangler.toml --dry-run
+      - name: Deploy production static portal Worker
+        working-directory: products/accountant-os/apps/portal
+        run: ../api/node_modules/.bin/wrangler deploy --config wrangler.toml
+      - name: Verify production portal root and OIDC callback route
+        run: |
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 "$PORTAL_BASE_URL/"
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 -H "Sec-Fetch-Mode: navigate" "$PORTAL_BASE_URL/auth/callback"
+
+  skipped-without-confirmation:
+    if: ${{ !inputs.confirm_production }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Production portal deploy skipped. Re-run with confirm_production=true after the production environment is configured."
