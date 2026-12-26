@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MIGRATION_FILES } from '../src/postgres-runtime.mjs';
+import { hasValidProducerInvitation } from '../../../apps/nodaltra-api/src/producer-invitations.mjs';
 const databaseUrl = process.env.NODALTRA_TEST_DATABASE_URL;
 
 test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain events', { skip: !databaseUrl }, async () => {
@@ -202,6 +203,21 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const inviteToken = 'Z'.repeat(43);
     const inviteTokenHash = createHash('sha256').update(inviteToken).digest('hex');
     await admin.query("INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at) VALUES ('tenant-a','77777777-7777-4777-8777-777777777777','new@example.com',$1,'33333333-3333-4333-8333-333333333333','location','location-a',$2,now()+interval '7 days')",[inviteTokenHash,userA]);
+    const producerSignupToken = 'P'.repeat(43);
+    const expiredProducerToken = 'E'.repeat(43);
+    const revokedProducerToken = 'R'.repeat(43);
+    const producerInviteHashes = [
+      createHash('sha256').update(producerSignupToken).digest('hex'),
+      createHash('sha256').update(expiredProducerToken).digest('hex'),
+      createHash('sha256').update(revokedProducerToken).digest('hex')
+    ];
+    await admin.query(
+      "INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at,revoked_at) VALUES " +
+      "('tenant-a','88888888-8888-4888-8888-888888888881','producer-new@example.com',$1,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',NULL)," +
+      "('tenant-a','88888888-8888-4888-8888-888888888882','producer-expired@example.com',$2,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()-interval '1 day',NULL)," +
+      "('tenant-a','88888888-8888-4888-8888-888888888883','producer-revoked@example.com',$3,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',now())",
+      [...producerInviteHashes,userA]
+    );
 
 
     const client = await app.connect();
@@ -302,6 +318,36 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(visibleBalance.rows[0].quantity, '1000.000000');
       const visibleInvitations = await client.query('SELECT email FROM nodaltra_invitations');
       assert.deepEqual(visibleInvitations.rows.map(row => row.email), ['new@example.com'], 'invitation RLS exposes only the active tenant');
+      const producerInviteAcceptedForPreflight = await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a',
+        email: 'producer-new@example.com', token: producerSignupToken
+      });
+      assert.equal(producerInviteAcceptedForPreflight, true, 'runtime role can validate a live Producer invitation under tenant RLS');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a',
+        email: 'attacker@example.com', token: producerSignupToken
+      }), false, 'invitation preflight rejects an email mismatch');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a2',
+        email: 'producer-new@example.com', token: producerSignupToken
+      }), false, 'invitation preflight rejects a different branch scope');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a',
+        email: 'new@example.com', token: inviteToken
+      }), false, 'invitation preflight rejects non-Producer roles');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a',
+        email: 'producer-expired@example.com', token: expiredProducerToken
+      }), false, 'invitation preflight rejects expired invitations');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-a', locationId: 'location-a',
+        email: 'producer-revoked@example.com', token: revokedProducerToken
+      }), false, 'invitation preflight rejects revoked invitations');
+      assert.equal(await hasValidProducerInvitation(client, {
+        tenantId: 'tenant-b', locationId: 'location-b',
+        email: 'producer-new@example.com', token: producerSignupToken
+      }), false, 'invitation preflight cannot cross tenant boundaries');
+      await client.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
       const visibleModelProfile = await client.query('SELECT industry_code,revision FROM nodaltra_business_model_profiles');
       assert.deepEqual(visibleModelProfile.rows.map(row => ({industry_code:row.industry_code,revision:row.revision})),[{industry_code:'restaurant',revision:'1'}],'business model configuration is tenant scoped');
       const visibleModelRevisions = await client.query('SELECT revision FROM nodaltra_business_model_profile_revisions ORDER BY revision');
