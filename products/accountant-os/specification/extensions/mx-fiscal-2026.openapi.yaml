@@ -37,6 +37,88 @@ paths:
                 $ref: '#/components/schemas/MexicoFiscal2026RulePackResponse'
         '401':
           description: Missing or invalid identity token.
+  /api/v1/fiscal/mx/2027/transition-pack:
+    get:
+      operationId: getMexicoFiscal2027TransitionPack
+      tags: [Mexico Fiscal Reference]
+      summary: Get Mexico 2027 RESICO, AGAPES, LIF and UMA transition candidates
+      description: >
+        Returns a read-only reference pack for laws published in November 2026 and effective
+        from 2027-01-01, plus the 2026 UMA value. Candidate rules are non-operative and
+        require archived official sources, independent verification and professional approval.
+        The 7% RESICO VAT option helper is comparison-only and does not elect the option.
+      responses:
+        '200':
+          description: Informational 2027 transition pack; no tenant tax obligations are activated.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [transitionPack]
+                properties:
+                  transitionPack:
+                    type: object
+                    required: [packId, version, asOfDate, effectiveFrom, jurisdiction, status, sourceSnapshots, calendar, sources, rules, uma, activationPolicy]
+                    properties:
+                      packId:
+                        type: string
+                        const: MX-FISCAL-2027-TRANSITION
+                      version:
+                        type: string
+                      asOfDate:
+                        type: string
+                        format: date
+                      effectiveFrom:
+                        type: string
+                        format: date
+                        const: "2027-01-01"
+                      jurisdiction:
+                        type: string
+                        const: MX-FED
+                      status:
+                        type: string
+                        const: informational_candidates_only
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, sourceStatus, notes]
+                          properties:
+                            id:
+                              type: string
+                            publicationDate:
+                              type: string
+                              format: date
+                            effectiveFrom:
+                              type: string
+                              format: date
+                            url:
+                              type: string
+                              format: uri
+                            sourceStatus:
+                              type: string
+                              const: official_reference_located_snapshot_pending
+                      rules:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                          properties:
+                            id:
+                              type: string
+                            sourceId:
+                              type: string
+                            status:
+                              type: string
+                              const: candidate_requires_professional_validation
+                      uma:
+                        type: object
+                        required: [effectiveFrom, dailyCents, monthlyCents, annualCents, thresholdsCents, sourceId]
+                      activationPolicy:
+                        type: string
+        '401':
+          description: Missing or invalid identity token.
 components:
   securitySchemes:
     bearerAuth:
