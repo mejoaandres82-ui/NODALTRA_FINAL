@@ -117,13 +117,13 @@ export async function login(context, env, { email, password }) {
 /** Create an account through Supabase Auth. Membership is still granted only by accepting a valid, email-bound invitation. */
 export async function signUpWithEmail(env, { email, password, displayName }) {
   const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
     throw new AuthError("INVALID_SIGNUP", "Indica un correo electrónico válido.", 400);
   }
   if (typeof password !== "string" || password.length < 12 || password.length > 128) {
     throw new AuthError("INVALID_SIGNUP", "La contraseña debe tener entre 12 y 128 caracteres.", 400);
   }
-  const name = typeof displayName === "string" ? displayName.normalize("NFC").replace(/\\s+/g, " ").trim().slice(0, 160) : "";
+  const name = typeof displayName === "string" ? displayName.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 160) : "";
   const base = cleanUrl(env?.APP_ORIGIN);
   let redirectTo;
   try {
