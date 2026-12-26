@@ -45,7 +45,8 @@ BEGIN
   END IF;
 
   IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','source_rule_version_id','INSERT')
-     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_status','INSERT') THEN
+     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_status','INSERT')
+     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_evaluation','INSERT') THEN
     RAISE EXCEPTION 'The evaluator cannot persist its versioned applicability result';
   END IF;
 
@@ -62,6 +63,14 @@ BEGIN
   IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','rule_key','INSERT')
      OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','created_at','INSERT') THEN
     RAISE EXCEPTION 'Rule set inserts must not override identity timestamps';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='onboarding.onboarding_requirements'::regclass
+      AND conname='fk_onboarding_requirement_rule_version'
+  ) THEN
+    RAISE EXCEPTION 'Generated requirements must reference a real immutable rule version';
   END IF;
 
   SELECT count(*) INTO v_permissions
