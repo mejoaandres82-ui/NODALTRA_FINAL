@@ -9,8 +9,8 @@
 - Blueprint v4: 80 archivos, 1997313 bytes; SHA-256 del ZIP: c669f1bdb444e7bb004e3c17d80011dc273ec57903e2a86b207a5da319666b91.
 - Trust & Integrity: 26 archivos, 116503 bytes; SHA-256 del ZIP: f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea.
 - Verificación de SHA-256 de los ZIP y de los 106 archivos: PASS.
-- Validador alidate_package_v4.py: PASS.
-- Validador 	rust-integrity/tools/validate_package.py: PASS_STATIC_ONLY.
+- Validador `v4/validate_package_v4.py`: PASS.
+- Validador `trust-integrity/tools/validate_package.py`: PASS_STATIC_ONLY.
 - Verificación desde checkout remoto limpio, después del push: PASS (108/108 SHA-256).
 - Validadores repetidos desde checkout remoto limpio: PASS.
 
