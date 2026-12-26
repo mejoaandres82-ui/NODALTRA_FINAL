@@ -1,5 +1,10 @@
 export class HttpError extends Error {
-  constructor(public readonly status: number, public readonly code: string, message: string) {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "HttpError";
   }
@@ -7,8 +12,15 @@ export class HttpError extends Error {
 
 export function errorResponse(error: unknown, traceId: string): Response {
   if (error instanceof HttpError) {
-    return Response.json({ error: { code: error.code, message: error.message, traceId } }, { status: error.status });
+    return Response.json({
+      error: {
+        code: error.code,
+        message: error.message,
+        traceId,
+        ...(error.details ? { details: error.details } : {})
+      }
+    }, { status: error.status, headers: { "Cache-Control": "no-store" } });
   }
   // Never return DB diagnostics, tokens, stack traces, or internal identifiers.
-  return Response.json({ error: { code: "INTERNAL_ERROR", message: "The request could not be completed.", traceId } }, { status: 500 });
+  return Response.json({ error: { code: "INTERNAL_ERROR", message: "The request could not be completed.", traceId } }, { status: 500, headers: { "Cache-Control": "no-store" } });
 }

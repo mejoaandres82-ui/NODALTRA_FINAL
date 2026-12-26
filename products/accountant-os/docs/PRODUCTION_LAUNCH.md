@@ -27,7 +27,7 @@ This mode avoids a separate object-storage bill. It does **not** remove the need
 ## 2. What is implemented
 
 - OIDC/JWKS authentication and server-side organization membership/permission checks.
-- PostgreSQL migrations 0001–0011, including security/runtime, M27, M28, customer-managed references, one-link client intake, notifications, Agro draft ingestion and additive v4 source reconciliation.
+- PostgreSQL migrations 0001–0013, including security/runtime, M27, M28, customer-managed references, one-link client intake, notifications, Agro draft ingestion and additive v4 source reconciliation.
 - Reference registration with HTTPS/provider allowlist, tenant validation, legal-entity check, idempotency, audit and outbox.
 - Permission-aware document workbench listing and detail, including external references.
 - Tenant RLS for external reference records.
@@ -37,7 +37,7 @@ This mode avoids a separate object-storage bill. It does **not** remove the need
 - Static portal responses set CSP, frame-denial, nosniff, permissions and referrer headers; the production build renders `connect-src` to the exact configured HTTPS API and OIDC origins.
 - Root-level manual Cloudflare deployment workflows (`.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`) with dedicated Hyperdrive/database and OIDC/CORS preflight; no R2 check or binding.
 
-Client onboarding is limited to the initial document-intake checklist. The API does not implement all 28 accounting modules, journal posting, tax calculation/submission, payroll or bank integrations. M27/M28 have reconciled source/API/database specifications, but their contractual routes are not yet implemented as runtime handlers. The 80 original-v4 M28 fields added by migration 0011 are nullable with no automatic backfill; service validation, semantic mapping and required-field policy are still needed.
+Client onboarding retains the existing invitation/checklist portal. M28 now has a limited API runtime foundation for Day Zero cases, evidence references, opening-source drafts, registration metadata, draft business-flow mappings and fail-closed readiness. The API does not yet generate profile-specific obligations, verify evidence, import trial-balance lines, reconcile opening balances, approve mappings or activate an entity. The activation endpoint intentionally returns 409. M27 still has no runtime handlers. The 80 original-v4 M28 fields from migration 0011 remain nullable with no backfill. See `docs/DAY_ZERO_RUNTIME_FOUNDATION.md` for exact endpoint scope and limitations. Journal posting, tax calculation/submission, payroll and bank integrations remain unimplemented.
 
 ## 3. Deployment requirements (still required)
 
@@ -116,7 +116,7 @@ The migration step refuses to bootstrap a non-empty, untracked database or modif
 - [x] Import original Blueprint v4 (80 files) and Trust & Integrity (26 files); both ZIPs and all 106 file hashes are recorded and were verified 108/108 from a clean remote checkout. Both original static validators pass.
 - [x] Reconcile OpenAPI v4 to 98 paths / 105 operations and assign all routes to exactly one module; the source parity validator runs in CI.
 - [x] Reconcile M27/M28 schema additively. Migration 0011 restores `accounting_templates`, 80 source fields and nine indexes without destructive replacement or speculative backfill.
-- [x] Run migrations 0001–0011 on clean PostgreSQL 17 with schema, RLS, tenant-isolation, audit, Agro idempotency and source-reconciliation assertions.
+- [x] Run migrations 0001–0013 on clean PostgreSQL 17 with schema, RLS, tenant-isolation, audit, Agro idempotency and source-reconciliation assertions.
 - [x] Run a synthetic PostgreSQL 17 backup/restore round trip in CI and verify the restored schema, RLS and v4 fields.
 
 ### Still blocked on dedicated infrastructure / owner-controlled configuration
@@ -130,8 +130,8 @@ The migration step refuses to bootstrap a non-empty, untracked database or modif
 
 ### Product functionality not yet implemented
 
-- [ ] Implement and test M27/M28 runtime API handlers and services; the restored OpenAPI paths are contracts, not functioning endpoints.
-- [ ] Define field-level source mapping, validation and mandatory-input rules for the 80 nullable M28 fields before any onboarding service writes them. No guessed values or zero-balance backfills.
+- [x] Implement the initial M28 Day Zero API handlers with tenant/role checks and draft-only/fail-closed state transitions. M27 handlers and the remaining M28 requirement/approval/activation services remain unimplemented.
+- [ ] Define field-level source mapping, validation and mandatory-input rules for the 80 nullable M28 fields before any onboarding workflow writes them. No guessed values or zero-balance backfills.
 - [ ] Complete golden accounting scenarios, posting/close controls and review by qualified accounting professionals.
 - [ ] Implement OCR/document content validation and approved SAT/CFDI/bank/IMSS connectors only after licensing, security and official-provider access are approved.
 
