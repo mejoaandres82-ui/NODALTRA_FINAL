@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { app } from "../src/index.mjs";
-import { requireVerifiedEmail } from "../src/auth.mjs";
+import { requireVerifiedEmail, signUpWithEmail } from "../src/auth.mjs";
 
 test("healthz responde sin inicializar PostgreSQL ni autenticación", async () => {
   const response = await app.request("/healthz", {}, {});
@@ -332,3 +332,125 @@ test("el asistente LLM aplica un rate limit independiente antes de autenticació
   assert.equal((await response.json()).error, "RATE_LIMITED");
 });
 
+
+
+test("el alta de productor solicita confirmación de correo y redirige a Acompaña", async () => {
+  const originalFetch = globalThis.fetch;
+  let observedUrl = "";
+  let observedHeaders = null;
+  let observedBody = null;
+  globalThis.fetch = async (url, init = {}) => {
+    observedUrl = String(url);
+    observedHeaders = new Headers(init.headers || {});
+    observedBody = JSON.parse(init.body || "{}");
+    return new Response(JSON.stringify({
+      user: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: observedBody.email, email_confirmed_at: null },
+      session: null
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await signUpWithEmail({
+      SUPABASE_URL: "https://project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      APP_ORIGIN: "https://app.example.com"
+    }, {
+      email: " Producer@Example.com ",
+      password: "correct-horse-battery-staple",
+      displayName: "Productor de prueba"
+    });
+    assert.deepEqual(result, { ok: true, confirmationRequired: true, email: "producer@example.com" });
+    assert.equal(observedUrl, "https://project.supabase.co/auth/v1/signup?redirect_to=https%3A%2F%2Fapp.example.com%2Fcampo");
+    assert.equal(observedHeaders.get("apikey"), "sb_publishable_test");
+    assert.equal(observedBody.email, "producer@example.com");
+    assert.equal(observedBody.data.full_name, "Productor de prueba");
+    assert.equal(observedBody.password, "correct-horse-battery-staple");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("el alta falla cerrada si Supabase devuelve una sesión sin confirmar el correo", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    user: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", email: "producer@example.com", email_confirmed_at: null },
+    session: { access_token: "must-not-be-issued-to-the-app" }
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    await assert.rejects(() => signUpWithEmail({
+      SUPABASE_URL: "https://project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      APP_ORIGIN: "https://app.example.com"
+    }, {
+      email: "producer@example.com",
+      password: "correct-horse-battery-staple",
+      displayName: "Productor"
+    }), { code: "EMAIL_CONFIRMATION_REQUIRED", status: 503 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("el alta exige correo válido y contraseña de al menos doce caracteres antes de llamar a Supabase", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; throw new Error("must not call provider"); };
+  try {
+    const env = {
+      SUPABASE_URL: "https://project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      APP_ORIGIN: "https://app.example.com"
+    };
+    await assert.rejects(() => signUpWithEmail(env, {
+      email: "no-es-correo",
+      password: "short",
+      displayName: ""
+    }), { code: "INVALID_SIGNUP", status: 400 });
+    await assert.rejects(() => signUpWithEmail(env, {
+      email: "producer@example.com",
+      password: "short",
+      displayName: ""
+    }), { code: "INVALID_SIGNUP", status: 400 });
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("el alta de productor tiene rate limit propio antes de validar Origin o consultar PostgreSQL", async () => {
+  const keys = [];
+  const response = await app.request("/api/auth/signup", {
+    method: "POST",
+    headers: {
+      origin: "https://attacker.invalid",
+      "cf-connecting-ip": "203.0.113.81",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({})
+  }, {
+    AUTH_SIGNUP_LIMITER: {
+      limit: async ({ key }) => { keys.push(key); return { success: false }; }
+    }
+  });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["auth-signup:203.0.113.81"]);
+  assert.equal((await response.json()).error, "RATE_LIMITED");
+});
+
+test("el alta rechaza un token de invitación mal formado antes de abrir una conexión", async () => {
+  const response = await app.request("/api/auth/signup", {
+    method: "POST",
+    headers: {
+      origin: "https://app.example.com",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      email: "producer@example.com",
+      tenantId: "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      locationId: "location-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      token: "invalid",
+      password: "correct-horse-battery-staple"
+    })
+  }, { APP_ORIGIN: "https://app.example.com" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "INVALID_SIGNUP");
+});
