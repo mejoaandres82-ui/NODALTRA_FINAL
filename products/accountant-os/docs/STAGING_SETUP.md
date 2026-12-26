@@ -18,7 +18,7 @@ Use a low-volume, isolated staging plan suitable for synthetic data only. Provid
 
 ## 2. Create the Hyperdrive login safely
 
-After the first migration creates nodaltra_api_runtime, the staging workflow grants its permissions to a separate login role. Create that login role in the Neon SQL Editor using a unique generated password. Do not paste the password into chat, commit it, or put it in a GitHub variable.
+Before running the staging workflow, create the dedicated login role in the Neon SQL Editor using a unique generated password and configure the Hyperdrive origin with that login. Do not paste the password into chat, commit it, or put it in a GitHub variable. The ordered migrations create nodaltra_api_runtime as NOLOGIN; after migrations, bootstrap-runtime-role.sh verifies the separate LOGIN role and grants it membership in nodaltra_api_runtime.
 
 ~~~sql
 CREATE ROLE nodaltra_accounting_login
@@ -111,6 +111,6 @@ The staging workflow does not certify the 28 accounting modules, accounting or t
 
 ## 7. Production is a separate gate
 
-Do not reuse this free staging database for real client data. Production requires its own dedicated PostgreSQL project/service, an independent Hyperdrive, backup and restore tests, monitoring/incident response, access and retention policies, legal/privacy review, and professional accounting validation. The production workflow remains separately gated by the production GitHub Environment and a manual confirmation.
+Do not reuse this staging database for real client data. Production requires its own dedicated PostgreSQL project/service, an independent Hyperdrive, backup and restore tests, monitoring/incident response, access and retention policies, legal/privacy review, and professional accounting validation. The production workflow remains separately gated by the production GitHub Environment and a manual confirmation.
 
 R2 remains out of scope. No file bytes are copied or stored by this release path.
