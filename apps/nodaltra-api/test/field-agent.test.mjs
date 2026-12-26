@@ -73,6 +73,19 @@ test("limita el número de llamadas a herramientas por conversación", async () 
   assert.ok(calls<=2);
 });
 
+test("rechaza llamadas a herramientas que no están en la allowlist de permisos", async () => {
+  let executed=0;
+  const ai={run:async()=>({choices:[{message:{content:"",tool_calls:[{id:"denied",function:{name:"get_my_field_requests",arguments:"{}"}}]}}]})};
+  const result=await runFieldAgent({
+    ai,
+    enabledTools:new Set(["suggest_field_flow"]),
+    messages:[{role:"user",content:"Consulta mis solicitudes"}],
+    executeTool:async()=>{executed+=1;return {intakes:[]};}
+  });
+  assert.equal(executed,0);
+  assert.equal(result.provider,"deterministic_fallback");
+});
+
 test("no confía en respuestas vacías ni en argumentos mal formados", async () => {
   const empty=await runFieldAgent({ai:{run:async()=>({choices:[]})},messages:[{role:"user",content:"Quiero vender"}]});
   assert.equal(empty.provider,"deterministic_fallback");
