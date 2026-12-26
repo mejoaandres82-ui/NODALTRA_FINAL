@@ -99,19 +99,32 @@ async function acceptPendingInvitation() {
   history.replaceState(null,"",location.pathname+location.search);
   return true;
 }
-function showWelcome(message="") {
+function showWelcome(message="",mode="login") {
   document.title="NODALTRA Acompaña — Ayuda para el campo";
+  const invitation=Boolean(pendingInvitation());
+  const signupMode=mode==="signup"&&invitation;
+  const authForm=signupMode
+    ? '<form id="field-signup-form"><label for="field-name">¿Cómo te llamas? (opcional)</label><input id="field-name" name="displayName" type="text" maxlength="160" autocomplete="name">'+
+      '<label for="field-email">Correo electrónico de la invitación</label><input id="field-email" name="email" type="email" autocomplete="email" inputmode="email" required>'+
+      '<label for="field-password">Crea una contraseña</label><input id="field-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>'+
+      '<small>Usa al menos 12 caracteres. La contraseña se envía directamente a Supabase Auth; NODALTRA no la almacena.</small>'+
+      '<button class="field-button field-button-primary" type="submit">Crear cuenta y confirmar correo</button></form>'+
+      '<button class="field-button field-button-secondary" type="button" data-action="login-mode">Ya tengo cuenta · Entrar</button>'
+    : '<form id="field-login-form"><label for="field-email">Correo electrónico</label><input id="field-email" name="email" type="email" autocomplete="username" inputmode="email" required>'+
+      '<label for="field-password">Contraseña</label><input id="field-password" name="password" type="password" autocomplete="current-password" required>'+
+      '<button class="field-button field-button-primary" type="submit">Entrar</button></form>'+
+      (invitation?'<button class="field-button field-button-secondary" type="button" data-action="signup-mode">¿Es tu primera vez? Crear cuenta</button>':'');
+  const intro=signupMode
+    ? "Crea tu cuenta con el mismo correo al que enviaron la invitación."
+    : (invitation?"Recibiste una invitación. Entra con el correo al que fue enviada.":"Usa la cuenta que te compartió el equipo de NODALTRA.");
   root.innerHTML=
     '<main class="field-auth"><header class="field-brand"><span class="field-mark">N.</span><span><strong>NODALTRA</strong><small>AYUDA PARA EL CAMPO</small></span></header>'+
     '<section class="field-welcome"><span class="field-kicker">AQUÍ TE ACOMPAÑAMOS</span><h1>Tu trabajo en el campo, con más apoyo.</h1>'+
     '<p>No necesitas saber usar tecnología. Cuéntanos qué necesitas y te guiamos paso a paso.</p>'+
     '<button class="field-button field-button-light" type="button" data-action="about">¿Qué hace NODALTRA?</button></section>'+
-    '<section class="field-login"><h2>Entrar a mi espacio</h2><p>'+(pendingInvitation()?"Recibiste una invitación. Entra con el correo al que fue enviada.":"Usa la cuenta que te compartió el equipo de NODALTRA.")+'</p>'+
-    (message?'<p class="field-error" role="alert">'+esc(message)+'</p>':'')+
-    '<form id="field-login-form"><label for="field-email">Correo electrónico</label><input id="field-email" name="email" type="email" autocomplete="username" inputmode="email" required>'+
-    '<label for="field-password">Contraseña</label><input id="field-password" name="password" type="password" autocomplete="current-password" required>'+
-    '<button class="field-button field-button-primary" type="submit">Entrar</button></form>'+
-    '<p class="field-small">¿Todavía no tienes acceso? Pide una invitación al equipo que te está atendiendo. No compartas tu contraseña con nadie.</p></section>'+
+    '<section class="field-login"><h2>'+(signupMode?"Crear mi cuenta":"Entrar a mi espacio")+'</h2><p>'+intro+'</p>'+
+    (message?'<p class="field-error" role="alert">'+esc(message)+'</p>':'')+authForm+
+    '<p class="field-small">El acceso se concede mediante una invitación vigente y asociada a tu correo. Confirma tu correo antes de aceptar la invitación. No compartas tu contraseña con nadie.</p></section>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
 }
 function showNoScope() {
@@ -469,11 +482,28 @@ async function start() {
   }
 }
 root.addEventListener("submit",async event=>{
-  if (event.target.id!=="field-login-form") return;
-  event.preventDefault();
   const form=event.target;
+  if (!["field-login-form","field-signup-form"].includes(form.id)) return;
+  event.preventDefault();
+  const signup=form.id==="field-signup-form";
   const button=form.querySelector("button[type=submit]");
-  if (button) { button.disabled=true; button.textContent="Entrando…"; }
+  if (button) { button.disabled=true; button.textContent=signup?"Creando cuenta…":"Entrando…"; }
+  if (signup) {
+    const invitation=pendingInvitation();
+    if (!invitation) return showWelcome("Necesitas abrir un enlace de invitación vigente para crear una cuenta.");
+    try {
+      await api("/api/auth/signup",{method:"POST",body:JSON.stringify({
+        ...invitation,
+        email:form.elements.email.value.trim(),
+        password:form.elements.password.value,
+        displayName:form.elements.displayName.value.trim()
+      })},false);
+      showWelcome("La cuenta quedó creada. Revisa tu correo y confirma la dirección. Después, vuelve a abrir el enlace de invitación e inicia sesión para activar tu acceso.");
+    } catch(error) {
+      showWelcome(error.message||"No se pudo crear la cuenta.", "signup");
+    }
+    return;
+  }
   try {
     await api("/api/auth/login",{method:"POST",body:JSON.stringify({
       email:form.elements.email.value.trim(),
@@ -500,6 +530,8 @@ root.addEventListener("click",async event=>{
   const action=button.dataset.action;
   if (!action) return;
   if (action==="about") return renderInfo("about");
+  if (action==="signup-mode") return showWelcome("", "signup");
+  if (action==="login-mode") return showWelcome();
   if (action==="help") return renderInfo("help");
   if (action==="home") { state.flow=null; state.receipt=null; return renderHome(); }
   if (action==="logout") {
