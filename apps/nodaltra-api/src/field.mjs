@@ -420,22 +420,11 @@ function startVoice(targetId) {
       target.focus();
       notify("Tomé tu respuesta. Revísala antes de continuar.");
     } else {
-      const input=$("#field-intent");
-      if (input) input.value=transcript;
       askAgent(transcript);
     }
   };
   recognition.onerror=event=>notify(event.error==="not-allowed"?"El micrófono no tiene permiso. Puedes escribir tu respuesta.":"No pude entender el audio. Intenta otra vez o escribe.",true);
   recognition.start();
-}
-function routeIntent(text) {
-  const phrase=String(text||"").toLocaleLowerCase("es-MX");
-  if (/(vender|comprador|venta|comercializar|colocar mi|salida para)/.test(phrase)) return startFlow("sale_request");
-  if (/(transporte|camion|camión|flete|traslad|mover mi producto)/.test(phrase)) return startFlow("transport_request");
-  if (/(produc|cosech|sembr|ganado|animal|registrar)/.test(phrase)) return startFlow("production_record");
-  if (/(ayuda|no entiendo|no puedo|no sé|no se|problema)/.test(phrase)) return startFlow("support_request");
-  if (/(nodaltra|empresa|quienes son|qué hacen|que hacen)/.test(phrase)) return renderInfo("about");
-  notify("Todavía no entendí bien. Elige una de las opciones y te voy guiando.");
 }
 function highlightAnswer() {
   const target=$("#field-answer")||$('[data-help-id="answer"]');
@@ -517,7 +506,6 @@ root.addEventListener("click",async event=>{
     try { await api("/api/auth/logout",{method:"POST"},false); } catch {}
     state.user=null; state.scopes=[]; state.scope=null; state.flow=null; state.assistant={messages:[],busy:false,suggestedFlow:null,provider:""}; state.myIntakes=[]; state.myIntakesLoaded=false; return showWelcome();
   }
-  if (action==="interpret") return askAgent($("#field-intent")?.value||"");
   if (action==="ask-agent") return askAgent();
   if (button.dataset.agentFlow) return startFlow(button.dataset.agentFlow);
   if (action==="listen-intent") return startVoice(null);
