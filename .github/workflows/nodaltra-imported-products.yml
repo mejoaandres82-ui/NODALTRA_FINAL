@@ -68,8 +68,21 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Typecheck
         run: npm run typecheck
+      - name: Validate and render portal CSP using synthetic HTTPS origins
+        env:
+          VITE_API_BASE_URL: https://api.nodaltra.invalid
+          VITE_OIDC_AUTHORITY: https://identity.nodaltra.invalid/tenant
+        run: |
+          node --check scripts/render-static-security-headers.mjs
+          node scripts/render-static-security-headers.mjs
       - name: Production build
         run: npm run build
+      - name: Verify static portal security headers are included in the build
+        run: |
+          test -f dist/_headers
+          grep -q 'Content-Security-Policy:' dist/_headers
+          grep -q 'X-Content-Type-Options: nosniff' dist/_headers
+          grep -q "connect-src 'self' https://api.nodaltra.invalid https://identity.nodaltra.invalid" dist/_headers
 
   accountant-specifications:
     runs-on: ubuntu-latest
@@ -91,6 +104,8 @@ jobs:
         run: python specification/source-archive/trust-integrity/tools/validate_package.py
       - name: Validate v4 source-to-consolidated reconciliation
         run: python tools/validate_source_reconciliation.py
+      - name: Validate root-level protected deployment workflows
+        run: python tools/validate_root_deploy_workflows.py
 
   accountant-postgres:
     runs-on: ubuntu-latest
@@ -154,3 +169,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/nodaltra-agro-integration.sql
+      - name: Create synthetic PostgreSQL backup
+        env:
+          PGPASSWORD: postgres
+        run: pg_dump -h localhost -U postgres -d nodaltra_test --format=custom --file "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
+      - name: Restore into a separate empty PostgreSQL database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          createdb -h localhost -U postgres nodaltra_restore_test
+          pg_restore -h localhost -U postgres -d nodaltra_restore_test --exit-on-error "$RUNNER_TEMP/nodaltra-accounting-ci.dump"
+      - name: Verify restored schema, RLS and reconciled v4 fields
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d nodaltra_restore_test -v ON_ERROR_STOP=1 -f tests/postgres/post-restore-assertions.sql

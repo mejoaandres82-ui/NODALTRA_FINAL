@@ -2,9 +2,9 @@
 
 ## Purpose and release boundary
 
-This guide provisions a separate Accountant staging stack. It must not reuse either existing NODALTRA database, the shared nodaltra-postgres Hyperdrive, the existing nodaltra-api Worker, or Koffein assets.
+This guide provisions a separate Accountant staging stack for `mejoaandres82-ui/NODALTRA_FINAL`. It must not reuse either existing NODALTRA database, the shared `nodaltra-postgres` Hyperdrive, the existing `nodaltra-api` Worker, or Koffein assets.
 
-Use synthetic test identities and synthetic accounting data only. Do not place customer tax records, bank statements, payroll data, identity documents, or live customer URLs in this environment. A free-tier staging database is for integration validation, not a production data store or a production availability guarantee.
+Use synthetic test identities and synthetic accounting data only. Do not place customer tax records, bank statements, payroll data, identity documents, or live customer URLs in this environment. A staging database is for synthetic integration validation only, not a production data store or an availability guarantee.
 
 Cloudflare Workers Static Assets serves the Vite portal as a single-page application; the API and portal are separate Workers. No R2 bucket or object-storage binding is needed.
 
@@ -14,11 +14,11 @@ Create a NEW Neon project named nodaltra-accounting-staging in a region close to
 
 Use Neon's direct/unpooled PostgreSQL connection string for the Hyperdrive origin. Do not use Neon's pooled hostname: Hyperdrive provides the connection pooling layer. Keep the direct migration connection URL separately as a GitHub Environment secret.
 
-The Neon Free plan is appropriate only for low-volume synthetic staging. Published limits include 1 GB storage and 100 CU-hours per project per month; the compute scales to zero after inactivity. Verify current limits in Neon before relying on them.
+Use a low-volume, isolated staging plan suitable for synthetic data only. Provider prices, quotas, compute suspension and free-tier availability change; verify current Neon terms and estimated monthly cost in the provider dashboard before provisioning. Do not treat a free-tier database as production infrastructure.
 
 ## 2. Create the Hyperdrive login safely
 
-After the first migration creates nodaltra_api_runtime, the staging workflow grants its permissions to a separate login role. Create that login role in the Neon SQL Editor using a unique generated password. Do not paste the password into chat, commit it, or put it in a GitHub variable.
+Before running the staging workflow, create the dedicated login role in the Neon SQL Editor using a unique generated password and configure the Hyperdrive origin with that login. Do not paste the password into chat, commit it, or put it in a GitHub variable. The ordered migrations create nodaltra_api_runtime as NOLOGIN; after migrations, bootstrap-runtime-role.sh verifies the separate LOGIN role and grants it membership in nodaltra_api_runtime.
 
 ~~~sql
 CREATE ROLE nodaltra_accounting_login
@@ -68,7 +68,7 @@ In the repository settings, create a GitHub Environment named staging.
 | VITE_OIDC_SCOPE | Optional; defaults to openid profile email. |
 | VITE_OIDC_RESOURCE | Optional provider-specific resource parameter; leave empty unless required. |
 
-The Cloudflare account's current workers.dev subdomain is koffein; the workflow uses the separate Worker names above. If you later attach a custom domain, update the portal/API origins, CORS and OIDC callback together.
+The Worker origin examples below use the workers.dev subdomain `koffein`; verify the actual workers.dev subdomain in the target Cloudflare account before provisioning. If the account uses a different subdomain or a custom domain, update the portal/API origins, CORS and OIDC callback together.
 
 ## 4. Configure OIDC
 
@@ -80,11 +80,13 @@ The API validates access tokens against the issuer, JWKS and audience. Its tenan
 
 After the Neon project, database role, Hyperdrive, OIDC client and GitHub Environment are configured:
 
-1. Open GitHub Actions in mejoaandres82-ui/accountant.
-2. Select Deploy Accountant staging.
-3. Run the workflow with confirm_staging=true.
+1. Open GitHub Actions in `mejoaandres82-ui/NODALTRA_FINAL`.
+2. Select the root-level workflow **Deploy Accountant staging** (`.github/workflows/deploy-accounting-staging.yml`).
+3. Run it with `confirm_staging=true` only after the staging GitHub Environment, dedicated Neon database, Hyperdrive login, OIDC and portal origins have been configured.
 
-The workflow checks the independent database and Hyperdrive origin, verifies the least-privilege database login, checks OIDC/CORS settings, typechecks and tests the API, applies checksummed migrations, verifies schema/RLS assertions, deploys the API, verifies readiness, builds and deploys the portal, then probes the portal root and callback route.
+The root-level location is intentional: GitHub Actions does not activate workflows stored under `products/accountant-os/.github/workflows/`; those files are preserved as imported source history.
+
+The workflow checks the independent database and Hyperdrive origin, verifies the least-privilege database login, checks OIDC/CORS settings, typechecks and tests the API, applies checksummed migrations 0001–0011, verifies schema/RLS and v4 source-reconciliation assertions, deploys the API, verifies readiness, builds and deploys the portal, then probes the portal root and callback route.
 
 Expected staging origins:
 
@@ -105,10 +107,10 @@ Before any customer demonstration, validate with synthetic users and records:
 - Confirm /health/live, /health/ready, portal root and /auth/callback return successfully.
 - Confirm Cron Trigger is active after deploy and that in-app notifications appear in the portal.
 
-The staging workflow does not certify the 28 accounting modules, accounting or tax correctness, SAT compliance, electronic filing, payroll, bank integrations, or production readiness.
+The staging workflow does not certify the 28 accounting modules, accounting or tax correctness, SAT compliance, electronic filing, payroll, bank integrations, or production readiness. M27/M28 API paths remain contract-only until runtime handlers, service authorization, input mapping and end-to-end tests are implemented. The 80 restored M28 source fields are nullable and are not backfilled automatically.
 
 ## 7. Production is a separate gate
 
-Do not reuse this free staging database for real client data. Production requires its own dedicated PostgreSQL project/service, an independent Hyperdrive, backup and restore tests, monitoring/incident response, access and retention policies, legal/privacy review, and professional accounting validation. The production workflow remains separately gated by the production GitHub Environment and a manual confirmation.
+Do not reuse this staging database for real client data. Production requires its own dedicated PostgreSQL project/service, an independent Hyperdrive, backup and restore tests, monitoring/incident response, access and retention policies, legal/privacy review, and professional accounting validation. The production workflow remains separately gated by the production GitHub Environment and a manual confirmation.
 
 R2 remains out of scope. No file bytes are copied or stored by this release path.
