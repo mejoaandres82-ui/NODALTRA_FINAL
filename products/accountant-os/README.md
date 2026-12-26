@@ -7,7 +7,7 @@
 - API Cloudflare Worker con autenticación OIDC/JWKS, contexto de organización y autorización basada en membresía/permisos.
 - Descubrimiento de membresías y entidades legales.
 - API de documentos: referencias HTTPS privadas al almacenamiento del cliente, listado filtrado y consulta de metadatos con permisos `document.read` / `document.read_own`.
-- Portal web en `apps/portal`: login OIDC/PKCE, workbench documental y circuito de alta de clientes por enlace de un solo uso, checklist inicial de 7 documentos, recepción por referencia externa, revisión del despacho y centro de alertas interno con vencimientos y escalamiento.
+- Portal web en `apps/portal`: login OIDC/PKCE, workbench documental y circuito de alta de clientes por enlace de un solo uso, checklist inicial de 7 documentos, recepción por referencia externa, revisión del despacho y centro de alertas interno con vencimientos y escalamiento. El build incluye cabeceras de seguridad; el workflow de producción limita `connect-src` a los orígenes HTTPS de API y OIDC configurados.
 - Migraciones PostgreSQL 0001–0011, incluyendo Continuous Update Intelligence (M27), Day Zero / ciclo de negocio (M28), seguridad/runtime, referencias documentales, intake, notificaciones e integración de eventos Agro.
 - Pruebas PostgreSQL 17 de migraciones, esquema, RLS, aislamiento entre tenants, auditoría append-only y despacho idempotente de notificaciones.
 - Pruebas unitarias y typecheck de la API, más assertions PostgreSQL para invitaciones, notificaciones, RLS y privilegios mínimos.
