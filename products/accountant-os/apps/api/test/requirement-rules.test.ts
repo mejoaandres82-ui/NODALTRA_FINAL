@@ -52,6 +52,23 @@ describe("Versioned Day Zero applicability rule contracts", () => {
     }).sources[0]?.sourceUrl).toContain("?codigo=123456");
   });
 
+  it("accepts the official INEGI UMA source and rejects deceptive or nonstandard INEGI hosts", () => {
+    expect(parseRequirementRuleDraft({
+      ...validRule,
+      sources: [{ ...source, sourceUrl: "https://www.inegi.org.mx/temas/uma/" }]
+    }).sources[0]?.sourceUrl).toContain("inegi.org.mx");
+    for (const sourceUrl of [
+      "https://inegi.org.mx.evil.example/temas/uma/",
+      "https://evil-inegi.org.mx/temas/uma/",
+      "https://www.inegi.org.mx:8443/temas/uma/"
+    ]) {
+      expect(() => parseRequirementRuleDraft({
+        ...validRule,
+        sources: [{ ...source, sourceUrl }]
+      })).toThrowError(expect.objectContaining({ code: "UNVERIFIABLE_RULE_SOURCE" }));
+    }
+  });
+
   it("rejects non-official URLs and source records without a SHA-256 evidence snapshot", () => {
     expect(() => parseRequirementRuleDraft({
       ...validRule,
