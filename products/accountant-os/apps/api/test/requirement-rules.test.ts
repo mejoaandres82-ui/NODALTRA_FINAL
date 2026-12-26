@@ -42,6 +42,16 @@ describe("Versioned Day Zero applicability rule contracts", () => {
     });
   });
 
+  it("accepts canonical DOF-style query URLs on official government hosts", () => {
+    expect(parseRequirementRuleDraft({
+      ...validRule,
+      sources: [{
+        ...source,
+        sourceUrl: "https://www.dof.gob.mx/nota_detalle.php?codigo=123456&fecha=2026-12-26"
+      }]
+    }).sources[0]?.sourceUrl).toContain("?codigo=123456");
+  });
+
   it("rejects non-official URLs and source records without a SHA-256 evidence snapshot", () => {
     expect(() => parseRequirementRuleDraft({
       ...validRule,
