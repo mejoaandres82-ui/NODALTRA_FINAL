@@ -22,7 +22,7 @@
 
 ## Importación de bytes originales: verificación de rama
 
-Los ZIP originales y sus 106 archivos (80 v4 y 26 Trust & Integrity) se incorporaron en esta rama conservando sus rutas internas. Los 108 SHA-256 del manifiesto original se verificaron contra los bytes extraídos y ambos validadores estáticos finalizaron en PASS. La verificación en un checkout remoto limpio se ejecutará después de publicar esta rama; main no se modifica automáticamente.
+Los ZIP originales y sus 106 archivos (80 v4 y 26 Trust & Integrity) se incorporaron en esta rama conservando sus rutas internas. Los 108 SHA-256 del manifiesto original se verificaron contra los bytes extraídos y ambos validadores estáticos finalizaron en PASS. La verificación posterior al push se completó desde un checkout remoto limpio: 108/108 SHA-256 coinciden y ambos validadores estáticos pasan. La rama está lista para revisión en PR; main no se modifica automáticamente.
 
 - ZIP v4: 416,303 bytes; SHA-256 `c669f1bdb444e7bb004e3c17d80011dc273ec57903e2a86b207a5da319666b91`.
 - ZIP Trust & Integrity: 58,652 bytes; SHA-256 `f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea`.

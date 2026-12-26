@@ -11,6 +11,7 @@
 - Verificación de SHA-256 de los ZIP y de los 106 archivos: PASS.
 - Validador alidate_package_v4.py: PASS.
 - Validador 	rust-integrity/tools/validate_package.py: PASS_STATIC_ONLY.
-- Verificación desde checkout remoto limpio: pendiente de push.
+- Verificación desde checkout remoto limpio, después del push: PASS (108/108 SHA-256).
+- Validadores repetidos desde checkout remoto limpio: PASS.
 
 Los validadores son estáticos. No certifican por sí solos ejecución de PostgreSQL, seguridad en producción, corrección contable, restauración ni pruebas E2E.
