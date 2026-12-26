@@ -491,7 +491,7 @@ app.post("/api/auth/signup", async context => {
   const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
   const locationId = typeof body.locationId === "string" ? body.locationId : "";
   const token = typeof body.token === "string" ? body.token : "";
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId) ||
       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(locationId) ||
       !/^[A-Za-z0-9_-]{43}$/.test(token)) {
@@ -522,7 +522,7 @@ app.post("/api/auth/signup", async context => {
     throw new AuthError("INVITATION_INVALID_OR_EXPIRED", "La invitación no existe, expiró, fue revocada o no corresponde a este correo.", 403);
   }
 
-  const result = await signUpWithEmail(env, {
+  await signUpWithEmail(env, {
     email,
     password: body.password,
     displayName: body.displayName
