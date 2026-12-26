@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control Matrix Record",
+  "type": "object",
+  "required": [
+    "control_id",
+    "risk_or_error",
+    "root_cause",
+    "preventive_control",
+    "detective_control",
+    "corrective_action",
+    "control_owner",
+    "severity",
+    "automated_test_id",
+    "module_id",
+    "control_type",
+    "evidence_required"
+  ],
+  "properties": {
+    "control_id": {
+      "type": "string"
+    },
+    "risk_or_error": {
+      "type": "string"
+    },
+    "root_cause": {
+      "type": "string"
+    },
+    "preventive_control": {
+      "type": "string"
+    },
+    "detective_control": {
+      "type": "string"
+    },
+    "corrective_action": {
+      "type": "string"
+    },
+    "control_owner": {
+      "type": "string"
+    },
+    "severity": {
+      "type": "string"
+    },
+    "automated_test_id": {
+      "type": "string"
+    },
+    "module_id": {
+      "type": "string",
+      "pattern": "^M[0-9]{2}$"
+    },
+    "control_type": {
+      "type": "string"
+    },
+    "evidence_required": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

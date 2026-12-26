@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Day Zero Readiness Dossier",
+  "type": "object",
+  "required": [
+    "onboarding_case_id",
+    "case_type",
+    "checks",
+    "blocking_count",
+    "status"
+  ],
+  "properties": {
+    "onboarding_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_type": {
+      "enum": [
+        "greenfield",
+        "existing_business_migration",
+        "accountant_transition",
+        "fiscal_year_cutover",
+        "multi_entity_addition"
+      ]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "check_key",
+          "status",
+          "required"
+        ],
+        "properties": {
+          "check_key": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "pending",
+              "pass",
+              "warn",
+              "review",
+              "block",
+              "not_applicable"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "blocking_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "status": {
+      "enum": [
+        "BLOCKED",
+        "READY_FOR_REVIEW",
+        "APPROVED",
+        "ACTIVE"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

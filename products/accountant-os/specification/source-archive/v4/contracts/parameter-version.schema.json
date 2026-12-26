@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Effective-dated parameter version",
+  "type": "object",
+  "required": [
+    "parameter_key",
+    "value",
+    "unit",
+    "scope",
+    "effective_from",
+    "source_observation_id",
+    "approval_status"
+  ],
+  "properties": {
+    "parameter_key": {
+      "type": "string"
+    },
+    "value": {},
+    "unit": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "object"
+    },
+    "effective_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "effective_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "source_observation_id": {
+      "type": "string"
+    },
+    "approval_status": {
+      "enum": [
+        "staged",
+        "approved",
+        "active",
+        "rejected",
+        "expired"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

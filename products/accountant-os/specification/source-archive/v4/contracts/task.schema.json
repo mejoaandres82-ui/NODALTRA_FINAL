@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Accounting Task Contract",
+  "type": "object",
+  "required": [
+    "task_id",
+    "module_id",
+    "trigger_input",
+    "automation",
+    "output",
+    "control_ids",
+    "responsible_role",
+    "acceptance_test_id",
+    "automation_mode",
+    "human_decision_gate",
+    "lineage_requirement"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "module_id": {
+      "type": "string",
+      "pattern": "^M[0-9]{2}$"
+    },
+    "trigger_input": {
+      "type": "string"
+    },
+    "automation": {
+      "type": "string"
+    },
+    "output": {
+      "type": "string"
+    },
+    "control_ids": {
+      "type": "string"
+    },
+    "responsible_role": {
+      "type": "string"
+    },
+    "acceptance_test_id": {
+      "type": "string"
+    },
+    "automation_mode": {
+      "type": "string"
+    },
+    "human_decision_gate": {
+      "type": "string"
+    },
+    "lineage_requirement": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

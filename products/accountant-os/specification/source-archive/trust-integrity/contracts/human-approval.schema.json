@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.example/schemas/human-approval.schema.json",
+  "title": "Human Approval Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "approval_id",
+    "case_id",
+    "organization_id",
+    "decision_class",
+    "approver_id",
+    "authority_basis",
+    "decision",
+    "reason",
+    "evidence_refs",
+    "step_up_auth",
+    "decided_at",
+    "schema_version"
+  ],
+  "properties": {
+    "approval_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "decision_class": {
+      "type": "string",
+      "enum": [
+        "ROUTINE",
+        "MATERIAL_ACCOUNTING",
+        "TAX_FILING",
+        "PAYMENT_RELEASE",
+        "BANK_BENEFICIARY_CHANGE",
+        "PERIOD_CLOSE",
+        "OPENING_BALANCE",
+        "RULE_ACTIVATION",
+        "PRIVILEGED_ACCESS"
+      ]
+    },
+    "approver_id": {
+      "type": "string"
+    },
+    "authority_basis": {
+      "type": "string"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "APPROVE",
+        "REJECT",
+        "REQUEST_MORE_EVIDENCE",
+        "ESCALATE"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 10
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "step_up_auth": {
+      "type": "boolean"
+    },
+    "second_approver_id": {
+      "type": "string"
+    },
+    "conflict_check_passed": {
+      "type": "boolean"
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    }
+  }
+}

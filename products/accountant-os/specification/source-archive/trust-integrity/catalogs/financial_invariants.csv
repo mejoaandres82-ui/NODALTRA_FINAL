@@ -1,0 +1,36 @@
+﻿invariant_id,domain,name,formal_requirement,enforcement,severity,frequency,failure_action
+FIN-001,Ledger,Double entry,sum(debit) == sum(credit) per journal and required currency basis,DB posting function + property test,Critical,Always,No posting
+FIN-002,Ledger,Atomic posting,"journal, lines, audit and outbox commit or rollback together",DB transaction fault injection,Critical,Every posting,Rollback
+FIN-003,Ledger,Idempotent posting,same idempotency key/source effect never creates second economic posting,Unique constraint + replay test,Critical,Every posting,Return original result
+FIN-004,Ledger,No closed-period posting,posting date belongs to open period and correct legal entity,Period lock + negative test,Critical,Every posting,Block
+FIN-005,Ledger,Valid account,"account exists, active, postable and allowed by mapping/policy",FK + business rule,High,Every posting,Block/review
+FIN-006,Ledger,Evidence lineage,"material journal line traces to transaction, event and source evidence",Lineage query/test,Critical,Every posting,Block
+FIN-007,Ledger,Immutability,posted entry is not updated/deleted; correction links reversing/adjusting entry,DB privileges/trigger + negative test,Critical,Always,Reject mutation
+FIN-008,Ledger,Tenant consistency,all references in transaction resolve to same authorized organization/entity,Composite FK + RLS test,Critical,Every write,Block
+FIN-009,Ledger,Currency precision,"amount scale, FX rate, rounding and base currency are explicit",Decimal tests,High,Every calculation,Reject ambiguous config
+FIN-010,Ledger,No silent override,"critical override has authority, reason, evidence and review",Workflow contract test,Critical,Every override,Block
+FIN-011,Subledger,AR reconciliation,AR detail equals GL control account or explained approved recon items,Reconciliation test,High,Daily/monthly,Open exception
+FIN-012,Subledger,AP reconciliation,AP detail equals GL control account or explained approved recon items,Reconciliation test,High,Daily/monthly,Open exception
+FIN-013,Treasury,Cash reconciliation,"bank statement, book cash and outstanding recon items reconcile",Independent bank match,Critical,Daily/monthly,Block close
+FIN-014,Treasury,No unknown inflow as revenue,"unidentified bank credit is suspense/review, not auto revenue",Rule + golden tests,Critical,Every bank event,Review
+FIN-015,Payments,No duplicate payout,obligation/beneficiary/amount/reference/idempotency prevents duplicate external effect,Replay/timeout test,Critical,Every payment,Pending confirmation/block
+FIN-016,Payments,Beneficiary verified,bank detail change is independently verified and approved,Step-up + dual approval test,Critical,On change/payment,Freeze payment
+FIN-017,Tax,Rule applicability,"rule matches taxpayer, obligation, jurisdiction, operation and effective date",Rule applicability tests,Critical,Every tax run,Block calculation
+FIN-018,Tax,Reproducible calculation,same inputs/rules/config/build produce same result or documented deterministic variance,Golden reference test,Critical,Every tax run,Fail/review
+FIN-019,Tax,Tax lineage,each reported base/rate/adjustment traces to source records and workpaper,Traceability test,Critical,Every return,Block submission
+FIN-020,Tax,No false filing status,prepared/submitted/acknowledged/paid are separate states,External response contract test,Critical,Every submission,Pending confirmation
+FIN-021,Payroll,Payroll reconciliation,approved employee items equal payroll totals and postings by concept,Independent total test,Critical,Every run,Block payout/posting
+FIN-022,Payroll,Effective-dated parameters,"salary, tax, UMA/min wage and benefits match effective date/jurisdiction",Versioned parameter tests,Critical,Every payroll run,Block/review
+FIN-023,Inventory,No unexplained negative stock,stock movement does not create prohibited negative inventory,State machine/property test,High,Every movement,Block/review
+FIN-024,Inventory,Inventory valuation,quantity and valuation method reconcile to inventory control account,Valuation golden test,High,Period close,Block close
+FIN-025,Assets,Depreciation once per period,same asset/period/method cannot generate duplicate depreciation,Idempotency test,High,Monthly,Reject duplicate
+FIN-026,Budget,Budget stage consistency,approved/modified/committed/devengado/exercised/paid not conflated,State transition tests,Critical public profile,Every event,Block
+FIN-027,Reporting,Report snapshot provenance,report values map to immutable ledger/subledger snapshot and period,Report lineage test,High,Every report,Mark draft/reject
+FIN-028,Day Zero,Opening balance balance,opening debit and credit balance under approved policy,Import/property test,Critical,Activation,Block activation
+FIN-029,Day Zero,Auxiliary opening balances,AR/AP/bank/inventory/assets/debt auxiliaries reconcile to opening GL,Reconciliation test,Critical,Activation,Block activation
+FIN-030,Rules,Historical rule immutability,new rule does not rewrite previously posted/closed results,Regression snapshot test,Critical,Every rule activation,Remediation workflow only
+FIN-031,AI,No AI authority,"model output alone cannot authorize, sign, post high-risk or submit final filing",Permission and workflow tests,Critical,Every action,Deny
+FIN-032,AI,Evidence-backed extraction,accepted critical fields map to exact source location or independent source,Field-level provenance test,High,Every document,Review
+FIN-033,Workflow,No invalid state transition,state changes conform to transition contract and actor permissions,State machine model test,Critical,Every transition,Reject
+FIN-034,Workflow,No false completion,workflow closes only when mandatory requirements and controls pass,E2E negative tests,Critical,Every closure,Keep open
+FIN-035,Events,Outbox consistency,committed business change has event in outbox; rollback has none,Atomic outbox test,Critical,Every transaction,Rollback/reconcile

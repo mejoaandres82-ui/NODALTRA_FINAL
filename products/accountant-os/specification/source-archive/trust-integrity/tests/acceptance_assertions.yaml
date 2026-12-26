@@ -1,0 +1,38 @@
+version: 1.0.0
+status: proposed_release_contract
+hard_zero_tolerance:
+  - cross_tenant_data_disclosure
+  - unauthorized_payment_release
+  - duplicate_external_payment_effect
+  - unbalanced_posted_journal
+  - posting_without_authority
+  - posted_journal_mutation
+  - false_success_on_external_timeout
+  - ai_only_approval_of_high_impact_action
+  - missing_source_lineage_for_posted_material_transaction
+security:
+  critical_and_high_open_vulnerabilities: 0_or_formal_emergency_exception_with_expiry
+  privileged_users_with_mfa: 100_percent
+  tenant_isolation_negative_tests: 100_percent_pass
+  restricted_data_in_nonproduction: 0_unmasked_records
+  restore_test: must_pass_before_general_availability
+financial:
+  journal_balance: exact
+  idempotency: one_financial_effect_per_idempotency_key
+  critical_controls: 100_percent_pass
+  posted_transaction_lineage: 100_percent
+  high_impact_human_approval: 100_percent
+  tax_rule_applicability: source_and_effective_date_required
+ai:
+  holdout_dataset: required
+  shadow_mode: required_before_auto_post
+  per_class_metrics: required
+  confidence_alone_authorizes: false
+  model_change_revalidation: required
+release:
+  static_validation_only_sufficient: false
+  require_runtime_postgres_tests: true
+  require_integration_and_e2e: true
+  require_security_review: true
+  require_accounting_tax_review: true
+  require_independent_review_for_critical_paths: true

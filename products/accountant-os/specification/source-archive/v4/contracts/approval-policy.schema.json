@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Approval Policy",
+  "type": "object",
+  "required": [
+    "policy_key",
+    "version_number",
+    "scope",
+    "approval_steps",
+    "sod_constraints",
+    "effective_from",
+    "status"
+  ],
+  "properties": {
+    "policy_key": {
+      "type": "string"
+    },
+    "version_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope": {
+      "type": "object"
+    },
+    "approval_steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "step_key",
+          "required_role",
+          "required_approvals"
+        ],
+        "properties": {
+          "step_key": {
+            "type": "string"
+          },
+          "required_role": {
+            "type": "string"
+          },
+          "required_approvals": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_amount": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sod_constraints": {
+      "type": "object",
+      "properties": {
+        "no_self_approval": {
+          "type": "boolean"
+        },
+        "separate_poster": {
+          "type": "boolean"
+        },
+        "distinct_approvers": {
+          "type": "boolean"
+        }
+      }
+    },
+    "effective_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "effective_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "active",
+        "retired"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

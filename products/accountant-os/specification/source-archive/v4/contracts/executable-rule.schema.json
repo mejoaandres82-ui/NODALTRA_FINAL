@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExecutableRuleVersion",
+  "type": "object",
+  "required": [
+    "rule_key",
+    "version",
+    "jurisdiction",
+    "domain",
+    "source",
+    "effective_from",
+    "applicability",
+    "input_schema",
+    "preconditions",
+    "logic_dsl",
+    "output_schema",
+    "rounding",
+    "tests",
+    "approvals",
+    "status"
+  ],
+  "properties": {
+    "rule_key": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "jurisdiction": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "authority",
+        "url",
+        "source_hash",
+        "locator",
+        "verification_status"
+      ],
+      "properties": {
+        "authority": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "source_hash": {
+          "type": "string"
+        },
+        "locator": {
+          "type": "string"
+        },
+        "verification_status": {
+          "enum": [
+            "verified",
+            "pending",
+            "rejected"
+          ]
+        }
+      }
+    },
+    "effective_from": {
+      "type": "string",
+      "format": "date"
+    },
+    "effective_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "applicability": {
+      "type": "object"
+    },
+    "input_schema": {
+      "type": "object"
+    },
+    "preconditions": {
+      "type": "array"
+    },
+    "logic_dsl": {
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "rounding": {
+      "type": "object"
+    },
+    "tests": {
+      "type": "array",
+      "minItems": 1
+    },
+    "approvals": {
+      "type": "object"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "domain_review",
+        "legal_review",
+        "engineering_review",
+        "tested",
+        "approved",
+        "active",
+        "superseded",
+        "retired"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

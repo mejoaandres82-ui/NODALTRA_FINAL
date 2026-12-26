@@ -20,9 +20,9 @@
 - Ruta comercial inicial y workflow manual de despliegue con controles previos.
 - Referencia de procedencia y SHA-256 de los dos paquetes originales y los 106 archivos en `specification/source-archive-provenance/`.
 
-## Todavía pendiente: importar los bytes originales a Git
+## Importación de bytes originales: verificación de rama
 
-Los paquetes originales contienen 80 archivos v4 y 26 Trust & Integrity. La referencia de procedencia registra sus hashes y el SHA-256 por archivo, pero **no contiene los dos ZIP ni los 106 archivos fuente**. Falta subir esos bytes a GitHub con sus rutas originales y verificar que cada SHA-256 coincide desde un checkout limpio. Esta referencia no sustituye la importación íntegra.
+Los ZIP originales y sus 106 archivos (80 v4 y 26 Trust & Integrity) se incorporaron en esta rama conservando sus rutas internas. Los 108 SHA-256 del manifiesto original se verificaron contra los bytes extraídos y ambos validadores estáticos finalizaron en PASS. La verificación en un checkout remoto limpio se ejecutará después de publicar esta rama; main no se modifica automáticamente.
 
 - ZIP v4: 416,303 bytes; SHA-256 `c669f1bdb444e7bb004e3c17d80011dc273ec57903e2a86b207a5da319666b91`.
 - ZIP Trust & Integrity: 58,652 bytes; SHA-256 `f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea`.
@@ -51,3 +51,4 @@ Mantener abierto el Issue #1 hasta que los ZIP y los 106 archivos estén efectiv
 No está completo el sistema contable de 28 módulos. Faltan portal/UI de clientes y contadores, posting contable, cierres, cálculo/impuestos, nómina, conectores SAT/CFDI/bancos/IMSS, escaneo antimalware, aceptación documental, pruebas golden contables, integración/E2E, prueba de restore, pentest, monitoreo operativo y revisión profesional.
 
 Consultar `docs/PRODUCTION_LAUNCH.md`. No introducir datos reales de clientes hasta cerrar los controles anteriores.
+

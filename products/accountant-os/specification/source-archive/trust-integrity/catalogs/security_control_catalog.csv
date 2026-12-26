@@ -1,0 +1,41 @@
+﻿control_id,domain,control_name,requirement,frequency,owner,severity,release_effect
+SEC-001,Governance,Inventario de activos,"Todos los activos de datos, software, cloud, servicios e identidades están inventariados y tienen owner.",Trimestral y por cambio,Security Owner,CRITICAL,PASS
+SEC-002,Privacy,Inventario de datos y finalidades,"Cada categoría de dato tiene propósito, base jurídica, responsable/encargado, destinatarios y retención.",Alta y cambio,Privacy Owner,CRITICAL,BLOCK
+SEC-003,Identity,MFA privilegiado,Todo usuario interno privilegiado usa MFA resistente a phishing o control equivalente aprobado.,Continuo,IAM Owner,CRITICAL,BLOCK
+SEC-004,Identity,Step-up authentication,"Exportación masiva, pago, cambio de beneficiario, ajuste de permisos y llaves requieren reautenticación.",Por acción,IAM Owner,CRITICAL,BLOCK
+SEC-005,Access,RBAC + ABAC,"La decisión de acceso considera tenant, entidad, rol, objeto, campo, finalidad, sensibilidad y estado.",Cada request,Application Security,CRITICAL,BLOCK
+SEC-006,Tenant isolation,RLS/FORCE RLS,Toda tabla tenant-scoped aplica RLS/FORCE RLS o tiene excepción aprobada.,Cada migración,DBA,CRITICAL,BLOCK
+SEC-007,Tenant isolation,Runtime non-owner,"API/worker nunca se conecta como superuser, owner o BYPASSRLS.",Continuo,DBA/SRE,CRITICAL,BLOCK
+SEC-008,Tenant isolation,Cross-tenant negative suite,Tests SELECT/INSERT/UPDATE/DELETE/exports/cache/search/storage para tenant A vs B.,Cada release,QA/Security,CRITICAL,BLOCK
+SEC-009,Tenant isolation,Security definer review,"Funciones privilegiadas se revisan por search_path, permisos, argumentos, ownership y exfiltración.",Cada cambio,DBA/AppSec,HIGH,BLOCK
+SEC-010,Secrets,Secrets management,"Secretos sólo en vault/KMS, scopes mínimos y rotación.",Continuo,Security Owner,CRITICAL,BLOCK
+SEC-011,Encryption,Encryption in transit,Todos los flujos externos usan TLS moderno; HTTP plaintext está deshabilitado.,Continuo,SRE,HIGH,BLOCK
+SEC-012,Encryption,At-rest encryption,"DB, storage, snapshots y backups usan cifrado administrado y monitoreado.",Continuo,SRE,HIGH,BLOCK
+SEC-013,Encryption,Envelope encryption restricted,Datos RESTRICTED usan DEK/KEK con separación y acceso auditado.,Cada uso/rotación,Security Owner,HIGH,BLOCK
+SEC-014,Key management,Key rotation and revocation,"Las llaves tienen owner, scope, versión, rotación, revocación y pruebas de recuperación.",Trimestral y evento,KMS Owner,CRITICAL,BLOCK
+SEC-015,Data protection,Log redaction,"Logs, traces y analytics no contienen secretos o documentos completos.",Cada release,AppSec,HIGH,BLOCK
+SEC-016,Data protection,Data minimization,Captura y transferencia sólo solicitan datos necesarios para finalidad aprobada.,Cada formulario,Privacy Owner,HIGH,BLOCK
+SEC-017,Document security,Upload quarantine,"Uploads pasan validación de contenido, límites, antivirus/sandbox y cuarentena.",Cada archivo,Document Platform Owner,HIGH,BLOCK
+SEC-018,AI security,Prompt injection isolation,"Contenido de documentos/correos no puede modificar instrucciones, roles ni herramientas.",Cada modelo/release,AI Security Owner,CRITICAL,BLOCK
+SEC-019,AI privacy,LLM data handling,"Proveedor, región, entrenamiento, retención y borrado están contractualmente aprobados.",Antes de usar/cambio,Privacy + AI Owner,CRITICAL,BLOCK
+SEC-020,API security,Object/property authorization,Toda lectura/escritura valida autorización en objeto y campo; no basta ocultar el botón UI.,Cada endpoint,AppSec,CRITICAL,BLOCK
+SEC-021,API security,Rate/resource limits,"Upload, OCR, export, reportes y endpoints de alto costo tienen límites y protección anti-abuso.",Continuo,Platform Owner,HIGH,BLOCK
+SEC-022,Audit,Privileged action logging,"Cambios de rol, exportes, acceso soporte, llaves, posting y configuración quedan registrados.",Continuo,Security Ops,CRITICAL,BLOCK
+SEC-023,Audit,Tamper-resistant logs,Logs críticos se replican a almacenamiento separado append-only/WORM cuando sea viable.,Continuo,Security Ops,HIGH,BLOCK
+SEC-024,Support,Just-in-time support access,"Soporte usa acceso temporal, caso/motivo, scope, expiración y revisión.",Por sesión,Support Security,HIGH,BLOCK
+SEC-025,SDLC,SAST/SCA/secret scan,"Pipeline bloquea secretos, vulnerabilidades críticas y dependencias no aprobadas.",Cada PR/build,Engineering,HIGH,BLOCK
+SEC-026,SDLC,SBOM and artifact provenance,"Cada release tiene SBOM, artefacto trazable y dependencia/runtime fijados.",Cada release,Platform Security,MEDIUM,WARN
+SEC-027,Testing,Independent penetration test,Pentest independiente antes de GA y tras cambios materiales; hallazgos críticos cerrados.,Antes GA/anual propuesto,CISO/AppSec,CRITICAL,BLOCK
+SEC-028,Monitoring,Anomalous access detection,"Detectar exportaciones masivas, múltiples tenants, login anómalo y elevación privilegios.",Continuo,Security Ops,HIGH,BLOCK
+SEC-029,Incident,Incident response plan,"Roles, runbooks, comunicación, evidencia, análisis y simulacros definidos.",Semestral test,Incident Commander,HIGH,BLOCK
+SEC-030,Incident,Customer notification workflow,La notificación al cliente responsable se inicia sin esperar el cierre forense.,Por incidente,Privacy/Legal,CRITICAL,BLOCK
+SEC-031,Backup,Independent backup copies,"Backups cifrados, separados de producción, con control de acceso diferente.",Diario/continuo,DBA/SRE,CRITICAL,BLOCK
+SEC-032,Recovery,Restore verification,"Restore real verifica datos, RLS, permisos, ledger, archivos y outbox/inbox.",Trimestral,DBA/QA,CRITICAL,BLOCK
+SEC-033,Recovery,RPO/RTO evidence,Objetivos RPO/RTO aprobados por BIA y demostrados mediante pruebas.,Trimestral,SRE/Business Owner,HIGH,BLOCK
+SEC-034,Privacy,Retention and legal hold,Retención por tipo de dato; bloqueo/hold evita borrado prematuro.,Cada purge job,Privacy + Legal,CRITICAL,BLOCK
+SEC-035,Privacy,ARCO workflow,"Solicitudes de derechos se autentican, evalúan contra deberes de conservación y trazan a subprocesadores.",Por solicitud,Privacy Owner,HIGH,BLOCK
+SEC-036,Vendor,Subprocessor assessment,"Cada proveedor tiene assessment, DPA, finalidad, ubicación y plan de salida.",Alta/anual/cambio,Vendor Risk Owner,HIGH,BLOCK
+SEC-037,Environment,Environment separation,No se usa producción en dev; staging utiliza datos sintéticos o irreversiblemente enmascarados.,Cada release,Engineering,CRITICAL,BLOCK
+SEC-038,Change,Security-sensitive change control,"Cambios de RLS, IAM, cifrado, límites, agente y logs requieren dos revisores independientes.",Cada PR,Security + Owner,CRITICAL,BLOCK
+SEC-039,Queue,Event tenant validation,"Cada mensaje valida tenant, issuer, signature/schema y autorización antes de procesar.",Cada evento,Platform Owner,CRITICAL,BLOCK
+SEC-040,Export,Bulk export controls,"Exportes masivos requieren propósito, autorización, expiración y auditoría; limitar campos.",Cada export,Data Protection Owner,HIGH,BLOCK
