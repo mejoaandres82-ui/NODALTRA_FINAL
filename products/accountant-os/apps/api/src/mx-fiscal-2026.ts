@@ -460,7 +460,9 @@ export function previewRfa2026Rule12(input: Rfa12PreviewInput) {
   if (minorItems.some((value) => value > 500000)) {
     throw new RangeError("Each minor expense must be no greater than MXN 5,000 under RFA 1.2.");
   }
-  const minorTotal = minorItems.reduce((sum, value) => sum + value, 0);
+  const minorTotalBig = minorItems.reduce((sum, value) => sum + BigInt(value), 0n);
+  if (minorTotalBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Minor expense total exceeds the safe calculation range.");
+  const minorTotal = Number(minorTotalBig);
   const minorAdjusted = assertCents(input.minorExpenseAdjustedCents, "minorExpenseAdjustedCents");
   if (minorAdjusted > minorTotal) {
     throw new RangeError("The professionally adjusted minor-expense amount cannot exceed the documented minor expenses.");
@@ -521,19 +523,37 @@ export function previewRfa2026Rule14(input: {
   if (!Array.isArray(input.dailyPayments) || input.dailyPayments.length === 0 || input.dailyPayments.length > 5000) {
     throw new TypeError("dailyPayments must contain between 1 and 5,000 worker-day records.");
   }
+  if (input.locationZone !== "ZLFN" && input.locationZone !== "REST_OF_MX") {
+    throw new TypeError("locationZone must be ZLFN or REST_OF_MX.");
+  }
   const cap = input.locationZone === "ZLFN" ? 88200 : 63000;
-  const payments = input.dailyPayments.map((item, index) => {
+  const grouped = new Map<string, { workerReference: string; workDate: string; paymentCents: bigint }>();
+  for (const [index, item] of input.dailyPayments.entries()) {
     if (!item.workerReference || item.workerReference.length > 120) {
       throw new TypeError("dailyPayments[" + index + "].workerReference is required.");
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(item.workDate)) {
       throw new TypeError("dailyPayments[" + index + "].workDate must use YYYY-MM-DD.");
     }
-    return {
+    const [year, month, day] = item.workDate.split("-").map(Number);
+    const parsed = new Date(Date.UTC(year!, month! - 1, day!));
+    if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month! - 1 || parsed.getUTCDate() !== day) {
+      throw new TypeError("dailyPayments[" + index + "].workDate is not a valid calendar date.");
+    }
+    const cents = assertCents(item.paymentCents, "dailyPayments[" + index + "].paymentCents", false);
+    const key = item.workerReference + "\u0000" + item.workDate;
+    const current = grouped.get(key);
+    grouped.set(key, {
       workerReference: item.workerReference,
       workDate: item.workDate,
-      paymentCents: assertCents(item.paymentCents, "dailyPayments[" + index + "].paymentCents", false)
-    };
+      paymentCents: (current?.paymentCents ?? 0n) + BigInt(cents)
+    });
+  }
+  const payments = [...grouped.values()].map((item) => {
+    if (item.paymentCents > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new RangeError("Worker-day payment total exceeds the safe calculation range.");
+    }
+    return { ...item, paymentCents: Number(item.paymentCents) };
   });
   const outOfCap = payments.filter((item) => item.paymentCents > cap);
   if (outOfCap.length) {
@@ -543,19 +563,23 @@ export function previewRfa2026Rule14(input: {
       eligibleForFourPercentPreview: false,
       dailyCapCents: cap,
       outOfCapPayments: outOfCap,
-      estimatedWithholdingCents: null,
+      totalTemporaryFieldLaborPaymentsCents: null,
+      estimatedFourPercentWithholdingCents: null,
       route: "ordinary_payroll_tax_calculation_and_professional_review",
       postingOrFilingPerformed: false
     } as const;
   }
-  const totalPayments = payments.reduce((sum, item) => sum + item.paymentCents, 0);
+  const totalPaymentsBig = payments.reduce((sum, item) => sum + BigInt(item.paymentCents), 0n);
+  if (totalPaymentsBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Payroll total exceeds the safe calculation range.");
+  const totalPayments = Number(totalPaymentsBig);
+  const withholding = Number(totalPaymentsBig * 4n / 100n);
   return {
     currencyCode: "MXN",
     calculationMode: "arithmetical_preview_only",
     eligibleForFourPercentPreview: true,
     dailyCapCents: cap,
     totalTemporaryFieldLaborPaymentsCents: totalPayments,
-    estimatedFourPercentWithholdingCents: Math.floor(totalPayments * 4 / 100),
+    estimatedFourPercentWithholdingCents: withholding,
     route: "review_payroll_cfdi_complements_and_2027_02_15_notice",
     postingOrFilingPerformed: false
   } as const;
@@ -573,10 +597,12 @@ export function checkRfa2026Rule18(input: {
   if (!Array.isArray(input.paymentsToSamePersonCents) || input.paymentsToSamePersonCents.length === 0) {
     throw new TypeError("At least one payment is required.");
   }
-  const total = input.paymentsToSamePersonCents.reduce(
-    (sum, value, index) => sum + assertCents(value, "paymentsToSamePersonCents[" + index + "]", false),
-    0
+  const totalBig = input.paymentsToSamePersonCents.reduce(
+    (sum, value, index) => sum + BigInt(assertCents(value, "paymentsToSamePersonCents[" + index + "]", false)),
+    0n
   );
+  if (totalBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Monthly payment total exceeds the safe calculation range.");
+  const total = Number(totalBig);
   return {
     currencyCode: "MXN",
     calendarMonth: input.calendarMonth,
@@ -603,10 +629,17 @@ export function checkRfa2026Rule19(input: {
     paymentMethod: payment.paymentMethod,
     supplierPermitVerifiedAtInvoiceDate: payment.supplierPermitVerifiedAtInvoiceDate === true
   }));
-  const total = payments.reduce((sum, payment) => sum + payment.amountCents, 0);
-  const alternative = payments.filter((payment) => payment.paymentMethod === "alternative")
-    .reduce((sum, payment) => sum + payment.amountCents, 0);
-  const alternativeShareBasisPoints = Math.floor(alternative * 10000 / total);
+  if (payments.some((payment) => payment.paymentMethod !== "authorized" && payment.paymentMethod !== "alternative")) {
+    throw new TypeError("Fuel payment method must be authorized or alternative.");
+  }
+  const totalBig = payments.reduce((sum, payment) => sum + BigInt(payment.amountCents), 0n);
+  const alternativeBig = payments.filter((payment) => payment.paymentMethod === "alternative")
+    .reduce((sum, payment) => sum + BigInt(payment.amountCents), 0n);
+  if (totalBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("Fuel payment total exceeds the safe calculation range.");
+  const total = Number(totalBig);
+  const alternative = Number(alternativeBig);
+  const alternativeShareBasisPoints = Number(alternativeBig * 10000n / totalBig);
+  const paymentMixWithinLimit = alternativeBig * 10000n <= totalBig * 1500n;
   const allPermitsVerified = payments.every((payment) => payment.supplierPermitVerifiedAtInvoiceDate);
   return {
     currencyCode: "MXN",
@@ -614,9 +647,9 @@ export function checkRfa2026Rule19(input: {
     alternativeMethodPaymentsCents: alternative,
     alternativeShareBasisPoints,
     maximumShareBasisPoints: 1500,
-    paymentMixWithinLimit: alternativeShareBasisPoints <= 1500,
+    paymentMixWithinLimit,
     allPermitsVerified,
-    controlPasses: alternativeShareBasisPoints <= 1500 && allPermitsVerified,
+    controlPasses: paymentMixWithinLimit && allPermitsVerified,
     reviewRequired: true,
     postingOrFilingPerformed: false
   } as const;
