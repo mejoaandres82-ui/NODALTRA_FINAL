@@ -31,6 +31,8 @@ export default defineConfig({
     },
     env: {
       ASSETS: bindings.assets(),
+      AI: bindings.ai({ dev: { remote: true } }),
+      NODALTRA_AGENT_MODEL: bindings.text("@cf/google/gemma-4-26b-a4b-it"),
       ...(hyperdriveId ? { HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }) } : {}),
       SUPABASE_URL: bindings.text("https://upjnqzfwujoebzwekpiw.supabase.co"),
       APP_ORIGIN: bindings.text("https://nodaltra-api.koffein.workers.dev"),
