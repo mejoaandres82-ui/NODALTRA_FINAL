@@ -202,7 +202,7 @@ export async function listOnboardingRequirements(request: Request, env: Env, org
     await establishContext(tx, organizationId, auth.subject, "onboarding.read");
     await requireCase(tx, organizationId, caseId);
     const rows = await tx.unsafe(
-      "SELECT id,requirement_key,requirement_domain,title,applicability_status,status,is_blocking,owner_role,due_at,required_evidence_types,evidence_refs,not_applicable_reason,verified_at,created_at,updated_at FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY is_blocking DESC,requirement_domain,requirement_key",
+      "SELECT id,requirement_key,requirement_domain,title,applicability_status,status,is_blocking,owner_role,due_at,required_evidence_types,evidence_refs,not_applicable_reason,applicability_evaluation,source_rule_version_id,source_authority_ref,verified_at,created_at,updated_at FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY is_blocking DESC,requirement_domain,requirement_key",
       [organizationId, caseId]
     );
     return rows;
