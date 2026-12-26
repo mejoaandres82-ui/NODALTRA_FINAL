@@ -8,7 +8,9 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "apps" / "api"
 MODULE = API / "src" / "mx-fiscal-2026.ts"
+MODULE_2027 = API / "src" / "mx-fiscal-2027.ts"
 TESTS = API / "test" / "mx-fiscal-2026.test.ts"
+TESTS_2027 = API / "test" / "mx-fiscal-2027.test.ts"
 INDEX = API / "src" / "index.ts"
 OPENAPI = ROOT / "specification" / "extensions" / "mx-fiscal-2026.openapi.yaml"
 DOC = ROOT / "docs" / "MEXICO_FISCAL_BASELINE_2026.md"
@@ -26,7 +28,9 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 module = read(MODULE)
+module_2027 = read(MODULE_2027)
 tests = read(TESTS)
+tests_2027 = read(TESTS_2027)
 index = read(INDEX)
 openapi = read(OPENAPI)
 doc = read(DOC)
@@ -38,6 +42,7 @@ source_ids = [
     "DOF_CFF_REFORM_2025",
     "SAT_ANEXO_29_2ND_MOD_2026",
 ]
+source_ids_2027 = ["DOF_LISR_REFORM_2027", "DOF_LIF_2027", "INEGI_UMA_2026"]
 rule_ids = [f"MX_RFA_2026_1_{number}_" for number in range(1, 14)]
 control_ids = [
     "MX_CFF_2025_AMENDMENTS_CSD_MONITORING",
@@ -49,6 +54,8 @@ control_ids = [
 
 for source_id in source_ids:
     require(source_id in module, "Missing official source record: " + source_id)
+for source_id in source_ids_2027:
+    require(source_id in module_2027, "Missing 2027 official source record: " + source_id)
 for prefix in rule_ids:
     require(prefix in module, "Missing RFA 2026 candidate: " + prefix)
 for control_id in control_ids:
@@ -90,6 +97,18 @@ require('getMexicoFiscal2026RulePack' in openapi,
 require('previewRfa2026Rule12' in tests and 'previewRfa2026Rule14' in tests
         and 'checkRfa2026Rule18' in tests and 'checkRfa2026Rule19' in tests,
         "One or more AGAPES arithmetic/control test suites are missing.")
+for marker in ["screenLISR2027AgapesIndividual", "previewLif2027VatOption", "MX_UMA_2026"]:
+    require(marker in module_2027 and marker in tests_2027,
+            "Missing 2027 calculation/data test coverage: " + marker)
+for rule_id in [
+    "MX_LISR_2027_113E_RESICO_INDIVIDUAL_LIMIT",
+    "MX_LISR_2027_113E_AGAPES_INDIVIDUAL_EXEMPTION",
+    "MX_LISR_2027_78A_F_LARGE_ENTITY_DEDUCTION_LIMITS",
+    "MX_LIF_2027_ART25_XVIII_RESICO_VAT_7_OPTION",
+    "MX_LIF_2027_PLATFORM_CORPORATE_SELLER_ISR_WITHHOLDING",
+    "MX_LISR_2027_PLAN_MEXICO_INVESTMENT_INCENTIVE",
+]:
+    require(rule_id in module_2027, "Missing Mexico 2027 candidate: " + rule_id)
 require('2027-02-15' in module and '2026-12-18' in module and '2027-01-04' in module,
         "Required 2026/2027 fiscal calendar entries are missing.")
 require('snapshot pending' in doc.lower() or 'snapshot' in doc.lower(),
@@ -101,7 +120,9 @@ if errors:
     sys.exit(1)
 
 print("RESULT=PASS_STATIC_ONLY")
-print("OFFICIAL_SOURCE_RECORDS=5")
+print("OFFICIAL_SOURCE_RECORDS=8")
 print("RFA_2026_CANDIDATES=13")
 print("CROSS_CUTTING_CONTROLS=5")
+print("MEXICO_2027_CANDIDATES=6")
+print("UMA_2026=117.31_DAILY_3566.22_MONTHLY_42794.64_ANNUAL")
 print("NOTE=This static check does not approve legal interpretation, verify source snapshots or certify tax calculations.")
