@@ -507,6 +507,7 @@ root.addEventListener("click",async event=>{
     state.flow.answers[step.key]=button.dataset.choice;
     return nextStep();
   }
+  if (button.dataset.agentFlow) return startFlow(button.dataset.agentFlow);
   const action=button.dataset.action;
   if (!action) return;
   if (action==="about") return renderInfo("about");
