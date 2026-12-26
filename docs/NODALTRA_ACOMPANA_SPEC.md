@@ -121,9 +121,9 @@ La pantalla de confirmación aclara que el envío es una solicitud para revisió
 
 ## 10. Agente LLM inicial y evolución
 
-La integración inicial conecta Cloudflare Workers AI mediante `env.AI` y el modelo configurable `@cf/google/gemma-4-26b-a4b-it`. Se usa function calling con una lista cerrada de cuatro herramientas: referencias económicas, referencias pecuarias, consulta de solicitudes propias y sugerencia de formulario. La lista efectiva se filtra por permisos y se valida otra vez en el servidor antes de ejecutar cada herramienta.
+La integración inicial conecta Cloudflare Workers AI mediante `env.AI` y el modelo configurable `@cf/google/gemma-4-26b-a4b-it`. Se usa function calling con una lista cerrada de cinco herramientas: referencias económicas, referencias pecuarias, consulta de demandas públicas y anonimizadas, consulta de solicitudes propias y sugerencia de formulario. La lista efectiva se filtra por permisos y se valida otra vez en el servidor antes de ejecutar cada herramienta.
 
-El modelo no tiene acceso SQL ni herramientas de publicación, contratos, pagos o contratación de transporte. El agente puede sugerir un formulario, nunca enviarlo. La interfaz conserva el consentimiento y la confirmación determinista. El historial de chat no se persiste en PostgreSQL. La API limita mensajes, tokens de salida, llamadas a herramientas, payloads, resultados y frecuencia de solicitudes. Cuando el binding o la inferencia no están disponibles, se usa un fallback determinista.
+El modelo no tiene acceso SQL ni herramientas de publicación, creación de pedidos/reservas, contratos, pagos o contratación de transporte. El rol Productor tiene `b2b.read` para consultar exclusivamente `nodaltra_agro_public_demand`, una proyección pública que omite identidad, IDs internos y contacto del comprador; no tiene `b2b.manage`. El agente puede sugerir un formulario, nunca enviarlo. La interfaz conserva el consentimiento y la confirmación determinista. El historial de chat no se persiste en PostgreSQL. La API limita mensajes, tokens de salida, llamadas a herramientas, payloads, resultados y frecuencia de solicitudes. Cuando el binding o la inferencia no están disponibles, se usa un fallback determinista.
 
 El plan Free de Workers AI documenta 10,000 Neurons gratuitos al día, compartidos por cuenta. Esa cuota no representa conversaciones; el consumo depende del modelo y tokens y puede agotarse. La configuración remota de desarrollo consume cuota real. Ver `docs/NODALTRA_AGENT_ARCHITECTURE.md` y https://developers.cloudflare.com/workers-ai/platform/pricing/.
 
@@ -146,7 +146,7 @@ El modelo nunca será fuente de verdad ni podrá acceder directamente a la base 
 - normalización de cadenas y descarte de atributos no autorizados;
 - almacenamiento SQL parametrizado, folios idempotentes y conflictos;
 - rate limiting de la ruta de escritura y endpoint LLM con límite dedicado;
-- tool allowlist por permisos de sesión y fallback determinista cuando AI no está disponible;
+- tool allowlist por permisos de sesión, lectura pública anonimizada de demanda B2B y fallback determinista cuando AI no está disponible;
 - transiciones secuenciales, RLS y eventos inmutables para seguimiento de solicitudes;
 - verificación de sintaxis del módulo de validación;
 - build de Worker y presupuesto de assets a través del workflow existente.
