@@ -11,6 +11,7 @@ import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs
 import { normalizeFieldIntake, storeFieldIntake } from "./field-assistance.mjs";
 import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs";
 import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
+import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
 import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
 import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
@@ -498,26 +499,9 @@ app.post("/api/auth/signup", async context => {
     throw new AuthError("INVALID_SIGNUP", "El enlace de invitación o los datos de registro no son válidos.", 400);
   }
 
-  const tokenHash = createHash("sha256").update(token).digest("hex");
-  const invitationValid = await withTransaction(getPool(env), async client => {
-    // The invitations table has tenant-scoped RLS. This anonymous preflight
-    // sets only the tenant GUC; it does not create a user or grant membership.
-    await client.query(
-      "SELECT set_config('app.tenant_id',$1,true),set_config('app.location_id',$2,true)",
-      [tenantId, locationId]
-    );
-    const result = await client.query(
-      "SELECT i.invitation_id FROM public.nodaltra_invitations i " +
-      "JOIN public.nodaltra_roles r ON r.tenant_id=i.tenant_id AND r.role_id=i.role_id " +
-      "JOIN public.nodaltra_locations l ON l.tenant_id=i.tenant_id AND l.location_id=$4 AND l.status='active' " +
-      "WHERE i.tenant_id=$1 AND i.token_hash=$2 AND lower(i.email)=lower($3) " +
-      "AND r.code='producer' AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>now() " +
-      "AND ((i.scope_type='tenant' AND i.scope_id='*') OR (i.scope_type='location' AND i.scope_id=$4)) " +
-      "LIMIT 1",
-      [tenantId, tokenHash, email, locationId]
-    );
-    return result.rowCount > 0;
-  });
+  const invitationValid = await withTransaction(getPool(env), client =>
+    hasValidProducerInvitation(client, { tenantId, locationId, email, token })
+  );
   if (!invitationValid) {
     throw new AuthError("INVITATION_INVALID_OR_EXPIRED", "La invitación no existe, expiró, fue revocada o no corresponde a este correo.", 403);
   }
