@@ -57,7 +57,7 @@ jobs:
             "VITE_OIDC_POST_LOGOUT_REDIRECT_URI"
           ];
           for (const name of required) {
-            if (!process.env[name]?.trim()) throw new Error(\`Missing required production value: ${process.env[name]}\`);
+            if (!process.env[name]?.trim()) throw new Error("Missing required production value: " + name);
           }
           function exactHttpsOrigin(name) {
             const raw = process.env[name];
@@ -75,7 +75,7 @@ jobs:
           }
           const allowed = process.env.CORS_ORIGINS.split(",").map(x => x.trim()).filter(Boolean);
           if (!allowed.includes(portal)) throw new Error("CORS_ORIGINS must include PORTAL_BASE_URL exactly");
-          if (process.env.VITE_OIDC_REDIRECT_URI !== \`${portal}/auth/callback\`) {
+          if (process.env.VITE_OIDC_REDIRECT_URI !== portal + "/auth/callback") {
             throw new Error("VITE_OIDC_REDIRECT_URI must equal PORTAL_BASE_URL/auth/callback");
           }
           if (process.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI !== portal) {
