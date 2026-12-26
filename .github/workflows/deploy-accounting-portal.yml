@@ -63,7 +63,7 @@ jobs:
             const raw = process.env[name];
             const parsed = new URL(raw);
             if (parsed.protocol !== "https:" || parsed.origin !== raw || parsed.pathname !== "/" || parsed.search || parsed.hash) {
-              throw new Error(\`${name} must be an exact HTTPS origin without path/query/fragment\`);
+              throw new Error(name + " must be an exact HTTPS origin without path/query/fragment");
             }
             return parsed.origin;
           }
