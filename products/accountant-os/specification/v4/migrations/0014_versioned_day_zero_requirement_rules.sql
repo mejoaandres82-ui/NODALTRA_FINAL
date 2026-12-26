@@ -126,6 +126,19 @@ DO $r$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
+    WHERE conname='ck_onboarding_requirement_applicability_evaluation'
+      AND conrelid='onboarding.onboarding_requirements'::regclass
+  ) THEN
+    ALTER TABLE onboarding.onboarding_requirements
+      ADD CONSTRAINT ck_onboarding_requirement_applicability_evaluation
+      CHECK (jsonb_typeof(applicability_evaluation)='object');
+  END IF;
+END $r$;
+
+DO $r$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
     WHERE conname='fk_onboarding_requirement_rule_version'
       AND conrelid='onboarding.onboarding_requirements'::regclass
   ) THEN
