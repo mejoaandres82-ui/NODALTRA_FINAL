@@ -587,7 +587,7 @@ root.addEventListener("click",async event=>{
  const intakeAdvance=event.target.closest("[data-intake-next]");
  if(intakeAdvance){
   const intakeId=intakeAdvance.dataset.intakeId;
-  const publicMessage=page.querySelector('[data-intake-message="'+intakeId+'"]')?.value?.trim()||"";
+  const publicMessage=root.querySelector('[data-intake-message="'+intakeId+'"]')?.value?.trim()||"";
   intakeAdvance.disabled=true;
   try{
    await api("/api/field/intakes/"+encodeURIComponent(intakeId)+"/events",{
