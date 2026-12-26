@@ -75,5 +75,32 @@ BEGIN
     RAISE EXCEPTION 'Restore lost committed synthetic audit evidence';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname='nodaltra_api_runtime'
+      AND NOT rolcanlogin
+      AND NOT rolsuper
+      AND NOT rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'Restore did not preserve the non-login least-privilege API runtime role';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname='nodaltra_worker_runtime'
+      AND NOT rolcanlogin
+      AND NOT rolsuper
+      AND NOT rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'Restore did not preserve the non-login least-privilege worker runtime role';
+  END IF;
+
+  IF has_table_privilege('nodaltra_api_runtime','onboarding.accounting_templates','SELECT')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.accounting_templates','INSERT')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.accounting_templates','UPDATE')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.accounting_templates','DELETE') THEN
+    RAISE EXCEPTION 'Restore changed the fail-closed privilege boundary for accounting_templates';
+  END IF;
+
   RAISE NOTICE 'POSTGRES_RESTORE=PASS (RLS %, FORCE RLS %, v4 source columns %)',v_rls,v_force,v_columns;
 END $$;
