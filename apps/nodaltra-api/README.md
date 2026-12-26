@@ -82,6 +82,7 @@ Cloudflare's in-Worker rate limiter is approximate and scoped to each Cloudflare
 ## API
 
 - \`GET /healthz\`, \`GET /readyz\`
+- \`POST /api/auth/signup\` (registro Productor solo con invitación vigente; exige confirmación de correo)
 - \`POST /api/auth/login\`, \`POST /api/auth/refresh\`, \`POST /api/auth/logout\`
 - \`GET /api/auth/me\`, \`GET /api/auth/scopes\`, \`GET /api/auth/bootstrap-status\`
 - \`POST /api/platform/bootstrap\` (autenticado y de un solo uso)
