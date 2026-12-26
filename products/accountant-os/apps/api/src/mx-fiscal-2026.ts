@@ -12,7 +12,8 @@ export interface OfficialSource {
   authority: string;
   instrument: string;
   officialReference: string;
-  publicationDate: string;
+  publicationDate: string | null;
+  observedAt?: string;
   effectiveFrom: string | null;
   effectiveTo: string | null;
   applicableFiscalPeriod: { from: string; to: string } | null;
@@ -42,7 +43,8 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     authority: "Servicio de Administración Tributaria",
     instrument: "Official normative index",
     officialReference: "RMF, RGCE y RFA 2026",
-    publicationDate: "2026-12-26",
+    publicationDate: null,
+    observedAt: "2026-12-26",
     effectiveFrom: null,
     effectiveTo: null,
     applicableFiscalPeriod: null,
