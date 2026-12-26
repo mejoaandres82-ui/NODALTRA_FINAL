@@ -44,7 +44,7 @@ No se debe inferir baja capacidad técnica por edad, ocupación, región o escol
 
 Las cantidades son positivas y las unidades se limitan a kg, tonelada, costal, caja, cabeza, litro, pieza u otro. La primera versión permite solicitudes parciales; no inventa el dato faltante.
 
-La entrada de texto libre y dictado solo selecciona uno de estos flujos mediante reglas locales simples. No constituye una conversación generativa ni un agente LLM.
+Los formularios y sus validaciones siguen siendo deterministas. El panel separado del asistente acepta texto o dictado y consulta un LLM cuando Workers AI está disponible; cuando el binding o la cuota no están disponibles, se usa una respuesta determinista de respaldo. El asistente puede proponer abrir uno de los cuatro flujos, pero no lo envía ni modifica datos por su cuenta.
 
 ## 5. Guía en pantalla y voz
 
@@ -121,7 +121,7 @@ La pantalla de confirmación aclara que el envío es una solicitud para revisió
 
 ## 10. Agente LLM inicial y evolución
 
-La integración inicial conecta Cloudflare Workers AI mediante `env.AI` y el modelo configurable `@cf/google/gemma-4-26b-a4b-it`. Se usa function calling con una lista cerrada de cinco herramientas: referencias económicas, referencias pecuarias, consulta de demandas públicas y anonimizadas, consulta de solicitudes propias y sugerencia de formulario. La lista efectiva se filtra por permisos y se valida otra vez en el servidor antes de ejecutar cada herramienta.
+La integración inicial conecta Cloudflare Workers AI mediante `env.AI` y el modelo configurable `@cf/google/gemma-4-26b-a4b-it`. El modelo admite function calling nativo. Se usa function calling con una lista cerrada de cinco herramientas: referencias económicas, referencias pecuarias, consulta de demandas públicas y anonimizadas, consulta de solicitudes propias y sugerencia de formulario. La lista efectiva se filtra por permisos y se valida otra vez en el servidor antes de ejecutar cada herramienta.
 
 El modelo no tiene acceso SQL ni herramientas de publicación, creación de pedidos/reservas, contratos, pagos o contratación de transporte. El rol Productor tiene `b2b.read` para consultar exclusivamente `nodaltra_agro_public_demand`, una proyección pública que omite identidad, IDs internos y contacto del comprador; no tiene `b2b.manage`. El agente puede sugerir un formulario, nunca enviarlo. La interfaz conserva el consentimiento y la confirmación determinista. El historial de chat no se persiste en PostgreSQL. La API limita mensajes, tokens de salida, llamadas a herramientas, payloads, resultados y frecuencia de solicitudes. Cuando el binding o la inferencia no están disponibles, se usa un fallback determinista.
 
