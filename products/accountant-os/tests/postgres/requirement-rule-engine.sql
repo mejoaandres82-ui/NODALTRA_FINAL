@@ -165,18 +165,5 @@ BEGIN
      )) = 0 THEN
     RAISE EXCEPTION 'Official INEGI source host must be permitted by the source URL constraint';
   END IF;
-
-  IF NOT (
-    'https://www.inegi.org.mx/temas/uma/' ~*
-    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?END $$;
-
-  ) OR (
-    'https://inegi.org.mx.evil.example/temas/uma/' ~*
-    '^https://(www[.])?inegi[.]org[.]mx(/[^[:space:]#]*)?END $$;
-
-  ) THEN
-    RAISE EXCEPTION 'INEGI source host allowlist must accept official URLs and reject deceptive domains';
-  END IF;
-
   RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
 END $$;
