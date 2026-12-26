@@ -69,7 +69,10 @@ jobs:
           }
           const portal = exactHttpsOrigin("PORTAL_BASE_URL");
           exactHttpsOrigin("VITE_API_BASE_URL");
-          exactHttpsOrigin("VITE_OIDC_AUTHORITY");
+          const oidcAuthority = new URL(process.env.VITE_OIDC_AUTHORITY);
+          if (oidcAuthority.protocol !== "https:" || oidcAuthority.username || oidcAuthority.password) {
+            throw new Error("VITE_OIDC_AUTHORITY must be an HTTPS issuer without embedded credentials");
+          }
           const allowed = process.env.CORS_ORIGINS.split(",").map(x => x.trim()).filter(Boolean);
           if (!allowed.includes(portal)) throw new Error("CORS_ORIGINS must include PORTAL_BASE_URL exactly");
           if (process.env.VITE_OIDC_REDIRECT_URI !== \`${portal}/auth/callback\`) {
