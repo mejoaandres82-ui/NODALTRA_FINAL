@@ -36,7 +36,7 @@ La importación de las fuentes originales queda documentada en este repositorio;
 
 - OpenAPI v4 reconciliado: 98 rutas / 105 operaciones. Se restauraron las 25 rutas y 30 operaciones que faltaban en la copia consolidada. La asignación de 15 rutas M27 y 10 rutas M28 queda validada por `tools/validate_source_reconciliation.py`.
 - Migración 0001, Continuous Update Intelligence y el snapshot 2026-12-17 coincidieron byte por byte; otras copias consolidadas deben revisarse con diffs exactos.
-- Las migraciones 0003/0004 no son byte-equivalentes a los snapshots fuente; se reconciliaron sin reemplazo destructivo. M27 conserva sus 16 tablas y sus 11 políticas tenant RLS/FORCE RLS; se añaden ocho índices que faltaban. M28 recupera `accounting_templates`, ocho? (ver reporte) y 80 campos fuente mediante la migración aditiva 0011. Los campos reintroducidos quedan nullable y sin backfill automático hasta implementar el servicio y validar sus reglas de obligatoriedad. Detalle: `specification/v4/SOURCE_RECONCILIATION_REPORT.md`.
+- Las migraciones 0003/0004 no son byte-equivalentes a los snapshots fuente; se reconciliaron sin reemplazo destructivo. M27 conserva sus 16 tablas y sus 11 políticas tenant RLS/FORCE RLS; se añaden ocho índices que faltaban. M28 recupera `accounting_templates`, completa 18 tablas y restituye 80 campos fuente mediante la migración aditiva 0011. Los campos reintroducidos quedan nullable y sin backfill automático hasta implementar el servicio y validar sus reglas de obligatoriedad. Detalle: `specification/v4/SOURCE_RECONCILIATION_REPORT.md`.
 - El validador versionado `validate_package_v4.py` es el gate v4. El `validate_package.py` no versionado conserva expectativas históricas; no usarlo como gate v4.
 
 ## Estado de runtime
