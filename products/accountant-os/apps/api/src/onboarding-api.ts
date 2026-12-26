@@ -226,7 +226,7 @@ export async function submitOnboardingRequirementEvidence(
   const caseId = assertUuid(caseIdRaw);
   const trace = ensureTraceId(traceId);
   const input = parseRequirementEvidence(await readJson(request));
-  const body = await readJsonForRequirement(input);
+  const requirementId = input.requirementId;
   const result = await getDb(env).begin(async (tx) => {
     const context = await establishContext(tx, organizationId, auth.subject, "onboarding.evidence.submit");
     const onboardingCase = await requireCase(tx, organizationId, caseId, true);
@@ -235,7 +235,7 @@ export async function submitOnboardingRequirementEvidence(
     }
     const requirementRows = await tx.unsafe(
       "SELECT id,requirement_key,applicability_status,status,required_evidence_types FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid AND id=$3::uuid FOR UPDATE",
-      [organizationId, caseId, body.requirementId]
+      [organizationId, caseId, requirementId]
     );
     const requirement = requirementRows[0];
     if (!requirement) throw new HttpError(404, "ONBOARDING_REQUIREMENT_NOT_FOUND", "The requirement does not exist in this onboarding case.");
@@ -254,7 +254,7 @@ export async function submitOnboardingRequirementEvidence(
     }
     const invalidEntity = refs.find((ref: any) => String(ref.legal_entity_id) !== String(onboardingCase.legal_entity_id));
     if (invalidEntity) throw new HttpError(403, "DOCUMENT_REFERENCE_ENTITY_MISMATCH", "Every evidence reference must belong to the onboarding case legal entity.");
-    const notPending = refs.find((ref: any) => !["pending_review", "needs_access"].includes(String(ref.status)));
+    const notPending = refs.find((ref: any) => String(ref.status) !== "pending_review");
     if (notPending) throw new HttpError(409, "DOCUMENT_REFERENCE_NOT_SUBMITTABLE", "An archived document reference cannot be used as new evidence.");
     const requiredTypes = Array.isArray(requirement.required_evidence_types) ? requirement.required_evidence_types : [];
     if (requiredTypes.length && refs.some((ref: any) => !requiredTypes.includes(String(ref.document_type)))) {
@@ -263,22 +263,17 @@ export async function submitOnboardingRequirementEvidence(
     const evidenceRefs = input.documentReferenceIds.map((id) => ({ externalReferenceId: id, submittedAt: new Date().toISOString() }));
     const updatedRows = await tx.unsafe(
       "UPDATE onboarding.onboarding_requirements SET status='submitted',evidence_refs=$4::jsonb,updated_at=now() WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid AND id=$3::uuid RETURNING id,requirement_key,status,evidence_refs,updated_at",
-      [organizationId, caseId, body.requirementId, JSON.stringify(evidenceRefs)]
+      [organizationId, caseId, requirementId, JSON.stringify(evidenceRefs)]
     );
-    await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirement.evidence_submitted", "onboarding_requirement", body.requirementId, trace, {
+    await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirement.evidence_submitted", "onboarding_requirement", requirementId, trace, {
       onboardingCaseId: caseId, requirementKey: requirement.requirement_key, documentReferenceIds: input.documentReferenceIds
     }, "ONBOARDING_REQUIREMENT_EVIDENCE_SUBMITTED");
-    await enqueue(tx, organizationId, "onboarding_requirement", body.requirementId, "onboarding.requirement.evidence_submitted", {
-      onboardingCaseId: caseId, requirementId: body.requirementId, documentReferenceIds: input.documentReferenceIds
+    await enqueue(tx, organizationId, "onboarding_requirement", requirementId, "onboarding.requirement.evidence_submitted", {
+      onboardingCaseId: caseId, requirementId: requirementId, documentReferenceIds: input.documentReferenceIds
     });
     return updatedRows[0];
   });
   return json({ requirement: result, status: "submitted", verification: "pending_human_review" }, 202);
-}
-
-async function readJsonForRequirement(input: { documentReferenceIds: string[]; note: string | null }): Promise<{ requirementId: string }> {
-  // The parser validates evidence refs; requirementId is extracted and validated at the route boundary below.
-  return (input as unknown as { requirementId: string });
 }
 
 export async function createOpeningBalanceBatch(
