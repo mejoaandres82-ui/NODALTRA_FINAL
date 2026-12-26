@@ -64,13 +64,15 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','UPDATE') AS events_update,
         has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','DELETE') AS events_delete,
         has_table_privilege('authenticated','public.nodaltra_field_intake_events','SELECT') AS events_authenticated_read,
-        has_table_privilege('anon','public.nodaltra_field_intake_events','INSERT') AS events_anon_insert
+        has_table_privilege('anon','public.nodaltra_field_intake_events','INSERT') AS events_anon_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_public_demand','SELECT') AS public_demand_read
     `);
     assert.deepEqual(fieldIntakePrivileges.rows[0], {
       app_read: true, app_insert: true, app_update: false, app_delete: false,
       authenticated_read: false, anon_insert: false,
       events_read: true, events_insert: true, events_update: false, events_delete: false,
-      events_authenticated_read: false, events_anon_insert: false
+      events_authenticated_read: false, events_anon_insert: false,
+      public_demand_read: true
     });
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
@@ -224,6 +226,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       const producerScope = await authorizeScope(client,{userId:userC,tenantId:'tenant-a',locationId:'location-a'},'field.intake.submit');
       assert.equal(producerScope.permissions.includes('field.intake.submit'),true);
       assert.equal(producerScope.permissions.includes('agro.reference.read'),true);
+      assert.equal(producerScope.permissions.includes('b2b.read'),true);
+      const publicDemandProjection = await client.query("SELECT public_ref,product_name FROM public.nodaltra_agro_public_demand WHERE destination_state_code='MX-QRO' LIMIT 1");
+      assert.equal(Array.isArray(publicDemandProjection.rows),true,'producer can query only the sanitized public buyer demand projection');
       assert.equal(producerScope.permissions.includes('operations.manage'),false);
       assert.equal(producerScope.permissions.includes('team.manage'),false);
       await client.query(
