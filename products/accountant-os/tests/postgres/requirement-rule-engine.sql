@@ -1,0 +1,71 @@
+\set ON_ERROR_STOP on
+DO $$
+DECLARE
+  v_tables integer;
+  v_permissions integer;
+BEGIN
+  SELECT count(*) INTO v_tables
+  FROM (VALUES
+    ('requirement_rule_sets'),
+    ('requirement_rule_versions'),
+    ('requirement_rule_sources'),
+    ('requirement_rule_approvals')
+  ) expected(table_name)
+  JOIN pg_namespace n ON n.nspname='onboarding'
+  JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=expected.table_name
+  WHERE c.relrowsecurity AND c.relforcerowsecurity;
+
+  IF v_tables <> 4 THEN
+    RAISE EXCEPTION 'Expected RLS + FORCE RLS on all four requirement-rule tables, found %',v_tables;
+  END IF;
+
+  IF NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','SELECT')
+     OR NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','SELECT')
+     OR NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','SELECT')
+     OR NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','SELECT') THEN
+    RAISE EXCEPTION 'API runtime is missing scoped reads on requirement-rule tables';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','status','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','applicability_expression','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','requirement_title','UPDATE') THEN
+    RAISE EXCEPTION 'Rule versions must freeze their content at submission/approval';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','source_status','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','source_url','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','source_snapshot_sha256','UPDATE') THEN
+    RAISE EXCEPTION 'Source verification must not mutate the cited official source';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','decision','INSERT')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','UPDATE')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','DELETE') THEN
+    RAISE EXCEPTION 'Rule approvals must be append-only';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','source_rule_version_id','INSERT')
+     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_status','INSERT') THEN
+    RAISE EXCEPTION 'The evaluator cannot persist its versioned applicability result';
+  END IF;
+
+  SELECT count(*) INTO v_permissions
+  FROM security.role_permissions
+  WHERE (role_key='accountant' AND permission_key IN (
+    'onboarding.rules.read','onboarding.rules.draft','onboarding.rules.submit','onboarding.requirements.evaluate'
+  )) OR (role_key='reviewer' AND permission_key IN (
+    'onboarding.rules.read','onboarding.rules.source.verify','onboarding.rules.approve'
+  )) OR (role_key='auditor' AND permission_key='onboarding.rules.read');
+
+  IF v_permissions <> 8 THEN
+    RAISE EXCEPTION 'Expected 8 role-specific requirement-rule permissions, found %',v_permissions;
+  END IF;
+
+  IF has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_approvals','TRUNCATE')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','DELETE')
+     OR has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','DELETE') THEN
+    RAISE EXCEPTION 'Runtime must not erase the versioned source/approval history';
+  END IF;
+
+  RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
+END $$;
