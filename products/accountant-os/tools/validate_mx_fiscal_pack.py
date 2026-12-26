@@ -54,7 +54,7 @@ for prefix in rule_ids:
 for control_id in control_ids:
     require(control_id in module, "Missing cross-cutting fiscal control: " + control_id)
 
-urls = re.findall(r'https://[^"\\s]+', module)
+urls = re.findall(r'https://[^"\s]+', module)
 require(len(urls) >= 5, "Expected at least five official source URLs.")
 for url in urls:
     parsed = urlparse(url.rstrip(".,"))
