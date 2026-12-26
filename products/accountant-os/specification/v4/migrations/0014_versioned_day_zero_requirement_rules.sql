@@ -122,7 +122,7 @@ CREATE POLICY pol_requirement_rule_approvals_tenant ON onboarding.requirement_ru
 ALTER TABLE onboarding.onboarding_requirements
   ADD COLUMN IF NOT EXISTS applicability_evaluation jsonb NOT NULL DEFAULT '{}'::jsonb;
 
-DO $
+DO $r$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
@@ -134,7 +134,7 @@ BEGIN
       FOREIGN KEY (organization_id,source_rule_version_id)
       REFERENCES onboarding.requirement_rule_versions(organization_id,id);
   END IF;
-END $;
+END $r$;
 
 CREATE INDEX IF NOT EXISTS ix_onboarding_requirements_source_rule
   ON onboarding.onboarding_requirements(organization_id,source_rule_version_id)
@@ -151,7 +151,7 @@ CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_set_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,onboarding,platform
-AS $
+AS $r$
 BEGIN
   IF NEW.created_by IS DISTINCT FROM platform.current_user_id()
      OR NOT platform.has_permission('onboarding.rules.draft') THEN
@@ -159,7 +159,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$r$;
 
 CREATE TRIGGER trg_requirement_rule_set_insert
 BEFORE INSERT ON onboarding.requirement_rule_sets
@@ -169,7 +169,7 @@ CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_source_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,onboarding,platform
-AS $
+AS $r$
 BEGIN
   IF NEW.created_by IS DISTINCT FROM platform.current_user_id()
      OR NOT platform.has_permission('onboarding.rules.draft') THEN
@@ -180,7 +180,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$r$;
 
 CREATE TRIGGER trg_requirement_rule_source_insert
 BEFORE INSERT ON onboarding.requirement_rule_sources
@@ -392,13 +392,25 @@ CREATE OR REPLACE FUNCTION onboarding.guard_generated_requirement_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path=pg_catalog,onboarding,platform
-AS $
+AS $r$
 DECLARE
   v_rule_status text;
 BEGIN
-  IF NEW.source_rule_version_id IS NOT NULL THEN
+  IF pg_has_role(session_user,'nodaltra_api_runtime','member') THEN
     IF NOT platform.has_permission('onboarding.requirements.evaluate') THEN
       RAISE EXCEPTION 'Persisting generated requirements requires the evaluate permission' USING ERRCODE='42501';
+    END IF;
+    IF NEW.source_rule_version_id IS NULL THEN
+      RAISE EXCEPTION 'The API runtime may only create requirements from approved source-backed rule versions' USING ERRCODE='42501';
+    END IF;
+    IF NEW.applicability_status NOT IN ('required','unknown','not_applicable')
+       OR NEW.status IS DISTINCT FROM CASE WHEN NEW.applicability_status='unknown' THEN 'blocked' ELSE 'open' END
+       OR NEW.applicability_evaluation->>'evaluationStatus' IS DISTINCT FROM NEW.applicability_status
+       OR NEW.applicability_evaluation->>'ruleVersionId' IS DISTINCT FROM NEW.source_rule_version_id::text
+       OR jsonb_typeof(NEW.applicability_evaluation->'missingProfileFields') IS DISTINCT FROM 'array'
+       OR NEW.evidence_refs <> '[]'::jsonb
+       OR NEW.verified_by IS NOT NULL OR NEW.verified_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Generated requirement must start with a consistent evaluation, no evidence, and no verification' USING ERRCODE='23514';
     END IF;
     SELECT status INTO v_rule_status
     FROM onboarding.requirement_rule_versions
@@ -415,11 +427,26 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$r$;
 
 CREATE TRIGGER trg_generated_requirement_insert
 BEFORE INSERT ON onboarding.onboarding_requirements
 FOR EACH ROW EXECUTE FUNCTION onboarding.guard_generated_requirement_insert();
+
+
+CREATE OR REPLACE FUNCTION onboarding.prevent_requirement_rule_approval_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding
+AS $rule$
+BEGIN
+  RAISE EXCEPTION 'Requirement-rule approval records are append-only' USING ERRCODE='42501';
+END;
+$rule$;
+
+CREATE TRIGGER trg_requirement_rule_approval_immutable
+BEFORE UPDATE OR DELETE ON onboarding.requirement_rule_approvals
+FOR EACH ROW EXECUTE FUNCTION onboarding.prevent_requirement_rule_approval_mutation();
 
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_set_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_insert() FROM PUBLIC;
@@ -427,5 +454,6 @@ REVOKE ALL ON FUNCTION onboarding.guard_generated_requirement_insert() FROM PUBL
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_review() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_version_transition() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_approval_insert() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.prevent_requirement_rule_approval_mutation() FROM PUBLIC;
 
 COMMIT;
