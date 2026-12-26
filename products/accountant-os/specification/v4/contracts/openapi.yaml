@@ -1757,6 +1757,677 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/GenericCommand'
+  /updates/coverage:
+    get:
+      operationId: getUpdateCoverage
+      summary: Get update coverage profile
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+    put:
+      operationId: updateUpdateCoverage
+      summary: Update jurisdictional and component coverage profile
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/sources:
+    get:
+      operationId: listUpdateSources
+      summary: List monitored sources
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /updates/sources/{sourceId}/poll:
+    post:
+      operationId: pollUpdateSource
+      summary: Run authorized source poll
+      parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/observations:
+    get:
+      operationId: listSourceObservations
+      summary: List captured source observations
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /updates/changes:
+    get:
+      operationId: listUpdateChanges
+      summary: List detected changes
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /updates/changes/{changeId}:
+    get:
+      operationId: getUpdateChange
+      summary: Get change case and evidence
+      parameters:
+      - name: changeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /updates/changes/{changeId}/impact-assessments:
+    post:
+      operationId: createUpdateImpactAssessment
+      summary: Create scoped impact assessment
+      parameters:
+      - name: changeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/changes/{changeId}/test-runs:
+    post:
+      operationId: runUpdateTests
+      summary: Run candidate update tests
+      parameters:
+      - name: changeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/packages:
+    post:
+      operationId: createUpdatePackage
+      summary: Create immutable update package
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/packages/{packageId}/submit-for-approval:
+    post:
+      operationId: submitUpdatePackage
+      summary: Submit update package for approvals
+      parameters:
+      - name: packageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/packages/{packageId}/approvals:
+    post:
+      operationId: approveUpdatePackage
+      summary: Record qualified approval
+      parameters:
+      - name: packageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/packages/{packageId}/deployments:
+    post:
+      operationId: deployUpdatePackage
+      summary: Create controlled staged deployment
+      parameters:
+      - name: packageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/deployments/{deploymentId}/rollback:
+    post:
+      operationId: rollbackUpdateDeployment
+      summary: Rollback or create compensating remediation
+      parameters:
+      - name: deploymentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+  /updates/freshness:
+    get:
+      operationId: getSourceFreshness
+      summary: Get source freshness and coverage status
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /updates/components:
+    get:
+      operationId: listTrackedComponents
+      summary: List runtime, dependencies, APIs and AI models
+      parameters: []
+      responses:
+        '200':
+          description: Successful response with traceable result
+        '400':
+          description: Invalid request or schema
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Not authorized
+        '409':
+          description: Conflicting state or idempotency conflict
+        '422':
+          description: Validation or approval gate failed
+        '500':
+          description: Unexpected error
+  /onboarding/cases:
+    post:
+      operationId: createOnboardingCase
+      summary: Create greenfield or migration onboarding case
+      responses:
+        '201':
+          description: Onboarding case created
+        '400':
+          description: Invalid onboarding scope
+  /onboarding/cases/{caseId}:
+    get:
+      operationId: getOnboardingCase
+      summary: Get onboarding case and readiness status
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Onboarding case
+        '404':
+          description: Not found
+    patch:
+      operationId: updateOnboardingCase
+      summary: Update case metadata before activation
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Updated case
+        '409':
+          description: Case state conflict
+  /onboarding/cases/{caseId}/requirements:
+    get:
+      operationId: listOnboardingRequirements
+      summary: List required onboarding evidence and owners
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Requirements
+    post:
+      operationId: fulfilOnboardingRequirement
+      summary: Submit evidence for an onboarding requirement
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Evidence received for validation
+  /onboarding/cases/{caseId}/opening-batches:
+    post:
+      operationId: createOpeningBalanceBatch
+      summary: Import opening balances and schedules
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Batch queued for validation
+        '422':
+          description: Opening batch rejected
+  /onboarding/cases/{caseId}/reconciliations:
+    get:
+      operationId: getOpeningReconciliations
+      summary: Get opening control-account and source reconciliations
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Reconciliation pack
+  /onboarding/cases/{caseId}/readiness:
+    get:
+      operationId: getDayZeroReadiness
+      summary: Evaluate day-zero readiness gates
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Readiness dossier
+  /onboarding/cases/{caseId}/activate:
+    post:
+      operationId: activateOnboardedEntity
+      summary: Activate entity after all readiness gates and approvals pass
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Activation initiated
+        '409':
+          description: Readiness gates not satisfied
+  /onboarding/cases/{caseId}/registrations:
+    get:
+      operationId: listExternalRegistrations
+      summary: List registrations, certificates, permits and validity
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful result
+        '400':
+          description: Invalid request
+        '409':
+          description: State conflict
+        '422':
+          description: Validation failed
+    post:
+      operationId: registerExternalRegistration
+      summary: Register external authority or permit status
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful result
+        '400':
+          description: Invalid request
+        '409':
+          description: State conflict
+        '422':
+          description: Validation failed
+  /onboarding/cases/{caseId}/business-flows:
+    get:
+      operationId: listBusinessFlowMappings
+      summary: List revenue, expense and operating source mappings
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful result
+        '400':
+          description: Invalid request
+        '409':
+          description: State conflict
+        '422':
+          description: Validation failed
+    post:
+      operationId: createBusinessFlowMapping
+      summary: Create a source-to-accounting flow mapping
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful result
+        '400':
+          description: Invalid request
+        '409':
+          description: State conflict
+        '422':
+          description: Validation failed
+  /onboarding/cases/{caseId}/business-flows/{flowId}/validate:
+    post:
+      operationId: validateBusinessFlowMapping
+      summary: Validate source feed, idempotency and control totals
+      parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: flowId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Successful result
+        '400':
+          description: Invalid request
+        '409':
+          description: State conflict
+        '422':
+          description: Validation failed
+
 components:
   securitySchemes:
     bearerAuth:

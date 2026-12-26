@@ -28,14 +28,15 @@ Los ZIP originales y sus 106 archivos (80 v4 y 26 Trust & Integrity) se incorpor
 - ZIP Trust & Integrity: 58,652 bytes; SHA-256 `f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea`.
 - 106 archivos extraídos; 2,113,816 bytes de contenido.
 - Manifiesto por archivo: `specification/source-archive-provenance/SHA256SUMS.original.txt`.
+- Reconciliación técnica posterior: `specification/v4/SOURCE_RECONCILIATION_REPORT.md`; CI valida paridad OpenAPI y PostgreSQL valida la migración aditiva 0011.
 
 La importación de las fuentes originales queda documentada en este repositorio; los ZIP, archivos extraídos, manifiesto y reporte de ejecución se conservan como evidencia de procedencia.
 
 ### Hallazgos de reconciliación
 
-- OpenAPI fuente v4: 98 rutas / 105 operaciones; copia consolidada anterior: 73 rutas / 75 operaciones. Falta promover de forma controlada las 25 rutas y 30 operaciones ausentes.
+- OpenAPI v4 reconciliado: 98 rutas / 105 operaciones. Se restauraron las 25 rutas y 30 operaciones que faltaban en la copia consolidada. La asignación de 15 rutas M27 y 10 rutas M28 queda validada por `tools/validate_source_reconciliation.py`.
 - Migración 0001, Continuous Update Intelligence y el snapshot 2026-12-17 coincidieron byte por byte; otras copias consolidadas deben revisarse con diffs exactos.
-- Migraciones 0003/0004 están en GitHub y se ejecutan en CI, pero su equivalencia byte a byte contra el ZIP original aún no está certificada.
+- Las migraciones 0003/0004 no son byte-equivalentes a los snapshots fuente; se reconciliaron sin reemplazo destructivo. M27 conserva sus 16 tablas y sus 11 políticas tenant RLS/FORCE RLS; se añaden ocho índices que faltaban. M28 recupera `accounting_templates`, completa 18 tablas y restituye 80 campos fuente mediante la migración aditiva 0011. Los campos reintroducidos quedan nullable y sin backfill automático hasta implementar el servicio y validar sus reglas de obligatoriedad. Detalle: `specification/v4/SOURCE_RECONCILIATION_REPORT.md`.
 - El validador versionado `validate_package_v4.py` es el gate v4. El `validate_package.py` no versionado conserva expectativas históricas; no usarlo como gate v4.
 
 ## Estado de runtime
