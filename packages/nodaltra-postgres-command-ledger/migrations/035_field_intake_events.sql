@@ -9,7 +9,7 @@ ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
 
 -- Producers may read the sanitized public demand projection, never create or accept orders.
 INSERT INTO public.nodaltra_role_permissions (tenant_id, role_id, permission_code)
-SELECT r.tenant_id, r.role_id, 'b2b.read'
+SELECT r.tenant_id, r.role_id, 'agro.public_demand.read'
 FROM public.nodaltra_roles r
 WHERE r.code = 'producer'
 ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
