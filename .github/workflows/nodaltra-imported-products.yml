@@ -83,6 +83,12 @@ jobs:
           python-version: "3.12"
       - name: Validate repository specifications
         run: python tools/validate_repo.py
+      - name: Install source-archive validator dependencies
+        run: python -m pip install --disable-pip-version-check "PyYAML>=6.0,<7" "jsonschema>=4.20,<5"
+      - name: Validate imported Blueprint v4 source archive
+        run: python specification/source-archive/v4/validate_package_v4.py
+      - name: Validate imported Trust & Integrity source archive
+        run: python specification/source-archive/trust-integrity/tools/validate_package.py
 
   accountant-postgres:
     runs-on: ubuntu-latest
