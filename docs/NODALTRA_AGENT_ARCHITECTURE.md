@@ -61,12 +61,12 @@ Herramientas de la primera entrega:
 | \`suggest_field_flow\` | Recomendar abrir uno de los cuatro formularios guiados. | Crear, enviar o confirmar una solicitud por sí mismo. |
 
 El agente no recibe SQL ni herramientas de publicación, órdenes, pagos, contratos, contratación de transportistas o envío externo de comunicaciones.
-El rol `producer` recibe `b2b.read` exclusivamente para esa proyección; no recibe `b2b.manage` ni permisos para publicar ofertas, crear pedidos o aceptar reservas.
+El rol `producer` recibe `agro.public_demand.read` exclusivamente para esa proyección; no recibe `b2b.read` / `b2b.manage` ni permisos para publicar ofertas, crear pedidos o aceptar reservas.
 
 ### Seguridad de cada llamada
 
 1. Se valida la sesión Supabase y el scope activo.
-2. Se comprueba `field.intake.submit` para asistencia; las consultas de Agro requieren `agro.reference.read` o `operations.read`, y la consulta de demanda pública requiere `b2b.read`.
+2. Se comprueba `field.intake.submit` para asistencia; las consultas de Agro requieren `agro.reference.read` o `operations.read`, y la consulta de demanda pública requiere `agro.public_demand.read`.
 3. La lista de herramientas se reduce según permisos del usuario y se vuelve a validar en el servidor antes de cada ejecución.
 4. Cada consulta de datos vuelve a pasar por \`authorizeScope\` y una transacción Postgres.
 5. El historial conversacional se mantiene solo en la memoria de la interfaz y en la solicitud; no se persiste como chat en PostgreSQL.
