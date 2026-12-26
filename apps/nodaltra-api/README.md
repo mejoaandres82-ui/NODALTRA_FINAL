@@ -187,7 +187,7 @@ Acceso y seguimiento:
 - Las invitaciones con rol Productor abren `/campo` directamente. El responsable comparte manualmente el enlace generado; este caduca a los siete días y solo puede usarse una vez. La invitación no crea ni envía automáticamente una cuenta: el destinatario debe tener una cuenta Supabase con correo verificado.
 
 Límites deliberados:
-- Esta versión es un motor guiado determinista, no un agente LLM ni agentes autónomos.
+- Los cuatro formularios y sus transiciones son deterministas. El asistente LLM de alcance limitado está disponible cuando el binding Workers AI responde; si falla o se agota la cuota, se conserva el fallback determinista.
 - Una solicitud no publica producto, no confirma comprador/precio/venta ni contrata transporte.
 - No ejecuta pagos/contratos, no acepta ofertas, no carga fotografías/documentos y no ofrece funcionamiento offline integral.
 - La migración `035_field_intake_events.sql` añade un historial append-only: `received → reviewed → contacted → completed`. La gerencia puede avanzar un estado por vez y adjuntar un mensaje público; el productor ve el estado y la respuesta en `/campo`. No se modifican ni eliminan los eventos históricos.
