@@ -262,6 +262,7 @@ app.post("/api/agents/assist", async context => {
     enabledTools.add("get_agro_economic_reference");
     enabledTools.add("get_livestock_reference");
   }
+  if (permissions.has("b2b.read")) enabledTools.add("get_public_buyer_demand");
 
   const executeTool = async (name, args) => {
     if (name === "suggest_field_flow") {
@@ -277,6 +278,32 @@ app.post("/api/agents/assist", async context => {
           [scope.tenantId,scope.locationId,user.userId]
         );
         return { intakes:result.rows };
+      });
+    }
+    if (name === "get_public_buyer_demand") {
+      return withAuthorizedScope(env,user,scope,"b2b.read",async client=>{
+        const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+        if (!/^MX-[A-Z]{3}$/.test(stateCode)) return {ok:false,message:"La clave geográfica no es válida."};
+        const search=typeof args.query==="string"?args.query.trim().slice(0,100):"";
+        const categories=new Set(["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"]);
+        const category=typeof args.productCategory==="string"&&categories.has(args.productCategory)?args.productCategory:null;
+        const rows=await client.query(
+          "SELECT public_ref AS \"publicRef\",product_category AS \"productCategory\",product_name AS \"productName\","+
+          "quantity_open::text AS \"quantityOpen\",quantity_unit AS \"quantityUnit\",target_price_minor AS \"targetPriceMinor\",currency,"+
+          "destination_state_code AS \"stateCode\",destination_municipality_name AS \"municipalityName\","+
+          "delivery_from AS \"deliveryFrom\",delivery_until AS \"deliveryUntil\" "+
+          "FROM public.nodaltra_agro_public_demand WHERE destination_state_code=$1 "+
+          "AND ($2::text IS NULL OR product_name ILIKE ('%' || $2 || '%')) "+
+          "AND ($3::text IS NULL OR product_category=$3) "+
+          "ORDER BY delivery_from NULLS LAST,product_name LIMIT 8",
+          [stateCode,search||null,category]
+        );
+        return {
+          scope:stateCode,
+          visibility:"public_anonymized",
+          demands:rows.rows,
+          notice:"Solo se muestran solicitudes de compra públicas y anonimizadas. No son compradores verificados ni compromisos de compra."
+        };
       });
     }
     if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
