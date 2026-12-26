@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { randomUUID, createHash } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, verifyAccessToken } from "./auth.mjs";
+import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import { readKitchenOverview } from "./kitchen.mjs";
@@ -88,7 +88,10 @@ app.use("*", async (context, next) => {
     if (method === "POST") {
       let bindingName = null;
       let keyPrefix = null;
-      if (path === "/api/auth/login") {
+      if (path === "/api/auth/signup") {
+        bindingName = "AUTH_SIGNUP_LIMITER";
+        keyPrefix = "auth-signup";
+      } else if (path === "/api/auth/login") {
         bindingName = "AUTH_LOGIN_LIMITER";
         keyPrefix = "auth-login";
       } else if (path === "/api/agents/assist") {
@@ -477,6 +480,58 @@ app.get("/api/auth/bootstrap-status", async context => {
     bootstrapRequired: !bootstrapped,
     bootstrapAvailable: !bootstrapped && typeof context.env?.BOOTSTRAP_SECRET === "string" && context.env.BOOTSTRAP_SECRET.length >= 32
   });
+});
+
+
+app.post("/api/auth/signup", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const body = ensureBodyObject(await readJson(context, 12 * 1024));
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const tenantId = typeof body.tenantId === "string" ? body.tenantId : "";
+  const locationId = typeof body.locationId === "string" ? body.locationId : "";
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254 ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(tenantId) ||
+      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(locationId) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    throw new AuthError("INVALID_SIGNUP", "El enlace de invitación o los datos de registro no son válidos.", 400);
+  }
+
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const invitationValid = await withTransaction(getPool(env), async client => {
+    // The invitations table has tenant-scoped RLS. This anonymous preflight
+    // sets only the tenant GUC; it does not create a user or grant membership.
+    await client.query(
+      "SELECT set_config('app.tenant_id',$1,true),set_config('app.location_id',$2,true)",
+      [tenantId, locationId]
+    );
+    const result = await client.query(
+      "SELECT i.invitation_id FROM public.nodaltra_invitations i " +
+      "JOIN public.nodaltra_roles r ON r.tenant_id=i.tenant_id AND r.role_id=i.role_id " +
+      "JOIN public.nodaltra_locations l ON l.tenant_id=i.tenant_id AND l.location_id=$4 AND l.status='active' " +
+      "WHERE i.tenant_id=$1 AND i.token_hash=$2 AND lower(i.email)=lower($3) " +
+      "AND r.code='producer' AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>now() " +
+      "AND ((i.scope_type='tenant' AND i.scope_id='*') OR (i.scope_type='location' AND i.scope_id=$4)) " +
+      "LIMIT 1",
+      [tenantId, tokenHash, email, locationId]
+    );
+    return result.rowCount > 0;
+  });
+  if (!invitationValid) {
+    throw new AuthError("INVITATION_INVALID_OR_EXPIRED", "La invitación no existe, expiró, fue revocada o no corresponde a este correo.", 403);
+  }
+
+  const result = await signUpWithEmail(env, {
+    email,
+    password: body.password,
+    displayName: body.displayName
+  });
+  return context.json({
+    ok: true,
+    confirmationRequired: true,
+    message: "Te enviamos un correo para confirmar tu cuenta. Después de confirmarlo, vuelve a abrir el enlace de invitación e inicia sesión para activar tu acceso."
+  }, 202);
 });
 
 app.post("/api/auth/login", async context => {
