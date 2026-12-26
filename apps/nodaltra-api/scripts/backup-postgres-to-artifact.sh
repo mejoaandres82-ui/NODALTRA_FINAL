@@ -14,7 +14,44 @@ filename="nodaltra-postgres-${timestamp}.dump.age"
 dump="$workdir/database.dump"
 encrypted="$OUT_DIR/$filename"
 
-pg_dump "$SUPABASE_BACKUP_DATABASE_URL" --format=custom --no-owner --no-acl --file="$dump"
+# Validate connection syntax before libpq can fall back to a local Unix socket.
+python3 - "$SUPABASE_BACKUP_DATABASE_URL" <<'PY'
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+raw = sys.argv[1]
+try:
+    parsed = urlsplit(raw)
+    port = parsed.port
+    query = parse_qs(parsed.query)
+except ValueError:
+    raise SystemExit("SUPABASE_BACKUP_DATABASE_URL must be a valid PostgreSQL URI; the secret value is never printed.")
+
+placeholders = ("YOUR-PASSWORD", "YOUR_DATABASE_URL", "PROJECT_REF", "[", "]")
+valid_scheme = parsed.scheme in ("postgresql", "postgres")
+valid_endpoint = bool(parsed.hostname and parsed.path.strip("/"))
+valid_user = bool(parsed.username)
+sslmode = query.get("sslmode", [""])[0].lower()
+host = (parsed.hostname or "").lower()
+local_host = host in ("localhost", "127.0.0.1", "::1")
+valid_tls = sslmode in ("require", "verify-ca", "verify-full")
+valid_local_test = local_host and sslmode == "disable"
+has_placeholder = any(token in raw for token in placeholders)
+if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and not has_placeholder):
+    raise SystemExit(
+        "Backup stopped before pg_dump: SUPABASE_BACKUP_DATABASE_URL must be a complete "
+        "postgresql:// URI with username, remote host, database path and TLS "
+        "(sslmode=require/verify-ca/verify-full). sslmode=disable is allowed only for "
+        "localhost/127.0.0.1/::1 test databases. Update the GitHub Secret; never paste it into logs or chat."
+    )
+PY
+
+if ! PGCONNECT_TIMEOUT=15 pg_isready --dbname="$SUPABASE_BACKUP_DATABASE_URL" --timeout=10 --quiet; then
+  echo "Backup stopped: PostgreSQL endpoint did not become ready within the connection timeout. The URI value was not logged." >&2
+  exit 1
+fi
+
+PGCONNECT_TIMEOUT=15 pg_dump --dbname="$SUPABASE_BACKUP_DATABASE_URL" --format=custom --no-owner --no-acl --file="$dump"
 pg_restore --list "$dump" >/dev/null
 age --recipient "$NODALTRA_BACKUP_AGE_RECIPIENT" --output "$encrypted" "$dump"
 rm -f "$dump"
