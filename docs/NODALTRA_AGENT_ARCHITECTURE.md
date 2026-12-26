@@ -20,7 +20,7 @@ El agente usa una interfaz compatible con function calling:
 
 **No se instala LangChain, LangGraph, Mastra ni un SDK adicional en el Worker inicial.** La integración usa el runtime disponible y mantiene el bundle y la superficie de dependencias pequeños.
 
-El plan gratuito de Workers AI incluye una asignación diaria de 10,000 Neurons. Esa cuota es compartida por el uso de la cuenta y no representa 10,000 conversaciones. El coste por llamada depende del modelo y del número de tokens. Al llegar al límite gratuito, el proveedor puede dejar de aceptar inferencias; por eso el agente siempre conserva un camino determinista de respaldo. Consultar condiciones actuales: https://developers.cloudflare.com/workers-ai/platform/pricing/
+El plan Free de Workers AI incluye una asignación diaria total de 10,000 Neurons compartida por la cuenta. No representa 10,000 conversaciones. El coste depende del modelo y tokens. Cuando se supera la asignación, las inferencias fallan en Free hasta el siguiente reinicio diario; para consumir más se requiere Workers Paid, que factura por encima del cupo gratuito. Por eso el agente conserva un camino determinista de respaldo. La integración no garantiza IA ilimitada ni un coste cero si la cuenta cambia a Paid. Consultar condiciones actuales: https://developers.cloudflare.com/workers-ai/platform/pricing/
 
 Modelo y function calling: https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/  
 Binding nativo: https://developers.cloudflare.com/workers-ai/configuration/bindings/
