@@ -337,7 +337,11 @@ async function loadTab(){
      const details=Object.entries(payload).map(([key,value])=>'<div class="lines"><span>'+esc(labels[key]||key)+'</span><strong>'+esc(value)+'</strong></div>').join("");
      const requester=item.createdByName||"Productor";
      const email=String(item.createdByEmail||"");
-     return '<article class="order-card"><header><div><strong>'+esc(typeLabels[item.intakeType]||"Solicitud")+'</strong><small>'+esc(requester)+' · '+esc(email)+'</small></div><span class="status '+(item.status==="received"?"received":"accepted")+'">'+esc(statusLabels[item.status]||item.status)+'</span></header>'+details+'<footer><small>Folio '+esc(item.intakeId)+' · '+date(item.createdAt)+'</small><a class="text-link" href="mailto:'+encodeURIComponent(email)+'">Contactar ↗</a></footer></article>';
+     const next={received:["reviewed","Marcar en revisión"],reviewed:["contacted","Marcar contactado"],contacted:["completed","Marcar atendida"]}[item.status];
+     const followup=next
+      ?'<div class="field-intake-followup"><label for="intake-message-'+esc(item.intakeId)+'">Mensaje visible para el productor (opcional)</label><textarea id="intake-message-'+esc(item.intakeId)+'" data-intake-message="'+esc(item.intakeId)+'" rows="2" maxlength="500" placeholder="Ej. Ya revisamos tu solicitud. Te llamaremos para confirmar los detalles."></textarea><button class="button secondary" data-intake-next="'+next[0]+'" data-intake-id="'+esc(item.intakeId)+'">'+next[1]+' →</button></div>'
+      :'<p class="muted">Solicitud atendida. El historial permanece disponible.</p>';
+     return '<article class="order-card"><header><div><strong>'+esc(typeLabels[item.intakeType]||"Solicitud")+'</strong><small>'+esc(requester)+' · '+esc(email)+'</small></div><span class="status '+(item.status==="received"?"received":"accepted")+'">'+esc(statusLabels[item.status]||item.status)+'</span></header>'+details+(item.latestPublicMessage?'<div class="field-public-response"><strong>Último mensaje enviado al productor</strong><p>'+esc(item.latestPublicMessage)+'</p></div>':"")+followup+'<footer><small>Folio '+esc(item.intakeId)+' · '+date(item.createdAt)+' · Actualizada '+date(item.updatedAt)+'</small><a class="text-link" href="mailto:'+encodeURIComponent(email)+'">Contactar ↗</a></footer></article>';
     }).join("");
     page.innerHTML=heading("ACOMPAÑAMIENTO","Solicitudes de campo","Información que las personas compartieron y autorizaron para seguimiento.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
      '<section class="panel"><header><div><span class="eyebrow">BANDEJA DE ENTRADA</span><h2>Solicitudes recibidas</h2><p class="muted">Solo ves solicitudes de esta organización y sucursal.</p></div><b>'+intakes.length+'</b></header><div class="panel-list">'+(cards||'<p class="empty">Todavía no hay solicitudes. Cuando una persona envíe información desde /campo, aparecerá aquí.</p>')+'</div></section>';
@@ -579,6 +583,24 @@ root.addEventListener("click",async event=>{
  if(revokeInvitationButton&&confirm("¿Revocar esta invitación? El enlace dejará de funcionar.")){
   try{await api("/api/members/invitations/"+encodeURIComponent(revokeInvitationButton.dataset.revokeInvitation)+"/revoke",{method:"POST"});toast("Invitación revocada.");await loadTab();}
   catch(e){toast(e.message,true);}
+ }
+ const intakeAdvance=event.target.closest("[data-intake-next]");
+ if(intakeAdvance){
+  const intakeId=intakeAdvance.dataset.intakeId;
+  const publicMessage=page.querySelector('[data-intake-message="'+intakeId+'"]')?.value?.trim()||"";
+  intakeAdvance.disabled=true;
+  try{
+   await api("/api/field/intakes/"+encodeURIComponent(intakeId)+"/events",{
+    method:"POST",
+    body:JSON.stringify({eventId:crypto.randomUUID(),status:intakeAdvance.dataset.intakeNext,publicMessage})
+   });
+   toast("Seguimiento actualizado. El productor ya puede consultar el estado y tu mensaje.");
+   await loadTab();
+  }catch(error){
+   intakeAdvance.disabled=false;
+   toast(error.message||"No se pudo actualizar la solicitud.",true);
+  }
+  return;
  }
  const revoke=event.target.closest("[data-revoke]");
  if(revoke&&confirm("¿Revocar esta terminal?")){
