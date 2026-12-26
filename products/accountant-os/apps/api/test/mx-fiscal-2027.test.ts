@@ -83,7 +83,7 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
     annualIncomeEffectivelyReceivedCents: 400_000_000,
     annualTangibleImportValueCents: 100_000_000,
     taxableAmountsCollectedCents: 10_000_000,
-    ordinaryVatTransferredCents: 1_600_000,
+    ordinaryVatNetPayableAfterOrdinaryCreditsCents: 1_600_000,
     inputVatPaidOrTransferredCents: 900_000,
     vatWithheldDuringMonthCents: 100_000,
     vatNoticeDeadlineMet: true
@@ -117,8 +117,10 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
       .toThrow(/Professional eligibility/);
   });
 
-  it("does not credit more withholding than the calculated 7% amount", () => {
-    expect(() => previewLif2027VatOption({ ...base, vatWithheldDuringMonthCents: 700_001 }))
-      .toThrow(/cannot exceed/);
+  it("routes withholding above the 7% amount to professional review without inventing a payable balance", () => {
+    const result = previewLif2027VatOption({ ...base, vatWithheldDuringMonthCents: 700_001 });
+    expect(result.calculationMode).toBe("professional_review_required");
+    expect(result.estimatedDefinitiveVatAfterWithheldCents).toBe(null);
+    expect(result.reviewRequired).toBe(true);
   });
 });
