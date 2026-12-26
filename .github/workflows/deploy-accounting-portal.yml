@@ -89,6 +89,7 @@ jobs:
       - name: Install portal dependencies, typecheck and build
         working-directory: products/accountant-os/apps/portal
         run: |
+          node scripts/render-static-security-headers.mjs
           npm install --no-audit --no-fund
           npm run typecheck
           npm run build
