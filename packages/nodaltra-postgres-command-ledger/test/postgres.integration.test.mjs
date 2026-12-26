@@ -212,10 +212,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       createHash('sha256').update(revokedProducerToken).digest('hex')
     ];
     await admin.query(
-      "INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at,revoked_at) VALUES " +
-      "('tenant-a','88888888-8888-4888-8888-888888888881','producer-new@example.com',$1,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',NULL)," +
-      "('tenant-a','88888888-8888-4888-8888-888888888882','producer-expired@example.com',$2,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()-interval '1 day',NULL)," +
-      "('tenant-a','88888888-8888-4888-8888-888888888883','producer-revoked@example.com',$3,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',now())",
+      "INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at,revoked_at,created_at) VALUES " +
+      "('tenant-a','88888888-8888-4888-8888-888888888881','producer-new@example.com',$1,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',NULL,now())," +
+      "('tenant-a','88888888-8888-4888-8888-888888888882','producer-expired@example.com',$2,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()-interval '1 day',NULL,now()-interval '2 days')," +
+      "('tenant-a','88888888-8888-4888-8888-888888888883','producer-revoked@example.com',$3,'88888888-8888-4888-8888-888888888880','location','location-a',$4,now()+interval '7 days',now(),now())",
       [...producerInviteHashes,userA]
     );
 
