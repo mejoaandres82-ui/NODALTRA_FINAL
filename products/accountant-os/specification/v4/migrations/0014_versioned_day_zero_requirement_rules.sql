@@ -268,6 +268,7 @@ DECLARE
   v_verified_sources integer;
   v_approval_decision text;
   v_approval_reviewer uuid;
+  v_expected_decision text;
 BEGIN
   IF TG_OP='INSERT' THEN
     IF NEW.status <> 'draft'
@@ -330,8 +331,9 @@ BEGIN
     FROM onboarding.requirement_rule_approvals a
     WHERE a.organization_id=OLD.organization_id
       AND a.rule_version_id=OLD.id;
+    v_expected_decision := CASE WHEN NEW.status='approved' THEN 'approve' ELSE 'reject' END;
     IF v_approval_reviewer IS DISTINCT FROM NEW.reviewed_by
-       OR v_approval_decision IS DISTINCT FROM CASE WHEN NEW.status='approved' THEN 'approve' ELSE 'reject' END THEN
+       OR v_approval_decision IS DISTINCT FROM v_expected_decision THEN
       RAISE EXCEPTION 'A matching independent approval record is required for the rule decision' USING ERRCODE='23514';
     END IF;
     IF (to_jsonb(NEW) - ARRAY['status','reviewed_by','reviewed_at','updated_at'])
