@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: NODALTRA Accountant Day Zero Requirement Rule Engine
+  version: 1.0.0
+  summary: Tenant-configured and independently reviewed requirement rules for Day Zero onboarding.
+  description: >
+    Additive API extension for M28. The platform does not preload statutory obligations,
+    crawl legal sources, or provide legal advice. Tenant-authored rules are not evaluable
+    until an independent user verifies the cited official source and a different reviewer
+    approves the immutable rule version. Missing profile data evaluates to unknown.
+servers:
+  - url: https://{apiHost}
+    variables:
+      apiHost:
+        default: accounting-api.example.invalid
+security:
+  - bearerAuth: []
+tags:
+  - name: Day Zero Requirement Rules
+    description: Versioned official-source citations, segregation of duties and fail-closed applicability evaluation.
+paths:
+  /api/v1/orgs/{orgId}/onboarding/requirement-rules:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+    get:
+      operationId: listDayZeroRequirementRules
+      tags: [Day Zero Requirement Rules]
+      summary: List tenant-owned requirement rule sets and versions
+      responses:
+        '200':
+          description: Rule sets with immutable version and source-review history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules]
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RequirementRuleSet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createDayZeroRequirementRuleVersion
+      tags: [Day Zero Requirement Rules]
+      summary: Create a tenant-authored draft rule version
+      description: >
+        Creates a draft version and pending source citations. It has no statutory effect
+        and cannot be evaluated until an independent source reviewer and separate rule
+        approver complete their decisions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequirementRuleDraftInput'
+      responses:
+        '201':
+          description: Draft rule version and pending source reference IDs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementRuleDraftCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: An earlier draft or review-pending version already exists.
+  /api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/sources/{sourceId}/review:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/RuleVersionId'
+      - $ref: '#/components/parameters/SourceId'
+    post:
+      operationId: reviewDayZeroRequirementRuleSource
+      tags: [Day Zero Requirement Rules]
+      summary: Independently verify or reject an official source citation
+      description: The rule author cannot verify their own source. Source citations become immutable after review.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequirementRuleSourceReview'
+      responses:
+        '200':
+          description: Source citation review recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, sourceVerification]
+                properties:
+                  source:
+                    $ref: '#/components/schemas/RequirementRuleSource'
+                  sourceVerification:
+                    type: string
+                    enum: [verified, rejected]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Source citation not found in this tenant.
+        '409':
+          description: Source is not eligible for review.
+  /api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/submit:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/RuleVersionId'
+    post:
+      operationId: submitDayZeroRequirementRuleVersion
+      tags: [Day Zero Requirement Rules]
+      summary: Freeze a draft and send it for independent approval
+      description: Requires at least one independently verified official source and the original rule author.
+      responses:
+        '202':
+          description: Version submitted and frozen pending independent approval.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ruleVersion, approvalRequired]
+                properties:
+                  ruleVersion:
+                    type: object
+                  approvalRequired:
+                    type: boolean
+                    const: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Rule version not found.
+        '409':
+          description: Version has no verified source or is not a draft.
+  /api/v1/orgs/{orgId}/onboarding/requirement-rules/{versionId}/decision:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/RuleVersionId'
+    post:
+      operationId: decideDayZeroRequirementRuleVersion
+      tags: [Day Zero Requirement Rules]
+      summary: Approve or reject a submitted rule version
+      description: >
+        The approver must differ from the author and from every user who verified a source
+        for the rule. The decision and rationale are append-only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequirementRuleApproval'
+      responses:
+        '200':
+          description: Rule decision recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ruleVersion, canEvaluate]
+                properties:
+                  ruleVersion:
+                    type: object
+                  canEvaluate:
+                    type: boolean
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Rule version not found.
+        '409':
+          description: Version is not submitted or lacks a verified official source.
+  /api/v1/orgs/{orgId}/onboarding/cases/{caseId}/requirements/evaluate:
+    parameters:
+      - $ref: '#/components/parameters/OrgId'
+      - $ref: '#/components/parameters/CaseId'
+    post:
+      operationId: evaluateDayZeroCaseRequirements
+      tags: [Day Zero Requirement Rules]
+      summary: Evaluate approved rules against a Day Zero profile
+      description: >
+        Evaluates only approved, source-backed versions effective on the case cutover date.
+        A missing profile field produces unknown and blocks readiness. Re-evaluation refreshes
+        only untouched open/blocked requirements with no submitted evidence. It never verifies
+        evidence, grants waivers, posts balances or activates an entity.
+      responses:
+        '200':
+          description: Evaluation result and created/refreshed requirement evidence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementEvaluationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Onboarding case not found.
+        '409':
+          description: Case is no longer in a collecting state.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    OrgId:
+      name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RuleVersionId:
+      name: versionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CaseId:
+      name: caseId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid JSON, rule source, profile path or expression.
+    Unauthorized:
+      description: Missing or invalid identity token.
+    Forbidden:
+      description: Missing active membership or required permission.
+  schemas:
+    RequirementRuleDraftInput:
+      type: object
+      additionalProperties: false
+      required:
+        - ruleKey
+        - jurisdictionCode
+        - requirementTitle
+        - requirementDomain
+        - isBlocking
+        - applicabilityExpression
+        - requiredEvidenceTypes
+        - effectiveFrom
+        - sources
+      properties:
+        ruleKey:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{2,63}$'
+        jurisdictionCode:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9._-]{1,31}$'
+        requirementTitle:
+          type: string
+          minLength: 3
+          maxLength: 240
+        requirementDomain:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,47}$'
+        ownerRole:
+          type: [string, 'null']
+          maxLength: 48
+        isBlocking:
+          type: boolean
+        applicabilityExpression:
+          $ref: '#/components/schemas/ApplicabilityExpression'
+        requiredEvidenceTypes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^[a-z][a-z0-9_]{1,47}$'
+        effectiveFrom:
+          type: string
+          format: date
+        effectiveTo:
+          type: [string, 'null']
+          format: date
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RequirementRuleSourceInput'
+    ApplicabilityExpression:
+      type: object
+      additionalProperties: false
+      required: [all]
+      properties:
+        all:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ApplicabilityCondition'
+    ApplicabilityCondition:
+      type: object
+      additionalProperties: false
+      required: [path, op, value]
+      properties:
+        path:
+          type: string
+          enum:
+            - businessProfileSnapshot.industryCode
+            - businessProfileSnapshot.activityCode
+            - businessProfileSnapshot.legalFormCode
+            - businessProfileSnapshot.entityType
+            - businessProfileSnapshot.stateCode
+            - businessProfileSnapshot.jurisdictionCode
+            - taxProfileSnapshot.taxRegimeCode
+            - taxProfileSnapshot.regimeCode
+            - taxProfileSnapshot.vatStatus
+            - taxProfileSnapshot.rfcStatus
+            - taxProfileSnapshot.imssEmployerStatus
+            - taxProfileSnapshot.jurisdictionCode
+        op:
+          type: string
+          enum: [eq, in]
+        value:
+          oneOf:
+            - type: [string, number, boolean]
+            - type: array
+              minItems: 1
+              maxItems: 30
+              items:
+                type: [string, number, boolean]
+    RequirementRuleSourceInput:
+      type: object
+      additionalProperties: false
+      required: [authorityName, authorityReference, sourceUrl, sourceSnapshotSha256]
+      properties:
+        authorityName:
+          type: string
+          minLength: 2
+          maxLength: 160
+        authorityReference:
+          type: string
+          minLength: 2
+          maxLength: 240
+        sourceUrl:
+          type: string
+          format: uri
+          pattern: '^https://([a-z0-9-]+\.)*gob\.mx/'
+        sourceSnapshotSha256:
+          type: string
+          pattern: '^[a-fA-F0-9]{64}$'
+    RequirementRuleSourceReview:
+      type: object
+      additionalProperties: false
+      required: [decision, note]
+      properties:
+        decision:
+          type: string
+          enum: [verified, rejected]
+        note:
+          type: string
+          minLength: 15
+          maxLength: 1000
+    RequirementRuleApproval:
+      type: object
+      additionalProperties: false
+      required: [decision, rationale]
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        rationale:
+          type: string
+          minLength: 15
+          maxLength: 1000
+    RequirementRuleSource:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceStatus:
+          type: string
+          enum: [pending_review, verified, rejected]
+        verifiedBy:
+          type: [string, 'null']
+          format: uuid
+        verifiedAt:
+          type: [string, 'null']
+          format: date-time
+    RequirementRuleSet:
+      type: object
+      properties:
+        rule_set_id:
+          type: string
+          format: uuid
+        rule_key:
+          type: string
+        jurisdiction_code:
+          type: string
+        versions:
+          type: array
+          items:
+            type: object
+    RequirementRuleDraftCreated:
+      type: object
+      required: [ruleSetId, ruleVersion, sourceIds, nextStep, statutoryEffect]
+      properties:
+        ruleSetId:
+          type: string
+          format: uuid
+        ruleVersion:
+          type: object
+        sourceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        nextStep:
+          type: string
+          const: independent_source_verification
+        statutoryEffect:
+          type: string
+          const: none_until_reviewed_and_approved
+    RequirementEvaluationResponse:
+      type: object
+      required: [onboardingCaseId, evaluation]
+      properties:
+        onboardingCaseId:
+          type: string
+          format: uuid
+        evaluation:
+          type: object
+          properties:
+            evaluationStatus:
+              type: string
+              enum: [blocked, incomplete, completed]
+            jurisdictionCode:
+              type: string
+            effectiveDate:
+              type: string
+              format: date
+            evaluated:
+              type: integer
+              minimum: 0
+            created:
+              type: integer
+              minimum: 0
+            refreshed:
+              type: integer
+              minimum: 0
+            activationAllowed:
+              type: boolean
