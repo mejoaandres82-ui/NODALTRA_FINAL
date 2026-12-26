@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS onboarding.requirement_rule_sources (
   CONSTRAINT ck_requirement_rule_source_authority CHECK (length(btrim(authority_name)) BETWEEN 2 AND 160),
   CONSTRAINT ck_requirement_rule_source_reference CHECK (length(btrim(authority_reference)) BETWEEN 2 AND 240),
   CONSTRAINT ck_requirement_rule_source_url CHECK (
-    source_url ~* '^https://([a-z0-9-]+\.)*gob\.mx(/[^[:space:]#?]*)?$'
+    source_url ~* '^https://([a-z0-9-]+\\.)*gob\\.mx(/[^[:space:]#]*)?$'
   ),
   CONSTRAINT ck_requirement_rule_source_sha CHECK (source_snapshot_sha256 ~ '^[a-f0-9]{64}$'),
   CONSTRAINT ck_requirement_rule_source_verification CHECK (
@@ -121,6 +121,19 @@ CREATE POLICY pol_requirement_rule_approvals_tenant ON onboarding.requirement_ru
 
 ALTER TABLE onboarding.onboarding_requirements
   ADD COLUMN IF NOT EXISTS applicability_evaluation jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+DO $r$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname='ck_onboarding_requirement_applicability_evaluation'
+      AND conrelid='onboarding.onboarding_requirements'::regclass
+  ) THEN
+    ALTER TABLE onboarding.onboarding_requirements
+      ADD CONSTRAINT ck_onboarding_requirement_applicability_evaluation
+      CHECK (jsonb_typeof(applicability_evaluation)='object');
+  END IF;
+END $r$;
 
 DO $r$
 BEGIN
