@@ -262,7 +262,7 @@ app.post("/api/agents/assist", async context => {
     enabledTools.add("get_agro_economic_reference");
     enabledTools.add("get_livestock_reference");
   }
-  if (permissions.has("b2b.read")) enabledTools.add("get_public_buyer_demand");
+  if (permissions.has("agro.public_demand.read")) enabledTools.add("get_public_buyer_demand");
 
   const executeTool = async (name, args) => {
     if (name === "suggest_field_flow") {
@@ -281,7 +281,7 @@ app.post("/api/agents/assist", async context => {
       });
     }
     if (name === "get_public_buyer_demand") {
-      return withAuthorizedScope(env,user,scope,"b2b.read",async client=>{
+      return withAuthorizedScope(env,user,scope,"agro.public_demand.read",async client=>{
         const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
         if (!/^MX-[A-Z]{3}$/.test(stateCode)) return {ok:false,message:"La clave geográfica no es válida."};
         const search=typeof args.query==="string"?args.query.trim().slice(0,100):"";
@@ -611,11 +611,11 @@ app.post("/api/platform/bootstrap", async context => {
   const roleId = randomUUID();
   const bindingId = randomUUID();
   const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
-    { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
-    { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
-    { roleId: randomUUID(), code: "producer", name: "Productor", permissions: ["field.intake.submit", "agro.reference.read", "b2b.read"] }
+    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "agro.public_demand.read", "b2b.manage"] },
+    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "agro.public_demand.read", "b2b.manage"] },
+    { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "agro.public_demand.read"] },
+    { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "agro.public_demand.read"] },
+    { roleId: randomUUID(), code: "producer", name: "Productor", permissions: ["field.intake.submit", "agro.reference.read", "agro.public_demand.read"] }
   ];
   await withTransaction(getPool(context.env || {}), async client => {
     await client.query("SELECT set_config('app.user_id',$1,true)", [user.userId]);
