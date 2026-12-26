@@ -356,13 +356,23 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
       const inserted = await tx.unsafe(
         "INSERT INTO onboarding.onboarding_requirements " +
         "(organization_id,onboarding_case_id,requirement_key,requirement_domain,title,applicability_status," +
-        "status,is_blocking,owner_role,source_authority_ref,source_rule_version_id,required_evidence_types,evidence_refs,not_applicable_reason) " +
-        "VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12::jsonb,'[]'::jsonb,$13) " +
+        "status,is_blocking,owner_role,source_authority_ref,source_rule_version_id,required_evidence_types,evidence_refs," +
+        "not_applicable_reason,applicability_evaluation) " +
+        "VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,$10,$11::uuid,$12::jsonb,'[]'::jsonb,$13,$14::jsonb) " +
         "ON CONFLICT (organization_id,onboarding_case_id,requirement_key) DO NOTHING RETURNING id",
         [
           organizationId, caseId, requirementKey, version.requirement_domain, version.requirement_title,
           applicability.status, requirementStatus, version.is_blocking, version.owner_role,
-          sourceAuthorityRef, version.rule_version_id, JSON.stringify(version.required_evidence_types), notApplicableReason
+          sourceAuthorityRef, version.rule_version_id, JSON.stringify(version.required_evidence_types), notApplicableReason,
+          JSON.stringify({
+            evaluationStatus: applicability.status,
+            missingProfileFields: applicability.missingProfileFields,
+            ruleKey: version.rule_key,
+            ruleVersionId: version.rule_version_id,
+            versionNo: version.version_no,
+            effectiveDate: cutoverDate,
+            evaluatedAt: new Date().toISOString()
+          })
         ]
       );
       if (inserted.length) created += 1;
