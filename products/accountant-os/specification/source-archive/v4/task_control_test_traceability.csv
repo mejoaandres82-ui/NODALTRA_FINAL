@@ -1,0 +1,269 @@
+﻿task_id,task,module_id,acceptance_test_id,control_ids,responsible_role,automation_mode,human_decision_gate
+TSK-001,Alta de organización,M01,AT-TASK-001,CTX-01,Admin plataforma,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-002,Alta de entidad legal,M01,AT-TASK-002,TAX-01;CTX-01,Admin fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-003,Configurar sucursales y centros,M01,AT-TASK-003,MDM-02,Admin cliente,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-004,Configurar catálogo de cuentas,M01,AT-TASK-004,GL-01,Contador responsable,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-005,Configurar políticas contables,M01,AT-TASK-005,RULE-01;SOD-01,Contralor,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-006,Configurar periodos,M01,AT-TASK-006,PERIOD-01,Contador responsable,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-007,Configurar moneda y FX,M01,AT-TASK-007,GL-02,Contralor,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-008,Configurar matriz de aprobación,M01,AT-TASK-008,SOD-01,Admin autorizado,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-009,Actualizar parámetro crítico,M01,AT-TASK-009,CFG-01;SOD-01,Admin + aprobador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-010,Invitar contribuyente,M03,AT-TASK-010,ID-01;PRIV-01,Despacho,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-011,Alta de proveedor,M03,AT-TASK-011,MDM-01;VEND-01,Compras/proveedor,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-012,Alta de trabajador,M03,AT-TASK-012,PAY-01;PRIV-02,RH,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-013,Actualizar perfil fiscal,M03,AT-TASK-013,TAX-01;DATA-01,Contribuyente/fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-014,Recibir ticket por foto,M04,AT-TASK-014,DOC-01;DOC-02,Empleado,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-015,Recibir CFDI XML,M04,AT-TASK-015,TAX-03;DOC-02,Participante/conector SAT,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-016,Recibir PDF/contrato/estado,M04,AT-TASK-016,DOC-01;DOC-03,Participante,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-017,Detectar duplicado,M04,AT-TASK-017,DOC-04;IDEM-01,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-018,Detectar dato faltante,M04,AT-TASK-018,INPUT-01,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-019,Solicitar faltante,M04,AT-TASK-019,REQ-01;PRIV-03,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-020,Recordatorio/escalamiento,M04,AT-TASK-020,REQ-02,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-021,Recibir corrección,M04,AT-TASK-021,DATA-02;AUD-01,Participante,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-022,Capturar finalidad del gasto,M04,AT-TASK-022,INPUT-02,Empleado,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-023,Registrar recepción de almacén,M04,AT-TASK-023,PROC-04;INV-01,Almacenista,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-024,Importar CSV/XLSX,M04,AT-TASK-024,IMP-01,Contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-025,Registrar pedido/contrato,M09,AT-TASK-025,REV-01,Ventas,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-026,Confirmar entrega/servicio,M09,AT-TASK-026,REV-02,Operaciones,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-027,Determinar reconocimiento,M09,AT-TASK-027,REV-03;RULE-01,Contabilidad,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-028,Emitir/vincular CFDI,M09,AT-TASK-028,TAX-03,Facturación autorizada,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-029,Registrar cuenta por cobrar,M09,AT-TASK-029,AR-01,Sistema,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-030,Aplicar cobro,M09,AT-TASK-030,AR-02;BANK-03,Tesorería,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-031,Aplicar pago parcial,M09,AT-TASK-031,AR-02,Sistema,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-032,Registrar nota de crédito,M09,AT-TASK-032,REV-04;TAX-04,Ventas/fiscal,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-033,Gestionar cartera vencida,M09,AT-TASK-033,AR-03,Cobranza,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-034,Estimar incobrabilidad,M09,AT-TASK-034,AR-04,Contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-035,Conciliar ventas/depósitos,M09,AT-TASK-035,REV-05;BANK-03,Contabilidad,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-036,Generar requisición,M10,AT-TASK-036,PROC-01,Solicitante,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-037,Validar presupuesto,M10,AT-TASK-037,BUD-01,Presupuesto,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-038,Evaluar proveedor,M10,AT-TASK-038,MDM-01;VEND-01,Compras,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-039,Comparar cotizaciones,M10,AT-TASK-039,PROC-02,Compras,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-040,Emitir orden,M10,AT-TASK-040,PROC-03,Compras,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-041,Confirmar recepción,M10,AT-TASK-041,PROC-04,Almacén/área,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-042,Validar factura proveedor,M10,AT-TASK-042,TAX-03;DOC-02,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-043,Three-way match,M10,AT-TASK-043,PROC-05,Sistema/compras,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-044,Reconocer AP,M10,AT-TASK-044,AP-01;RULE-01,Contabilidad,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-045,Programar pago,M10,AT-TASK-045,TRE-01;SOD-01,Tesorería,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-046,Verificar beneficiario,M10,AT-TASK-046,VEND-01,Tesorería/segundo verificador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-047,Liberar pago,M10,AT-TASK-047,BANK-05;IDEM-01,Liberador autorizado,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-048,Aplicar pago a factura,M10,AT-TASK-048,AP-02,Sistema,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-049,Conciliar proveedor,M10,AT-TASK-049,AP-03,Contabilidad,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-050,Solicitar anticipo,M11,AT-TASK-050,EXP-01,Empleado,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-051,Aprobar anticipo,M11,AT-TASK-051,SOD-01,Aprobador,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-052,Capturar gasto,M11,AT-TASK-052,EXP-02;DOC-02,Empleado,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-053,Evaluar deducibilidad,M11,AT-TASK-053,TAX-05,Fiscal,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-054,Comprobar viáticos,M11,AT-TASK-054,EXP-03,Empleado/contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-055,Calcular reembolso,M11,AT-TASK-055,EXP-04,Sistema/tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-056,Liquidar anticipo no utilizado,M11,AT-TASK-056,EXP-05,Empleado/tesorería,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-057,Detectar gasto duplicado,M11,AT-TASK-057,EXP-06,Sistema/auditor,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-058,Importar estado bancario,M13,AT-TASK-058,BANK-01,Tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-059,Clasificar movimiento,M13,AT-TASK-059,BANK-02,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-060,Conciliar cobro,M13,AT-TASK-060,BANK-03,Sistema/tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-061,Conciliar pago,M13,AT-TASK-061,BANK-03,Sistema/tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-062,Identificar traspaso propio,M13,AT-TASK-062,BANK-04,Sistema,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-063,Registrar comisión/interés,M13,AT-TASK-063,BANK-05,Contabilidad,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-064,Investigar movimiento desconocido,M13,AT-TASK-064,BANK-06,Tesorería,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-065,Proyectar liquidez,M13,AT-TASK-065,TRE-02,Finanzas,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-066,Mapear operación a cuentas,M14,AT-TASK-066,GL-01,Sistema/contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-067,Generar póliza,M14,AT-TASK-067,GL-02,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-068,Validar partida doble,M14,AT-TASK-068,GL-03,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-069,Validar periodo/cuenta,M14,AT-TASK-069,GL-04,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-070,Contabilizar póliza,M14,AT-TASK-070,GL-05,Servicio contable,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-071,Revertir/corregir póliza,M14,AT-TASK-071,GL-06,Contador/aprobador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-072,Generar libro diario,M14,AT-TASK-072,GL-07,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-073,Generar libro mayor,M14,AT-TASK-073,GL-07,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-074,Generar balanza,M14,AT-TASK-074,GL-08,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-075,Conciliar auxiliares,M14,AT-TASK-075,GL-09,Sistema/contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-076,Registrar provisiones/devengos,M14,AT-TASK-076,GL-10,Contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-077,Calcular depreciación,M14,AT-TASK-077,ASSET-02,Sistema/contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-078,Revaluar moneda extranjera,M14,AT-TASK-078,GL-11,Contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-079,Ajustes de cierre,M14,AT-TASK-079,CLOSE-01,Contador,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-080,Consolidar entidades,M14,AT-TASK-080,CONS-01,Consolidador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-081,Bloquear periodo,M14,AT-TASK-081,CLOSE-02,Contador responsable,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-082,Actualizar calendario fiscal,M15,AT-TASK-082,TAX-01,Sistema/especialista,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-083,Recuperar CFDI,M15,AT-TASK-083,TAX-02,Contribuyente/conector,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-084,Validar CFDI,M15,AT-TASK-084,TAX-03,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-085,Monitorear cancelación/sustitución,M15,AT-TASK-085,TAX-04,Sistema/fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-086,Determinar IVA,M15,AT-TASK-086,TAX-05,Fiscal,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-087,Determinar ISR provisional,M15,AT-TASK-087,TAX-06,Motor fiscal,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-088,Determinar retenciones,M15,AT-TASK-088,TAX-07,Motor fiscal,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-089,Preparar informativas,M15,AT-TASK-089,TAX-08,Sistema/fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-090,Conciliar fiscal-contable,M15,AT-TASK-090,TAX-09,Sistema/fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-091,Preparar declaración,M15,AT-TASK-091,TAX-10,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-092,Autorizar/presentar,M15,AT-TASK-092,TAX-11,Contribuyente autorizado,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-093,Verificar acuse,M15,AT-TASK-093,TAX-12,Sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-094,Preparar/pagar impuesto,M15,AT-TASK-094,TAX-13,Tesorería autorizada,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-095,Atender requerimiento,M15,AT-TASK-095,TAX-14,Fiscal/representante,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-096,Actualizar regla normativa,M15,AT-TASK-096,RULE-01,Responsable normativo,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-097,Alta de trabajador,M16,AT-TASK-097,PAY-01,RH,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-098,Actualizar salario/contrato,M16,AT-TASK-098,PAY-02,RH,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-099,Capturar asistencia/incidencia,M16,AT-TASK-099,PAY-03,RH/jefe,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-100,Calcular percepciones,M16,AT-TASK-100,PAY-04,Motor nómina,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-101,Calcular deducciones/retenciones,M16,AT-TASK-101,PAY-05,Motor nómina,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-102,Vacaciones y aguinaldo,M16,AT-TASK-102,PAY-06,Motor nómina,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-103,Finiquito/liquidación,M16,AT-TASK-103,PAY-07,Especialista laboral,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-104,Validar corrida,M16,AT-TASK-104,PAY-08,Sistema/RH,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-105,Generar CFDI nómina,M16,AT-TASK-105,PAY-09,Nómina autorizada,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-106,Preparar dispersión,M16,AT-TASK-106,PAY-10,Tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-107,Conciliar dispersión,M16,AT-TASK-107,PAY-11,Sistema/tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-108,Preparar SUA/IMSS,M16,AT-TASK-108,PAY-12,Especialista IMSS,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-109,Conciliar cuotas/INFONAVIT,M16,AT-TASK-109,PAY-13,Nómina/tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-110,Cerrar nómina,M16,AT-TASK-110,PAY-14,Responsable nómina,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-111,Movimiento de inventario,M17,AT-TASK-111,INV-01,Almacén/POS,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-112,Conteo físico,M17,AT-TASK-112,INV-02,Almacén,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-113,Merma/devolución,M17,AT-TASK-113,INV-03,Almacén/aprobador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-114,Valuar inventario,M17,AT-TASK-114,INV-04,Motor costos,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-115,Calcular costo producción/ventas,M17,AT-TASK-115,COST-01,Contador costos,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-116,Alta activo fijo,M18,AT-TASK-116,ASSET-01,Activos,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-117,Depreciación fiscal separada,M18,AT-TASK-117,ASSET-03,Fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-118,Transferir ubicación/responsable,M18,AT-TASK-118,ASSET-04,Responsable activo,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-119,Deterioro/baja/venta,M18,AT-TASK-119,ASSET-05,Contador/valuador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-120,Crear presupuesto anual,M19,AT-TASK-120,BUD-01,Finanzas,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-121,Reservar/comprometer recurso,M19,AT-TASK-121,BUD-02,Presupuesto,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-122,Comparar presupuesto vs ejecución,M19,AT-TASK-122,BUD-03,Finanzas,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-123,Preparar estados financieros,M20,AT-TASK-123,REP-01,Contador,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-124,Preparar flujo de efectivo,M20,AT-TASK-124,REP-02,Contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-125,Analizar indicadores,M20,AT-TASK-125,REP-03,Finanzas,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-126,Ejecutar pruebas de auditoría,M21,AT-TASK-126,AUD-01,Auditor,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-127,Investigar hallazgo,M21,AT-TASK-127,AUD-02,Dueño proceso/auditor,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-128,Ejecutar checklist,M22,AT-TASK-128,CLOSE-01,Sistema/contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-129,Aprobar y bloquear periodo,M22,AT-TASK-129,CLOSE-02,Contador responsable,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-130,Cierre anual,M22,AT-TASK-130,CLOSE-03,Contador,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-131,Archivar expediente,M22,AT-TASK-131,DOC-05,Records owner,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-132,Administrar cartera multi-RFC,M23,AT-TASK-132,FIRM-01,Socio despacho,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-133,Asignar responsable y revisor,M23,AT-TASK-133,FIRM-02;SOD-01,Gerente despacho,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-134,Controlar honorarios/entregables,M23,AT-TASK-134,FIRM-03,Administración,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-135,Configurar perfil público,M24,AT-TASK-135,GOV-01,Contador gubernamental,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-136,Registrar momentos contables,M24,AT-TASK-136,GOV-02,Contabilidad pública,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-137,Preparar Cuenta Pública/informes,M24,AT-TASK-137,GOV-03,Contabilidad pública,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-138,Integrar expediente de fiscalización,M24,AT-TASK-138,GOV-04,Control público,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-139,Atender observación,M24,AT-TASK-139,GOV-05,Ente público,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-140,Aprobar perfil normativo,M01,AT-TASK-140,RULE-01;CFG-01,Contador responsable + revisor fiscal,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-141,Verificar identidad del participante,M03,AT-TASK-141,ID-01;PRIV-01,Administrador de entidad,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-142,Actualizar expediente fiscal,M03,AT-TASK-142,MDM-01;TAX-01,Contribuyente + admin fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-143,Crear formulario dinámico,M04,AT-TASK-143,INPUT-01;CFG-01,Product owner + responsable contable,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-144,Prefill de datos conocidos,M04,AT-TASK-144,PRIV-01;DATA-01,Sistema,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-145,Capturar gasto en punto de origen,M04,AT-TASK-145,DOC-01;EXP-01;INPUT-02,Empleado solicitante,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-146,Capturar recepción de bienes,M04,AT-TASK-146,PROC-03;INV-01,Almacén/receptor,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-147,Capturar incidencia de nómina,M04,AT-TASK-147,PAY-01;SOD-01,Responsable RH,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-148,Solicitar dato faltante al propietario,M04,AT-TASK-148,INPUT-03;PRIV-01,Sistema / dueño del dato,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-149,Escalar solicitud vencida,M04,AT-TASK-149,INPUT-03;WF-01,Sistema / supervisor,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-150,Confirmar veracidad de envío,M04,AT-TASK-150,PRIV-01;AUD-01,Participante,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-151,Crear paquete de decisión,M25,AT-TASK-151,DEC-01;RULE-01,Sistema,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-152,Priorizar decisiones pendientes,M25,AT-TASK-152,DEC-02,Sistema / responsable contable,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-153,Presentar alternativas y consecuencias,M25,AT-TASK-153,DEC-03;RULE-02,Sistema / analista,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-154,Solicitar aclaración o evidencia adicional,M25,AT-TASK-154,DEC-04;INPUT-03,Contador / sistema,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-155,Registrar decisión profesional,M25,AT-TASK-155,DEC-05;SOD-01;AUD-01,Contador responsable / aprobador,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-156,Escalar decisión por conflicto o umbral,M25,AT-TASK-156,DEC-06;SOD-01,Sistema / contralor,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-157,Invalidar decisión obsoleta,M25,AT-TASK-157,DEC-07;RULE-03,Sistema,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-158,Registrar fuente oficial,M26,AT-TASK-158,REG-01,Regulatory analyst,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-159,Mapear norma a control o módulo,M26,AT-TASK-159,REG-02,Especialista fiscal/jurídico,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-160,Proponer nueva regla,M26,AT-TASK-160,REG-03;SOD-01,Regulatory analyst,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-161,Revisar y aprobar regla,M26,AT-TASK-161,REG-04;SOD-01,Tax lead + legal reviewer + engineering,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-162,Ejecutar regresión de regla,M26,AT-TASK-162,REG-05,QA + accounting reviewer,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-163,Activar regla por vigencia,M26,AT-TASK-163,REG-06,Release manager + domain approver,HUMAN_DECISION_GATE,Yes: authorized professional or designated approver; reason and evidence mandatory
+TSK-164,Retirar o sustituir regla,M26,AT-TASK-164,REG-07,Regulatory owner,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-165,Resolver excepción de póliza,M14,AT-TASK-165,GL-04;AUD-02,Contador + aprobador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-166,Verificar funcionamiento del control,M21,AT-TASK-166,CTRL-01;AUD-01,Control owner + QA independiente,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-167,Comprobar segregación de funciones,M21,AT-TASK-167,SOD-01,Seguridad / auditor,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-168,Reprocesar evento fallido,M21,AT-TASK-168,INT-01;INT-02,Sistema / integración owner,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-169,Verificar fuente completa de operaciones,M22,AT-TASK-169,CLOSE-01;DATA-01,Contador responsable,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-170,Emitir paquete de cierre verificable,M22,AT-TASK-170,CLOSE-02;AUD-01,Contador + contralor,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-171,Revisar trabajo de preparador,M23,AT-TASK-171,FIRM-02;SOD-01,Revisor del despacho,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-172,Controlar momentos contables del gasto,M24,AT-TASK-172,GOV-02;RULE-01,Contador gubernamental,AUTOMATED_WITH_EXCEPTION_REVIEW,Only when checkpoint returns REVIEW/BLOCK or policy requires approval
+TSK-173,Explicar variación material,M20,AT-TASK-173,REP-03;DEC-03,Finanzas / contador,AUTOMATED_OR_GUIDED_CAPTURE,No routine gate; escalate material exception or statutory reserved act
+TSK-174,Capturar líneas de transacción,M07,AT-TASK-174,DATA-01;GL-01,Sistema + operador origen,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-175,Validar renglones contra CFDI y entrega,M09,AT-TASK-175,REV-05;TAX-09,Revenue controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-176,Comparar renglones orden-recepción-factura,M10,AT-TASK-176,AP-02;PROC-03,Sistema + compras,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-177,Mantener registro CFDI y estado,M15,AT-TASK-177,TAX-01;TAX-09,Sistema / responsable fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-178,Gestionar aviso o requerimiento de autoridad,M15,AT-TASK-178,TAX-10;WF-01,Responsable fiscal,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-179,Administrar engagement por cliente,M23,AT-TASK-179,FIRM-01;FIRM-02,Socio despacho,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-180,Programar tareas recurrentes por RFC,M23,AT-TASK-180,FIRM-01;FIRM-03,Practice manager,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-181,Controlar honorarios por servicio,M23,AT-TASK-181,FIRM-03,Administración,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-182,Administrar clasificadores presupuestarios,M24,AT-TASK-182,GOV-01;REG-02,Especialista gubernamental,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-183,Registrar eventos presupuestarios por momento,M24,AT-TASK-183,GOV-02;BUD-02,Contador gubernamental,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-184,Asignar fondos a programas,M24,AT-TASK-184,GOV-02;BUD-02,Presupuesto público,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-185,Importar lote de estado de cuenta,M13,AT-TASK-185,BANK-06;TRE-02,Treasury operator,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-186,Confirmar resultado externo de pago,M13,AT-TASK-186,TRE-01;SOD-01,Tesorería,AUTOMATED_WITH_EXCEPTION_REVIEW,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-187,Revisar impactos multiárea,M25,AT-TASK-187,DEC-01;DEC-03,Contador/contralor,HUMAN_DECISION_GATE,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-188,Revisar y decidir sobre cambio normativo,M25,AT-TASK-188,REG-04;DEC-05,Responsable normativo,HUMAN_DECISION_GATE,Required for material/ambiguous or regulated decisions; otherwise policy-based automation
+TSK-189,Crear o fusionar contraparte sin duplicados,M02,AT-TASK-189,MDM-01,Master Data Steward,AUTOMATED_WITH_EXCEPTION_REVIEW,Solo si RFC/identidad contradictorios o fusión material requiere decisión
+TSK-190,Versionar cambio de datos fiscales o bancarios,M02,AT-TASK-190,MDM-03,Master Data Steward + aprobador independiente,AUTOMATED_WITH_EXCEPTION_REVIEW,"Cambio de cuenta bancaria, RFC o dato sensible requiere aprobación independiente"
+TSK-191,Mantener catálogos y mapeos organizacionales,M02,AT-TASK-191,MDM-02,Master Data Steward,AUTOMATED_OR_GUIDED_CAPTURE,Mapeo ambiguo o cambio que afecte reportes requiere revisión
+TSK-192,"Escanear, hashear y conservar archivo original",M05,AT-TASK-192,DOC-01;DOC-05,Evidence Service,AUTOMATED_WITH_EXCEPTION_REVIEW,"Archivo sospechoso, corrupto o ilegible requiere revisión"
+TSK-193,Extraer XML/CFDI y contrastar representación PDF,M05,AT-TASK-193,DOC-02;DOC-06,Document AI + Tax Ops,AUTOMATED_WITH_EXCEPTION_REVIEW,"Diferencia de importes, emisor, receptor o UUID bloquea y escala"
+TSK-194,Relacionar documento con evento y operación correctos,M05,AT-TASK-194,DOC-03;DOC-04;DOC-06,Evidence Steward,AUTOMATED_WITH_EXCEPTION_REVIEW,Múltiples matches o contradicción requieren intervención
+TSK-195,Generar solicitud de información faltante y asignar dueño,M06,AT-TASK-195,REQ-01,Data Request Manager,AUTOMATED_WITH_EXCEPTION_REVIEW,Sin dueño autorizado no se envía; se escala a administrador
+TSK-196,Enviar recordatorios y escalar solicitud vencida,M06,AT-TASK-196,WF-01;REQ-02,Data Request Manager,AUTOMATED_WITH_EXCEPTION_REVIEW,Conflicto de privacidad o canal no autorizado requiere revisión
+TSK-197,Validar reenvío y reanudar proceso detenido,M06,AT-TASK-197,DOC-02;REQ-02,Data Request Manager + Domain Owner,AUTOMATED_WITH_EXCEPTION_REVIEW,Falta persistente o contradicción material se eleva al dueño de dominio
+TSK-198,Resolver política y ruta de aprobación de una operación,M08,AT-TASK-198,SOD-01;WF-02,Workflow Owner,AUTOMATED_WITH_EXCEPTION_REVIEW,Falta política vigente o ruta incompatible genera BLOCK
+TSK-199,Aplicar segregación y evitar autoaprobación,M08,AT-TASK-199,SOD-01,Internal Control + Workflow Engine,AUTOMATED_WITH_EXCEPTION_REVIEW,Excepción no permitida por política nunca admite override
+TSK-200,Ejecutar transición de estado y reintento de proceso,M08,AT-TASK-200,WF-01;WF-02,Workflow Engine,AUTOMATED_WITH_EXCEPTION_REVIEW,Estado desconocido o efectos externos inciertos requieren reconciliación
+TSK-201,Conciliar auxiliares AR/AP contra cuentas de control,M12,AT-TASK-201,AP-03;AP-04;AR-01,Financial Controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Diferencia material no resuelta bloquea cierre
+TSK-202,"Aplicar abono, nota de crédito o pago parcial",M12,AT-TASK-202,AR-02;AP-02,AR/AP Specialist,AUTOMATED_WITH_EXCEPTION_REVIEW,Ambigüedad de asignación o aplicación a periodo cerrado requiere revisión
+TSK-203,Monitorear antigüedad y riesgo de cartera,M12,AT-TASK-203,AR-03,Credit & Collections Owner,AUTOMATED_WITH_EXCEPTION_REVIEW,"Castigo, quita o reestructura material requiere decisión autorizada"
+TSK-204,Source Coverage Profile,M27,AT-TASK-204,UPD-01;UPD-02;UPD-03,Compliance administrator,automatic with review,Missing jurisdiction or tax scope
+TSK-205,Authority and Vendor Source Registry,M27,AT-TASK-205,UPD-01;UPD-02;UPD-03,Platform update owner,human approved setup,Unapproved or unlicensed source
+TSK-206,Source Health Monitoring,M27,AT-TASK-206,UPD-01;UPD-02;UPD-03,Platform operations,automatic,Source stale or unreachable
+TSK-207,Scheduled Source Polling,M27,AT-TASK-207,UPD-01;UPD-02;UPD-03,Platform update worker,automatic,No permitted machine-readable channel
+TSK-208,Observation Integrity,M27,AT-TASK-208,UPD-01;UPD-02;UPD-03,Platform update worker,automatic,Hash mismatch or inaccessible artifact
+TSK-209,Source Authority Classification,M27,AT-TASK-209,UPD-01;UPD-02;UPD-03,Regulatory analyst,AI assist plus review,Secondary source misclassified as law
+TSK-210,Publication and Effective-Date Resolution,M27,AT-TASK-210,UPD-01;UPD-02;UPD-03,Regulatory analyst,automatic extraction plus review,Draft/anticipated confused with published/effective
+TSK-211,Change Detection and Diff,M27,AT-TASK-211,UPD-01;UPD-02;UPD-03,Platform update worker,automatic,False change or missed attachment
+TSK-212,Update Classification,M27,AT-TASK-212,UPD-01;UPD-02;UPD-03,Regulatory/security/product analysts,AI assist plus approval,Wrong domain classification
+TSK-213,Impact Graph Traversal,M27,AT-TASK-213,UPD-01;UPD-02;UPD-03,Domain owner,automatic plus review,Affected module/client omitted
+TSK-214,Historical and Future Period Analysis,M27,AT-TASK-214,UPD-01;UPD-02;UPD-03,Accounting/tax/payroll owner,automatic plus review,Retroactive change silently rewrites history
+TSK-215,Staleness Risk Evaluation,M27,AT-TASK-215,UPD-01;UPD-02;UPD-03,Control owner,automatic,Stale parameter used in high-risk calculation
+TSK-216,Change Package Generation,M27,AT-TASK-216,UPD-01;UPD-02;UPD-03,Engineering / domain owner,automatic draft,Package lacks source lineage
+TSK-217,License and Usage Rights Check,M27,AT-TASK-217,UPD-01;UPD-02;UPD-03,Legal / procurement owner,human approval,Unlicensed NIF/IFRS text or restricted feed ingested
+TSK-218,Parameter Data Validation,M27,AT-TASK-218,UPD-01;UPD-02;UPD-03,Domain owner,deterministic plus review,Wrong unit/scope/geography
+TSK-219,Rule Regression Testing,M27,AT-TASK-219,UPD-01;UPD-02;UPD-03,QA + domain owner,automatic,Changed rule breaks prior valid cases
+TSK-220,Historical Backtesting,M27,AT-TASK-220,UPD-01;UPD-02;UPD-03,Accounting/tax/payroll owner,automatic; signoff required,Unexpected historical tax/payroll impact
+TSK-221,Shadow Execution,M27,AT-TASK-221,UPD-01;UPD-02;UPD-03,QA / platform operations,automatic,Candidate writes to production
+TSK-222,Regulatory / Professional Review,M27,AT-TASK-222,UPD-01;UPD-02;UPD-03,Authorized professional,human decision,Professional interpretation auto-approved by AI
+TSK-223,Security and Engineering Review,M27,AT-TASK-223,UPD-01;UPD-02;UPD-03,Security / engineering lead,human review,Untrusted code or vulnerable dependency deployed
+TSK-224,Effective-Date Scheduling,M27,AT-TASK-224,UPD-01;UPD-02;UPD-03,Release manager,automatic scheduling after approval,Wrong activation date/timezone
+TSK-225,Canary and Staged Rollout,M27,AT-TASK-225,UPD-01;UPD-02;UPD-03,Release manager,automated with approval,Global rollout without staged validation
+TSK-226,Post-Deployment Monitoring,M27,AT-TASK-226,UPD-01;UPD-02;UPD-03,Platform operations,automatic,Silent regression after release
+TSK-227,Rollback and Compensation,M27,AT-TASK-227,UPD-01;UPD-02;UPD-03,Release manager + domain owner,human approved except safe auto rollback,Rollback corrupts posted financial history
+TSK-228,Official Economic Parameter Updates,M27,AT-TASK-228,UPD-01;UPD-02;UPD-03,Finance / payroll / tax owner,automatic detection; approval by scope,Wrong value/zone/effective period
+TSK-229,Integration and API Lifecycle,M27,AT-TASK-229,UPD-01;UPD-02;UPD-03,Integration owner,automatic detection plus engineering review,Broken connector or silent data loss
+TSK-230,Cybersecurity and Dependency Lifecycle,M27,AT-TASK-230,UPD-01;UPD-02;UPD-03,Security owner,automatic scan plus approval,Known vulnerability remains deployed
+TSK-231,AI Model and Provider Change Management,M27,AT-TASK-231,UPD-01;UPD-02;UPD-03,AI platform owner + privacy officer,shadow test and human approval,"Model drift, data residency or retention change"
+TSK-232,Internal Policy Change Management,M27,AT-TASK-232,UPD-01;UPD-02;UPD-03,Tenant process owner,human approval,Unauthorized policy change
+TSK-233,Coverage and Freshness Reporting,M27,AT-TASK-233,UPD-01;UPD-02;UPD-03,Platform update owner,automatic,False claim of full coverage
+TSK-234,Classify onboarding pathway and cutover mode,M28,AT-TASK-234,INIT-01;INIT-02,Onboarding specialist,AUTOMATED_WITH_EXCEPTION_REVIEW,Ambigüedad legal o de fecha de corte
+TSK-235,Validar identidad legal y expediente constitutivo,M28,AT-TASK-235,INIT-02;INIT-03,Legal/tax onboarding reviewer,AUTOMATED_WITH_EXCEPTION_REVIEW,"Facultades, vigencia o documento dudoso"
+TSK-236,Verificar RFC y perfil fiscal,M28,AT-TASK-236,INIT-03;INIT-04,Tax specialist,AUTOMATED_WITH_EXCEPTION_REVIEW,Régimen/obligación no concluyente
+TSK-237,"Configurar representantes, responsables y facultades",M28,AT-TASK-237,INIT-02;INIT-23,Organization admin + reviewer,HUMAN_DECISION_GATE,Facultad legal o conflicto SoD
+TSK-238,Perfilar actividad y modelo de negocio,M28,AT-TASK-238,INIT-05,Accounting onboarding specialist,AUTOMATED_OR_GUIDED_CAPTURE,Actividad regulada o modelo complejo
+TSK-239,Definir libros y marco contable aplicable,M28,AT-TASK-239,INIT-06,Chief accountant / authorized professional,HUMAN_DECISION_GATE,Elección de marco o juicio contable
+TSK-240,Generar catálogo de cuentas inicial,M28,AT-TASK-240,INIT-07,Accounting controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Cuentas especiales o política no estándar
+TSK-241,Mapear catálogo histórico al catálogo destino,M28,AT-TASK-241,INIT-08,Migration accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Mapeo uno-a-varios o clasificación ambigua
+TSK-242,Configurar calendario y fecha de corte,M28,AT-TASK-242,INIT-09,Accounting controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Corte dentro de periodo con operaciones no conciliadas
+TSK-243,"Configurar centros, sucursales, proyectos y dimensiones",M28,AT-TASK-243,INIT-10,Finance operations admin,AUTOMATED_WITH_EXCEPTION_REVIEW,Dimensiones regulatorias o presupuestarias
+TSK-244,"Documentar capital, aportaciones y patrimonio inicial",M28,AT-TASK-244,INIT-11;INIT-21,Accountant + legal reviewer,HUMAN_DECISION_GATE,"Clasificación entre capital, deuda y aportación"
+TSK-245,Dar de alta efectivo y saldos bancarios iniciales,M28,AT-TASK-245,INIT-12,Treasury controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Saldo no soportado o cuenta no verificada
+TSK-246,Importar balanza y saldos iniciales,M28,AT-TASK-246,INIT-13;INIT-14,Migration accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,"Descuadre, cuenta sin mapeo o saldo de origen no verificable"
+TSK-247,Importar partidas abiertas de cuentas por pagar,M28,AT-TASK-247,INIT-14;INIT-15,AP accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Partidas agregadas sin detalle o duplicadas
+TSK-248,Importar partidas abiertas de cuentas por cobrar,M28,AT-TASK-248,INIT-14;INIT-16,AR accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Saldos sin documento o aplicación no explicada
+TSK-249,Levantar inventario físico inicial,M28,AT-TASK-249,INIT-17;INIT-14,Inventory controller,AUTOMATED_WITH_EXCEPTION_REVIEW,"Diferencia física, costo sin soporte o lote no identificado"
+TSK-250,Importar registro de activos y depreciación acumulada,M28,AT-TASK-250,INIT-18;INIT-14,Fixed asset accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Costo/dep acumulada/valor neto no concilian
+TSK-251,Importar deudas y financiamientos,M28,AT-TASK-251,INIT-19;INIT-14,Treasury/accounting controller,HUMAN_DECISION_GATE,Condiciones contractuales ambiguas
+TSK-252,Importar saldos laborales y de nómina,M28,AT-TASK-252,INIT-20;INIT-14,Payroll lead,HUMAN_DECISION_GATE,"Antigüedad, base salarial o pasivo laboral incierto"
+TSK-253,Importar posiciones fiscales y atributos fiscales,M28,AT-TASK-253,INIT-22;INIT-14,Tax lead,HUMAN_DECISION_GATE,Atributo fiscal sin evidencia o vigencia incierta
+TSK-254,"Registrar prepagados, devengos, provisiones, diferidos y arrendamientos",M28,AT-TASK-254,INIT-14;INIT-24,Accounting controller,HUMAN_DECISION_GATE,Estimación o tratamiento contable material
+TSK-255,Archivar histórico documental y contable,M28,AT-TASK-255,INIT-25,Records/data migration owner,AUTOMATED_WITH_EXCEPTION_REVIEW,"Archivo incompleto, ilegible o sin procedencia"
+TSK-256,Validar y deduplicar migración histórica,M28,AT-TASK-256,INIT-25;INIT-26,Data migration lead,AUTOMATED_WITH_EXCEPTION_REVIEW,Duplicados o colisiones no resueltos
+TSK-257,Conciliar balanza con auxiliares de apertura,M28,AT-TASK-257,INIT-14,Chief accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Diferencia no explicada
+TSK-258,Conciliar apertura con evidencia externa y declaraciones,M28,AT-TASK-258,INIT-12;INIT-22;INIT-14,Controller + tax lead,HUMAN_DECISION_GATE,Diferencia con fuente externa o declaración
+TSK-259,Ejecutar periodo paralelo / dry run,M28,AT-TASK-259,INIT-24;INIT-26,QA + accounting controller,AUTOMATED_WITH_EXCEPTION_REVIEW,Desviación material o cobertura incompleta
+TSK-260,Generar informe de preparación para operar,M28,AT-TASK-260,INIT-23;INIT-26,Onboarding owner,AUTOMATED_WITH_EXCEPTION_REVIEW,Cualquier gate crítico abierto
+TSK-261,Aprobar corte y asiento de apertura,M28,AT-TASK-261,INIT-13;INIT-23;INIT-25,Authorized accountant/controller,HUMAN_DECISION_GATE,Aprobación de saldos y criterio profesional
+TSK-262,Activar entidad y habilitar operación diaria,M28,AT-TASK-262,INIT-26,Accounting controller + platform admin,HUMAN_DECISION_GATE,"Bloqueos legales, fiscales, de control o conectividad"
+TSK-263,Monitorear primer ciclo y primer cierre,M28,AT-TASK-263,INIT-26;INIT-14,Chief accountant + internal control,AUTOMATED_WITH_EXCEPTION_REVIEW,"Excepción material, no conciliación o perfil mal configurado"
+TSK-264,Construir matriz de obligaciones aplicables por entidad y jurisdicción,M28,AT-TASK-264,INIT-27,Tax & regulatory onboarding lead,AUTOMATED_WITH_EXCEPTION_REVIEW,"Obligación condicional, actividad regulada o fuente no concluyente"
+TSK-265,"Registrar inscripciones, certificados, permisos y altas externas",M28,AT-TASK-265,INIT-28,Legal/tax/compliance onboarding owner,HUMAN_DECISION_GATE,"Acto externo, representación, expiración o facultad no verificable"
+TSK-266,Mapear los flujos operativos y canales económicos del negocio,M28,AT-TASK-266,INIT-29,Finance operations architect + chief accountant,AUTOMATED_WITH_EXCEPTION_REVIEW,Flujo no identificado o reconocimiento contable/fiscal ambiguo
+TSK-267,"Configurar y probar facturación, cobro y emisión de comprobantes",M28,AT-TASK-267,INIT-30,Tax lead + billing owner,HUMAN_DECISION_GATE,"Certificado, regla fiscal o prueba de emisión no concluyente"
+TSK-268,Conectar fuentes operativas y demostrar completitud de feeds,M28,AT-TASK-268,INIT-31,Integration owner + controller,AUTOMATED_WITH_EXCEPTION_REVIEW,"Feed sin continuidad, duplicados, huecos o diferencias de totales"

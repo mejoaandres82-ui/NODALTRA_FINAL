@@ -1,0 +1,42 @@
+version: 1.0.0
+status: proposed-policy
+principles:
+  llm_is_not_source_of_truth: true
+  model_confidence_alone_never_authorizes: true
+  deterministic_rules_for_final_calculations: true
+  source_provenance_required: true
+  fail_closed_for_critical_controls: true
+tiers:
+  A0:
+    name: capture_and_prepare
+    permitted: [extract, classify, summarize, request_missing_data]
+    financial_effect: none
+    requirements: [valid_identity, safe_file, provenance]
+  A1:
+    name: routine_low_risk
+    permitted: [automatic_validation, deterministic_mapping]
+    requirements: [complete_evidence, approved_rule, no_exception, reversible, class_specific_evaluation]
+  A2:
+    name: limited_auto_post
+    permitted: [auto_post_approved_low_risk_classes]
+    requirements: [A1, approved_posting_policy, materiality_limit, all_invariants_pass, audit_event, post_control_sampling, kill_switch]
+  B:
+    name: assisted_review
+    permitted: [prepare_recommendation, prepare_journal, calculate_scenario]
+    approval: human_before_posting
+  C:
+    name: high_impact
+    examples: [tax_filing, payment_release, beneficiary_change, material_adjustment, opening_balance, period_close, rule_activation]
+    approval: human_required
+    step_up_auth: required
+    second_approval: according_to_policy
+  D:
+    name: prohibited_ai_actions
+    prohibited: [sign_with_efirma, autonomously_submit_final_return, release_bank_transfer, self_approve, alter_posted_journal, delete_audit_evidence, change_own_permissions, change_own_thresholds]
+metrics:
+  evaluate_by: [model_version, prompt_version, tenant_profile, operation_class, field, severity]
+  require: [precision, recall, false_acceptance_rate, false_rejection_rate, abstention_rate, override_rate, reversal_rate, drift]
+  no_global_confidence_threshold: true
+  independent_holdout: required
+  shadow_mode_before_auto_post: required
+  critical_false_acceptance_tolerance: zero_in_release_suite

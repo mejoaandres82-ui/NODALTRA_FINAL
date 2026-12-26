@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Update Source Observation",
+  "type": "object",
+  "required": [
+    "source_id",
+    "observed_at",
+    "content_hash",
+    "publication_status",
+    "canonical_url"
+  ],
+  "properties": {
+    "source_id": {
+      "type": "string"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "published_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "effective_from": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "effective_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "publication_status": {
+      "enum": [
+        "DRAFT",
+        "ANTICIPATED",
+        "PUBLISHED",
+        "EFFECTIVE",
+        "REPEALED",
+        "WITHDRAWN",
+        "UNKNOWN"
+      ]
+    },
+    "canonical_url": {
+      "type": "string",
+      "format": "uri"
+    }
+  },
+  "additionalProperties": true
+}

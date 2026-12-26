@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.example/schemas/security-event.schema.json",
+  "title": "NODALTRA Security Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "environment",
+    "actor",
+    "scope",
+    "action",
+    "outcome",
+    "severity",
+    "trace_id",
+    "schema_version"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "ACCESS_GRANTED",
+        "ACCESS_DENIED",
+        "PRIVILEGED_SESSION_OPENED",
+        "PRIVILEGED_SESSION_CLOSED",
+        "DATA_EXPORT_STARTED",
+        "DATA_EXPORT_COMPLETED",
+        "KEY_ROTATED",
+        "SECURITY_INCIDENT_OPENED",
+        "SECURITY_INCIDENT_UPDATED",
+        "SECURITY_INCIDENT_CLOSED",
+        "CONTROL_FAILED",
+        "CROSS_TENANT_ATTEMPT",
+        "BACKUP_COMPLETED",
+        "RESTORE_TEST_COMPLETED"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "dev",
+        "test",
+        "staging",
+        "production"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actor_type",
+        "actor_id"
+      ],
+      "properties": {
+        "actor_type": {
+          "type": "string",
+          "enum": [
+            "user",
+            "service",
+            "system",
+            "vendor"
+          ]
+        },
+        "actor_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string"
+        },
+        "authentication_strength": {
+          "type": "string"
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "organization_id"
+      ],
+      "properties": {
+        "organization_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "legal_entity_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "tenant_scope": {
+          "type": "string",
+          "enum": [
+            "tenant",
+            "global",
+            "platform"
+          ]
+        }
+      }
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "object_ref": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "SUCCESS",
+        "DENIED",
+        "FAILED",
+        "PENDING"
+      ]
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "INFO",
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ]
+    },
+    "reason_code": {
+      "type": "string"
+    },
+    "trace_id": {
+      "type": "string",
+      "minLength": 8
+    },
+    "policy_version": {
+      "type": "string"
+    },
+    "evidence_ref": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    }
+  }
+}

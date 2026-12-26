@@ -1,0 +1,22 @@
+﻿schema_name,table_name,purpose,key_fields,security_and_integrity_notes
+security,data_inventory,"Data categories, elements, purposes, legal role, sensitivity, retention","organization_id, data_domain, purpose_id, classification, retention_policy_id",Restricted access; RLS if tenant-specific
+security,processing_activities,"Processing purposes, controller/processor roles, systems, recipients","organization_id, activity_id, role, source, destination, legal_basis_ref",RLS; auditable versioned records
+security,asset_register,"Applications, databases, buckets, workers, integrations, endpoints, owners","asset_id, owner, environment, data_class, criticality, vendor",Internal global/tenant-scoped as appropriate
+security,threat_assessments,Threat models and residual risks,"assessment_id, asset_id, threat_id, likelihood, impact, owner, status",Versioned; approval required for residual critical risk
+security,access_reviews,Access grants and recertification evidence,"principal_id, scope, role, granted_by, expires_at, reviewed_at",Append-only history
+security,privileged_sessions,JIT support/admin sessions,"actor_id, tenant_id, reason, ticket_id, approved_by, expires_at",No secret/session token stored
+security,security_events,Security event ledger,"event_id, tenant_id, actor_id, action, object_ref, outcome, trace_id",Append-only; sensitive payload redacted
+security,security_incidents,Incident case and severity,"incident_id, tenant_id, severity, detected_at, confirmed_at, status, owner",Restricted; evidence chain
+security,incident_actions,Containment/remediation/notification log,"incident_id, action, actor, timestamp, evidence_ref",Append-only
+security,subprocessors,Vendor/service data processing register,"vendor_id, service, purpose, data_classes, region, dpa_status, review_date",Global vendor record; tenant associations separately
+security,key_registry,"Key metadata, purpose and lifecycle","key_ref, kms_provider, scope, version, status, rotation_due",Never store raw key material
+security,backup_runs,Backup metadata and integrity results,"backup_id, system, scope, encrypted, immutable, checksum, completed_at",Restricted; no backup content in table
+security,restore_tests,Restore drill results and RPO/RTO measured,"test_id, backup_id, rpo_observed, rto_observed, reconciliation_status",Evidence immutable
+security,privacy_requests,ARCO/retention/correction/erasure requests,"request_id, requester, request_type, verification, legal_hold, outcome",Restricted and purpose limited
+assurance,assurance_claims,Claims such as tenant isolation or posting integrity,"claim_id, scope, owner, status, valid_from, valid_to",Each claim links to evidence
+assurance,assurance_evidence,Evidence items for claims and controls,"evidence_id, claim_id, artifact_hash, source, collected_at, reviewer",Append-only; immutable reference
+assurance,control_execution_runs,Control tests and actual execution outcomes,"run_id, control_id, result, environment, build, rule_version, evidence_ref",RLS/retention according to tenant
+assurance,test_runs,Automated/manual test executions,"run_id, test_id, suite, build, result, started_at, completed_at",Append-only result history
+assurance,release_assessments,Release gate decisions,"release_id, gate_id, status, exceptions, approver, evidence_bundle",No release without signed gates
+assurance,model_evaluations,AI model/use-case performance,"model_id, version, dataset, task_class, precision, recall, false_acceptance, reviewer",Tenant data not reused without authorization
+assurance,reconciliation_runs,Independent reconciliation evidence,"run_id, scope, source_a, source_b, difference_count, resolution_state",Evidence and source snapshots linked

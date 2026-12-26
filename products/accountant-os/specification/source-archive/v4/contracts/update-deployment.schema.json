@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Update Deployment",
+  "type": "object",
+  "required": [
+    "package_id",
+    "environment",
+    "rollout_strategy",
+    "effective_at",
+    "rollback_reference"
+  ],
+  "properties": {
+    "package_id": {
+      "type": "string"
+    },
+    "environment": {
+      "enum": [
+        "sandbox",
+        "staging",
+        "canary",
+        "production"
+      ]
+    },
+    "rollout_strategy": {
+      "enum": [
+        "manual",
+        "single_tenant_canary",
+        "cohort",
+        "gradual",
+        "emergency_patch"
+      ]
+    },
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rollback_reference": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

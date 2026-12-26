@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nodaltra.example/decision-case.schema.json",
+  "title": "DecisionCase",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_case_id",
+    "organization_id",
+    "legal_entity_id",
+    "decision_type",
+    "status",
+    "question",
+    "summary",
+    "priority",
+    "evidence_snapshot_hash",
+    "rule_refs",
+    "impact",
+    "alternatives",
+    "required_authority"
+  ],
+  "properties": {
+    "decision_case_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "legal_entity_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "transaction_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "decision_type": {
+      "enum": [
+        "accounting_treatment",
+        "tax_treatment",
+        "materiality",
+        "impairment",
+        "provision_estimate",
+        "payment_release",
+        "declaration_release",
+        "period_close",
+        "policy_exception",
+        "other"
+      ]
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "awaiting_information",
+        "ready_for_review",
+        "in_review",
+        "decided",
+        "stale",
+        "escalated",
+        "closed"
+      ]
+    },
+    "question": {
+      "type": "string",
+      "minLength": 8
+    },
+    "summary": {
+      "type": "string"
+    },
+    "priority": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "evidence_snapshot_hash": {
+      "type": "string",
+      "minLength": 32
+    },
+    "rule_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "rule_key",
+          "version",
+          "source_id",
+          "source_locator",
+          "effective_date"
+        ],
+        "properties": {
+          "rule_key": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_locator": {
+            "type": "string"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    },
+    "impact": {
+      "type": "object",
+      "required": [
+        "financial",
+        "tax",
+        "cash",
+        "period"
+      ],
+      "properties": {
+        "financial": {
+          "type": "object"
+        },
+        "tax": {
+          "type": "object"
+        },
+        "cash": {
+          "type": "object"
+        },
+        "period": {
+          "type": "object"
+        }
+      }
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "option_id",
+          "description",
+          "consequences"
+        ],
+        "properties": {
+          "option_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "consequences": {
+            "type": "object"
+          },
+          "requires_authority": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_authority": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "decided_by": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "decision_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "decided_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    }
+  }
+}

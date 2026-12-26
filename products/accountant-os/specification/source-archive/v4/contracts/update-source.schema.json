@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Update Source Registry Entry",
+  "type": "object",
+  "required": [
+    "source_id",
+    "authority_tier",
+    "category",
+    "canonical_url",
+    "polling_cadence",
+    "license_status",
+    "enabled"
+  ],
+  "properties": {
+    "source_id": {
+      "type": "string",
+      "minLength": 3
+    },
+    "authority_tier": {
+      "enum": [
+        "A1_PRIMARY_LEGAL",
+        "A2_OFFICIAL_AUTHORITY",
+        "A3_LICENSED_STANDARD",
+        "B1_VENDOR",
+        "B2_SECURITY_ADVISORY",
+        "C_SECONDARY_SIGNAL",
+        "I_INTERNAL_POLICY"
+      ]
+    },
+    "category": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "canonical_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "polling_cadence": {
+      "type": "string"
+    },
+    "license_status": {
+      "enum": [
+        "public",
+        "licensed",
+        "restricted",
+        "unknown",
+        "internal"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

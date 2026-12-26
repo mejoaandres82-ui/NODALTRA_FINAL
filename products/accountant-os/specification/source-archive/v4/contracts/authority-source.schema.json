@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuthoritySource",
+  "type": "object",
+  "required": [
+    "authority_code",
+    "title",
+    "source_type",
+    "jurisdiction",
+    "source_url",
+    "retrieved_at",
+    "content_hash",
+    "license_status",
+    "verification_status"
+  ],
+  "properties": {
+    "authority_code": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "source_type": {
+      "enum": [
+        "law",
+        "regulation",
+        "administrative_rule",
+        "technical_standard",
+        "licensed_standard",
+        "official_guidance",
+        "internal_policy",
+        "contract"
+      ]
+    },
+    "jurisdiction": {
+      "type": "string"
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "published_on": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "retrieved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "content_hash": {
+      "type": "string"
+    },
+    "effective_from": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "effective_to": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "license_status": {
+      "enum": [
+        "public",
+        "licensed",
+        "restricted",
+        "unknown"
+      ]
+    },
+    "verification_status": {
+      "enum": [
+        "unverified",
+        "verified",
+        "superseded"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CheckpointResult",
+  "type": "object",
+  "required": [
+    "checkpoint_id",
+    "transaction_id",
+    "status",
+    "severity",
+    "rule_refs",
+    "evidence_refs",
+    "reason_code",
+    "evaluated_at"
+  ],
+  "properties": {
+    "checkpoint_id": {
+      "type": "string"
+    },
+    "transaction_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "warn",
+        "review",
+        "block",
+        "not_applicable"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "rule_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reason_code": {
+      "type": "string"
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "requires_human_review": {
+      "type": "boolean"
+    },
+    "blocking": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false
+}

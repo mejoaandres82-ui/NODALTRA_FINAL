@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Journal Entry Draft",
+  "type": "object",
+  "required": [
+    "organization_id",
+    "legal_entity_id",
+    "period_id",
+    "transaction_id",
+    "entry_date",
+    "currency_code",
+    "description",
+    "lines",
+    "posting_key",
+    "rule_snapshot",
+    "source_snapshot_hash"
+  ],
+  "properties": {
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "legal_entity_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "period_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "transaction_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entry_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "currency_code": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "posting_key": {
+      "type": "string"
+    },
+    "rule_snapshot": {
+      "type": "object"
+    },
+    "source_snapshot_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "account_id",
+          "debit",
+          "credit",
+          "currency_code"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "debit": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,6})?$"
+          },
+          "credit": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,6})?$"
+          },
+          "currency_code": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "transaction_currency_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transaction_debit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transaction_credit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exchange_rate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

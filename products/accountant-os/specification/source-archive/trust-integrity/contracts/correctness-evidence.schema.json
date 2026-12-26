@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.example/schemas/correctness-evidence.schema.json",
+  "title": "Correctness Evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evidence_id",
+    "organization_id",
+    "operation_id",
+    "evidence_type",
+    "source",
+    "verification",
+    "rule_snapshot",
+    "result",
+    "trace_id",
+    "created_at"
+  ],
+  "properties": {
+    "evidence_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "evidence_type": {
+      "type": "string",
+      "enum": [
+        "SOURCE_DOCUMENT",
+        "STRUCTURED_SOURCE",
+        "HUMAN_CONFIRMATION",
+        "AUTHORITY_RESPONSE",
+        "BANK_CONFIRMATION",
+        "RECONCILIATION",
+        "GOLDEN_RESULT",
+        "APPROVAL"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_type",
+        "source_ref",
+        "content_hash"
+      ],
+      "properties": {
+        "source_type": {
+          "type": "string"
+        },
+        "source_ref": {
+          "type": "string"
+        },
+        "content_hash": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "method",
+        "verified_at"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "UNVERIFIED",
+            "VERIFIED",
+            "REJECTED",
+            "REVIEW"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "verified_by": {
+          "type": "string"
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "confidence_metric": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "rule_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_set_id",
+        "version",
+        "effective_at"
+      ],
+      "properties": {
+        "rule_set_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "effective_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source_ref": {
+          "type": "string"
+        }
+      }
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "WARN",
+        "REVIEW",
+        "BLOCK"
+      ]
+    },
+    "trace_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

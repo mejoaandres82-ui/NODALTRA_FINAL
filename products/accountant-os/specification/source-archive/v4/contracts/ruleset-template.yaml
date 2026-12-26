@@ -1,0 +1,55 @@
+rule_key: MX.TAX.EXAMPLE.001
+version: 1.0.0
+jurisdiction: MX-FEDERAL
+domain: tax
+source:
+  authority: SAT/DOF
+  title: Replace with exact official source title
+  url: https://www.dof.gob.mx/
+  locator: Replace with exact article/rule/paragraph
+  publication_date: null
+  retrieved_at: null
+  content_hash_sha256: null
+  verification_status: pending
+  license_status: public_or_licensed_as_applicable
+effective_from: null
+effective_to: null
+applicability:
+  entity_profiles: []
+  regimes: []
+  event_types: []
+  conditions: []
+inputs:
+  schema_ref: contracts/schemas/replace-input.schema.json
+  required_sources: []
+preconditions: []
+logic:
+  engine: deterministic-dsl
+  expression: null
+  external_code: prohibited_without_review
+outputs:
+  schema_ref: contracts/schemas/replace-output.schema.json
+rounding:
+  currency_precision: 2
+  mode: explicit_and_source_supported
+tests:
+  positive: []
+  negative: []
+  boundaries: []
+  effective_date: []
+  regression: []
+approvals:
+  domain_review: null
+  legal_tax_review: null
+  engineering_review: null
+  release_approval: null
+lifecycle: draft
+activation_guard:
+  source_verified: false
+  tests_passed: false
+  required_approvals_complete: false
+  signed_release_artifact: null
+notes:
+  - AI may propose a rule draft but cannot activate it.
+  - Historical executions retain their original rule/configuration snapshot.
+  - No hardcoded rates, thresholds or dates without source and effective period.

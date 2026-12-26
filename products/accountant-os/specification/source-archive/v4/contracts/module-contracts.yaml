@@ -1,0 +1,1971 @@
+contracts:
+- module_key: M01
+  name: Entity & Accounting Configuration
+  version: 1.0.0-draft
+  domain: Core
+  purpose: Legal entities, profiles, accounting/tax setup, periods, currencies, dimensions
+  inputs:
+  - Legal documents
+  - CSF
+  - authorized policies
+  outputs:
+  - Versioned entity configuration
+  dependencies:
+  - Master data
+  - governance
+  - workflow
+  invariants:
+  - Entity and period are valid before processing
+  accountable_owner: Admin + accounting controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M01
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-001
+  - AT-TASK-002
+  - AT-TASK-003
+  - AT-TASK-004
+  - AT-TASK-005
+  - AT-TASK-006
+  - AT-TASK-007
+  - AT-TASK-008
+  - AT-TASK-009
+  - AT-TASK-140
+  control_test_ids:
+  - AT-CONTROL-001
+  - AT-CONTROL-091
+  - AT-CONTROL-092
+  api_routes:
+  - /entities
+  - /entities/{entityId}
+  data_domains:
+  - tenancy
+  - config
+  - accounting
+  published_events:
+  - entity.configuration.versioned
+  consumed_events: []
+- module_key: M02
+  name: Master Data Management
+  version: 1.0.0-draft
+  domain: Core
+  purpose: Counterparties, employees, items, accounts and reference catalogs
+  inputs:
+  - Participant
+  - supplier
+  - customer and employee data
+  outputs:
+  - Canonical
+  - versioned master records
+  dependencies:
+  - Identity
+  - intake
+  - operations
+  invariants:
+  - No ambiguous duplicate master record
+  accountable_owner: Master data steward
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M02
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-189
+  - AT-TASK-190
+  - AT-TASK-191
+  control_test_ids:
+  - AT-CONTROL-014
+  - AT-CONTROL-089
+  - AT-CONTROL-156
+  api_routes:
+  - /counterparties
+  - /counterparties/{counterpartyId}
+  - /counterparties/{counterpartyId}/change-requests
+  - /counterparties/{counterpartyId}/versions
+  data_domains:
+  - master
+  - accounting
+  published_events:
+  - master_data.updated
+  consumed_events: []
+- module_key: M03
+  name: Participant Identity & Access
+  version: 1.0.0-draft
+  domain: Input
+  purpose: Contributor identity, memberships, scoped roles and MFA
+  inputs:
+  - Invitation
+  - authentication and authority evidence
+  outputs:
+  - Verified participant with scoped permissions
+  dependencies:
+  - Organization
+  - privacy
+  - workflow
+  invariants:
+  - Identity and organization scope must be validated
+  accountable_owner: IAM owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M03
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-010
+  - AT-TASK-011
+  - AT-TASK-012
+  - AT-TASK-013
+  - AT-TASK-141
+  - AT-TASK-142
+  control_test_ids:
+  - AT-CONTROL-002
+  - AT-CONTROL-003
+  - AT-CONTROL-004
+  - AT-CONTROL-005
+  - AT-CONTROL-088
+  api_routes:
+  - /participants
+  - /participants/{participantId}/profile
+  data_domains:
+  - identity
+  published_events:
+  - participant.invited
+  - participant.profile.versioned
+  consumed_events: []
+- module_key: M04
+  name: Dynamic Intake & Forms
+  version: 1.0.0-draft
+  domain: Input
+  purpose: Forms, required fields, prefill and data provenance
+  inputs:
+  - Transaction type
+  - participant profile and schema
+  outputs:
+  - Validated submission with source for every field
+  dependencies:
+  - M03
+  - documents
+  - operations
+  invariants:
+  - Required fields are contextual, not arbitrary
+  accountable_owner: Input product owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M04
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-014
+  - AT-TASK-015
+  - AT-TASK-016
+  - AT-TASK-017
+  - AT-TASK-018
+  - AT-TASK-019
+  - AT-TASK-020
+  - AT-TASK-021
+  - AT-TASK-022
+  - AT-TASK-023
+  - AT-TASK-024
+  - AT-TASK-143
+  - AT-TASK-144
+  - AT-TASK-145
+  - AT-TASK-146
+  - AT-TASK-147
+  - AT-TASK-148
+  - AT-TASK-149
+  - AT-TASK-150
+  control_test_ids:
+  - AT-CONTROL-011
+  - AT-CONTROL-075
+  - AT-CONTROL-076
+  - AT-CONTROL-077
+  - AT-CONTROL-078
+  - AT-CONTROL-079
+  api_routes:
+  - /intake/forms/{formKey}
+  - /intake/submissions
+  data_domains:
+  - intake
+  published_events:
+  - intake.request.created
+  - intake.submission.received
+  - intake.requirement.missing
+  - intake.requirement.fulfilled
+  consumed_events:
+  - participant.profile.versioned
+- module_key: M05
+  name: Document Intelligence & Evidence
+  version: 1.0.0-draft
+  domain: Input
+  purpose: Upload, malware check, hash, OCR/XML, classification and relations
+  inputs:
+  - Photo
+  - PDF
+  - XML
+  - bank file
+  - spreadsheet
+  - contract
+  outputs:
+  - Immutable original plus structured extraction
+  dependencies:
+  - M04
+  - master data
+  - event core
+  invariants:
+  - Extracted data never replaces source evidence
+  accountable_owner: Document owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M05
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-192
+  - AT-TASK-193
+  - AT-TASK-194
+  control_test_ids:
+  - AT-CONTROL-006
+  - AT-CONTROL-007
+  - AT-CONTROL-008
+  - AT-CONTROL-009
+  - AT-CONTROL-010
+  - AT-CONTROL-157
+  api_routes:
+  - /documents/upload-intents
+  - /documents/{documentId}/link
+  - /documents/{documentId}/verify
+  data_domains:
+  - documents
+  published_events:
+  - document.received
+  - document.verified
+  - document.rejected
+  consumed_events:
+  - intake.submission.received
+- module_key: M06
+  name: Data Request & Follow-up
+  version: 1.0.0-draft
+  domain: Input
+  purpose: Missing data, ownership, reminders and escalation
+  inputs:
+  - Failed checkpoint and missing requirements
+  outputs:
+  - Resolved requirement or escalated case
+  dependencies:
+  - M04
+  - workflow
+  - participants
+  invariants:
+  - Every requested field has a responsible owner
+  accountable_owner: Data steward
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M06
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-195
+  - AT-TASK-196
+  - AT-TASK-197
+  control_test_ids: []
+  api_routes:
+  - /data-requests
+  - /data-requests/{requestId}/assign
+  - /data-requests/{requestId}/complete
+  - /intake/requests/{requestId}/remind
+  data_domains:
+  - intake
+  - workflow
+  published_events:
+  - intake.requirement.missing
+  - intake.requirement.fulfilled
+  consumed_events:
+  - intake.requirement.missing
+- module_key: M07
+  name: Economic Operations Core
+  version: 1.0.0-draft
+  domain: Core
+  purpose: Economic event, transaction, lifecycle and evidence graph
+  inputs:
+  - Validated evidence and normalized external events
+  outputs:
+  - Canonical event and transaction
+  dependencies:
+  - All execution modules
+  invariants:
+  - One event/transaction identity, no double posting
+  accountable_owner: Accounting architect
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M07
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-174
+  control_test_ids:
+  - AT-CONTROL-012
+  - AT-CONTROL-013
+  - AT-CONTROL-021
+  - AT-CONTROL-022
+  - AT-CONTROL-023
+  - AT-CONTROL-024
+  - AT-CONTROL-065
+  - AT-CONTROL-066
+  - AT-CONTROL-067
+  - AT-CONTROL-068
+  - AT-CONTROL-069
+  - AT-CONTROL-086
+  - AT-CONTROL-087
+  - AT-CONTROL-093
+  - AT-CONTROL-094
+  api_routes:
+  - /exceptions/{exceptionId}/resolve
+  - /transactions
+  - /transactions/{transactionId}/complete
+  - /transactions/{transactionId}/validate
+  data_domains:
+  - operations
+  published_events:
+  - economic_event.created
+  - transaction.created
+  - transaction.validated
+  consumed_events:
+  - document.verified
+  - intake.requirement.fulfilled
+- module_key: M08
+  name: Workflow & Approval Engine
+  version: 1.0.0-draft
+  domain: Execution/Control
+  purpose: Tasks, approval policies, SoD and durable states
+  inputs:
+  - Transaction
+  - risk
+  - policy and authority matrix
+  outputs:
+  - Authorized/denied workflow decision
+  dependencies:
+  - Core
+  - controls
+  - identity
+  invariants:
+  - No self-approval or unauthorized transition
+  accountable_owner: Workflow owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M08
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-198
+  - AT-TASK-199
+  - AT-TASK-200
+  control_test_ids:
+  - AT-CONTROL-090
+  - AT-CONTROL-148
+  - AT-CONTROL-160
+  api_routes:
+  - /approvals/{approvalId}/decision
+  - /transactions/{transactionId}/workflow
+  - /workflows/{workflowId}/transitions
+  data_domains:
+  - workflow
+  published_events:
+  - workflow.task.assigned
+  - workflow.approved
+  consumed_events:
+  - transaction.validated
+  - decision.approved
+- module_key: M09
+  name: Revenue-to-Cash
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Sales, invoices, revenue recognition, receivables and collection
+  inputs:
+  - POS
+  - order
+  - service acceptance
+  - CFDI and receipts
+  outputs:
+  - Revenue transaction
+  - receivable and settlement
+  dependencies:
+  - Core
+  - tax
+  - GL
+  - treasury
+  invariants:
+  - Invoice, revenue recognition and cash are separate facts
+  accountable_owner: Revenue accounting owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M09
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-025
+  - AT-TASK-026
+  - AT-TASK-027
+  - AT-TASK-028
+  - AT-TASK-029
+  - AT-TASK-030
+  - AT-TASK-031
+  - AT-TASK-032
+  - AT-TASK-033
+  - AT-TASK-034
+  - AT-TASK-035
+  - AT-TASK-175
+  control_test_ids:
+  - AT-CONTROL-096
+  api_routes:
+  - /sales/documents
+  - /sales/documents/{documentId}/credit-notes
+  - /sales/documents/{documentId}/issue
+  data_domains:
+  - sales
+  - receivables
+  published_events:
+  - sales.document.issued
+  - receivable.created
+  - receivable.payment.applied
+  consumed_events:
+  - transaction.validated
+- module_key: M10
+  name: Procure-to-Pay
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Request, quote, PO, receipt, invoice match and payment request
+  inputs:
+  - Purchase request
+  - contracts
+  - delivery and CFDI
+  outputs:
+  - Payable
+  - liability
+  - evidence and payment request
+  dependencies:
+  - Core
+  - budget
+  - AP
+  - treasury
+  - GL
+  invariants:
+  - Three-way match or documented exception
+  accountable_owner: Procurement controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M10
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-036
+  - AT-TASK-037
+  - AT-TASK-038
+  - AT-TASK-039
+  - AT-TASK-040
+  - AT-TASK-041
+  - AT-TASK-042
+  - AT-TASK-043
+  - AT-TASK-044
+  - AT-TASK-045
+  - AT-TASK-046
+  - AT-TASK-047
+  - AT-TASK-048
+  - AT-TASK-049
+  - AT-TASK-176
+  control_test_ids:
+  - AT-CONTROL-015
+  - AT-CONTROL-016
+  - AT-CONTROL-017
+  - AT-CONTROL-018
+  - AT-CONTROL-019
+  - AT-CONTROL-020
+  api_routes:
+  - /procurement/orders
+  - /procurement/orders/{orderId}/confirm-receipt
+  - /procurement/requests
+  data_domains:
+  - procurement
+  - payables
+  published_events:
+  - purchase.request.created
+  - purchase.order.approved
+  - goods.receipt.confirmed
+  - payable.created
+  consumed_events:
+  - transaction.validated
+- module_key: M11
+  name: Expense & Reimbursement
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Business purpose, policy, receipt, travel and reimbursement
+  inputs:
+  - Photo
+  - employee
+  - card or expense statement
+  outputs:
+  - Approved expense and payable/reimbursement
+  dependencies:
+  - Input
+  - AP
+  - tax
+  - payroll/treasury
+  invariants:
+  - Business purpose and evidence meet policy
+  accountable_owner: Expense owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M11
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-050
+  - AT-TASK-051
+  - AT-TASK-052
+  - AT-TASK-053
+  - AT-TASK-054
+  - AT-TASK-055
+  - AT-TASK-056
+  - AT-TASK-057
+  control_test_ids:
+  - AT-CONTROL-029
+  - AT-CONTROL-030
+  - AT-CONTROL-101
+  - AT-CONTROL-102
+  - AT-CONTROL-103
+  - AT-CONTROL-104
+  api_routes:
+  - /expenses/submissions
+  data_domains:
+  - expenses
+  published_events:
+  - expense.submitted
+  - expense.approved
+  - expense.reimbursed
+  consumed_events:
+  - transaction.created
+- module_key: M12
+  name: Accounts Receivable & Payable
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Open items, ageing, allocation and statements
+  inputs:
+  - Posted sales/purchase transactions and settlements
+  outputs:
+  - Subledger balances and applications
+  dependencies:
+  - GL
+  - sales
+  - procurement
+  - treasury
+  invariants:
+  - Subledger reconciles to control account
+  accountable_owner: AR/AP controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M12
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-201
+  - AT-TASK-202
+  - AT-TASK-203
+  control_test_ids:
+  - AT-CONTROL-025
+  - AT-CONTROL-026
+  - AT-CONTROL-027
+  - AT-CONTROL-028
+  - AT-CONTROL-097
+  - AT-CONTROL-099
+  - AT-CONTROL-100
+  - AT-CONTROL-161
+  api_routes:
+  - /payables
+  - /payables/{payableId}/schedule
+  - /receivables
+  - /receivables/{receivableId}/apply-payment
+  - /subledgers/reconciliations
+  - /subledgers/{subledgerType}/applications
+  data_domains:
+  - receivables
+  - payables
+  published_events:
+  - receivable.created
+  - payable.created
+  - receivable.payment.applied
+  - payable.payment.applied
+  consumed_events:
+  - sales.document.issued
+  - purchase.order.approved
+  - payment.confirmed
+- module_key: M13
+  name: Treasury & Banking
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Bank feeds, payment orders, cash forecast and reconciliation
+  inputs:
+  - Bank API/file and authorized payment
+  outputs:
+  - Bank transaction
+  - match
+  - payment status
+  dependencies:
+  - AP/AR
+  - GL
+  - workflow
+  invariants:
+  - Submitted payment is not paid until confirmed
+  accountable_owner: Treasury controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M13
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-058
+  - AT-TASK-059
+  - AT-TASK-060
+  - AT-TASK-061
+  - AT-TASK-062
+  - AT-TASK-063
+  - AT-TASK-064
+  - AT-TASK-065
+  - AT-TASK-185
+  - AT-TASK-186
+  control_test_ids:
+  - AT-CONTROL-044
+  - AT-CONTROL-045
+  - AT-CONTROL-046
+  - AT-CONTROL-047
+  - AT-CONTROL-048
+  - AT-CONTROL-098
+  - AT-CONTROL-105
+  - AT-CONTROL-106
+  api_routes:
+  - /treasury/bank-statements/import
+  - /treasury/payment-orders
+  - /treasury/payment-orders/{paymentOrderId}/submit
+  - /treasury/reconciliations
+  - /treasury/reconciliations/{reconciliationId}/resolve-match
+  data_domains:
+  - treasury
+  published_events:
+  - payment.order.approved
+  - payment.submitted
+  - payment.confirmed
+  - bank.transaction.imported
+  - bank.transaction.matched
+  consumed_events:
+  - payable.created
+  - receivable.created
+- module_key: M14
+  name: General Ledger & Accounting
+  version: 1.0.0-draft
+  domain: Core
+  purpose: Journal proposal/posting, ledgers, trial balance and adjustment
+  inputs:
+  - Approved accounting event and policy snapshot
+  outputs:
+  - Immutable posted journal and balances
+  dependencies:
+  - All operational subledgers
+  invariants:
+  - Debit equals credit; posted entry immutable
+  accountable_owner: Chief accountant
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M14
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-066
+  - AT-TASK-067
+  - AT-TASK-068
+  - AT-TASK-069
+  - AT-TASK-070
+  - AT-TASK-071
+  - AT-TASK-072
+  - AT-TASK-073
+  - AT-TASK-074
+  - AT-TASK-075
+  - AT-TASK-076
+  - AT-TASK-077
+  - AT-TASK-078
+  - AT-TASK-079
+  - AT-TASK-080
+  - AT-TASK-081
+  - AT-TASK-165
+  control_test_ids:
+  - AT-CONTROL-049
+  - AT-CONTROL-050
+  - AT-CONTROL-051
+  - AT-CONTROL-052
+  - AT-CONTROL-053
+  - AT-CONTROL-054
+  - AT-CONTROL-095
+  - AT-CONTROL-107
+  - AT-CONTROL-108
+  - AT-CONTROL-109
+  - AT-CONTROL-110
+  - AT-CONTROL-111
+  api_routes:
+  - /journals
+  - /journals/{journalId}/post
+  data_domains:
+  - accounting
+  published_events:
+  - journal.draft.created
+  - journal.posted
+  - journal.reversed
+  consumed_events:
+  - transaction.validated
+  - workflow.approved
+- module_key: M15
+  name: Tax Compliance & Determination
+  version: 1.0.0-draft
+  domain: Compliance
+  purpose: CFDI status, tax base, calculation, declaration and payment follow-up
+  inputs:
+  - CFDI
+  - ledgers
+  - cash
+  - fiscal profile
+  - current rules
+  outputs:
+  - Reproducible tax workpaper and filing package
+  dependencies:
+  - Regulatory engine
+  - GL
+  - treasury
+  invariants:
+  - Every amount traces to source and effective rule
+  accountable_owner: Tax lead
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M15
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-082
+  - AT-TASK-083
+  - AT-TASK-084
+  - AT-TASK-085
+  - AT-TASK-086
+  - AT-TASK-087
+  - AT-TASK-088
+  - AT-TASK-089
+  - AT-TASK-090
+  - AT-TASK-091
+  - AT-TASK-092
+  - AT-TASK-093
+  - AT-TASK-094
+  - AT-TASK-095
+  - AT-TASK-096
+  - AT-TASK-177
+  - AT-TASK-178
+  control_test_ids:
+  - AT-CONTROL-031
+  - AT-CONTROL-032
+  - AT-CONTROL-033
+  - AT-CONTROL-034
+  - AT-CONTROL-035
+  - AT-CONTROL-036
+  - AT-CONTROL-037
+  - AT-CONTROL-038
+  - AT-CONTROL-114
+  - AT-CONTROL-115
+  - AT-CONTROL-116
+  - AT-CONTROL-117
+  - AT-CONTROL-118
+  - AT-CONTROL-119
+  api_routes:
+  - /tax/calculation-runs
+  - /tax/calculation-runs/{runId}/reconcile
+  - /tax/obligations
+  - /tax/returns/{returnId}/submit
+  data_domains:
+  - tax
+  published_events:
+  - tax.calculation.completed
+  - tax.return.acknowledged
+  consumed_events:
+  - journal.posted
+  - tax.calculation.completed
+- module_key: M16
+  name: Payroll & Social Security
+  version: 1.0.0-draft
+  domain: Compliance
+  purpose: Employees, incidents, gross-to-net, CFDI, IMSS and INFONAVIT
+  inputs:
+  - HR profile
+  - attendance
+  - incidents
+  - official rates
+  outputs:
+  - Payroll run
+  - CFDI package
+  - liabilities and posting
+  dependencies:
+  - Input
+  - GL
+  - tax
+  - treasury
+  invariants:
+  - Effective-dated employee terms and independent reconciliation
+  accountable_owner: Payroll lead
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M16
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-097
+  - AT-TASK-098
+  - AT-TASK-099
+  - AT-TASK-100
+  - AT-TASK-101
+  - AT-TASK-102
+  - AT-TASK-103
+  - AT-TASK-104
+  - AT-TASK-105
+  - AT-TASK-106
+  - AT-TASK-107
+  - AT-TASK-108
+  - AT-TASK-109
+  - AT-TASK-110
+  control_test_ids:
+  - AT-CONTROL-039
+  - AT-CONTROL-040
+  - AT-CONTROL-041
+  - AT-CONTROL-042
+  - AT-CONTROL-043
+  - AT-CONTROL-120
+  - AT-CONTROL-121
+  - AT-CONTROL-122
+  - AT-CONTROL-123
+  - AT-CONTROL-124
+  - AT-CONTROL-125
+  - AT-CONTROL-126
+  - AT-CONTROL-127
+  - AT-CONTROL-128
+  api_routes:
+  - /payroll/runs
+  - /payroll/runs/{runId}/approve
+  - /payroll/runs/{runId}/validate
+  data_domains:
+  - payroll
+  published_events:
+  - payroll.run.approved
+  consumed_events:
+  - participant.profile.versioned
+- module_key: M17
+  name: Inventory & Cost Accounting
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Stock ledger, receiving, issues, valuation, waste and costing
+  inputs:
+  - PO
+  - receipts
+  - POS
+  - production and stock counts
+  outputs:
+  - Inventory valuation and cost postings
+  dependencies:
+  - Procurement
+  - sales
+  - GL
+  - assets
+  invariants:
+  - No unsupported negative stock or valuation method drift
+  accountable_owner: Inventory controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M17
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-111
+  - AT-TASK-112
+  - AT-TASK-113
+  - AT-TASK-114
+  - AT-TASK-115
+  control_test_ids:
+  - AT-CONTROL-055
+  - AT-CONTROL-056
+  - AT-CONTROL-129
+  - AT-CONTROL-130
+  - AT-CONTROL-131
+  api_routes:
+  - /inventory/counts
+  - /inventory/movements
+  data_domains:
+  - inventory
+  published_events:
+  - inventory.movement.posted
+  consumed_events:
+  - goods.receipt.confirmed
+  - sales.document.issued
+- module_key: M18
+  name: Fixed Assets & Depreciation
+  version: 1.0.0-draft
+  domain: Execution
+  purpose: Asset register, componentization, depreciation and disposal
+  inputs:
+  - Invoice
+  - receipt
+  - capitalization and physical register
+  outputs:
+  - Asset schedule and depreciation journals
+  dependencies:
+  - Procurement
+  - GL
+  - tax
+  invariants:
+  - Book and tax depreciation remain separate
+  accountable_owner: Fixed asset accountant
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M18
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-116
+  - AT-TASK-117
+  - AT-TASK-118
+  - AT-TASK-119
+  control_test_ids:
+  - AT-CONTROL-057
+  - AT-CONTROL-058
+  - AT-CONTROL-132
+  - AT-CONTROL-133
+  - AT-CONTROL-134
+  api_routes:
+  - /assets
+  - /assets/{assetId}/depreciation-runs
+  data_domains:
+  - assets
+  published_events:
+  - asset.depreciation.posted
+  consumed_events:
+  - journal.posted
+- module_key: M19
+  name: Budget & Financial Planning
+  version: 1.0.0-draft
+  domain: Finance
+  purpose: Budget versions, commitments, forecast and variance
+  inputs:
+  - Approved budget
+  - commitments and actual postings
+  outputs:
+  - Availability
+  - forecasts and variance explanations
+  dependencies:
+  - Core
+  - procurement
+  - GL
+  - government profile
+  invariants:
+  - Commitment, accrual and payment are distinct
+  accountable_owner: Budget owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M19
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-120
+  - AT-TASK-121
+  - AT-TASK-122
+  control_test_ids:
+  - AT-CONTROL-059
+  - AT-CONTROL-135
+  - AT-CONTROL-136
+  api_routes:
+  - /budgets
+  - /budgets/{budgetId}/check-availability
+  data_domains:
+  - budget
+  - government
+  published_events:
+  - budget.commitment.created
+  consumed_events:
+  - payable.created
+  - budget.commitment.created
+- module_key: M20
+  name: Reporting & Analytics
+  version: 1.0.0-draft
+  domain: Finance
+  purpose: Financial statements, management reports and variance
+  inputs:
+  - Posted ledger
+  - reconciled subledgers and approved snapshots
+  outputs:
+  - Traceable report package
+  dependencies:
+  - GL
+  - subledgers
+  - close
+  invariants:
+  - No report from unapproved shadow balances
+  accountable_owner: Controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M20
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-123
+  - AT-TASK-124
+  - AT-TASK-125
+  - AT-TASK-173
+  control_test_ids:
+  - AT-CONTROL-061
+  - AT-CONTROL-112
+  - AT-CONTROL-137
+  - AT-CONTROL-138
+  api_routes:
+  - /reports/runs
+  data_domains:
+  - reporting
+  published_events:
+  - report.run.completed
+  consumed_events:
+  - journal.posted
+  - period.closed
+- module_key: M21
+  name: Audit & Continuous Controls
+  version: 1.0.0-draft
+  domain: Control
+  purpose: Control monitoring, testing, findings and remediation
+  inputs:
+  - Control runs
+  - population
+  - exception and evidence
+  outputs:
+  - Audit finding
+  - corrective action and verified closure
+  dependencies:
+  - All modules
+  invariants:
+  - Finding closes only after independent evidence
+  accountable_owner: Internal audit
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M21
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-126
+  - AT-TASK-127
+  - AT-TASK-166
+  - AT-TASK-167
+  - AT-TASK-168
+  control_test_ids:
+  - AT-CONTROL-063
+  - AT-CONTROL-084
+  - AT-CONTROL-085
+  - AT-CONTROL-139
+  api_routes:
+  - /audit/findings
+  - /audit/findings/{findingId}/corrective-actions
+  - /controls/validation-runs
+  - /exceptions/{exceptionId}/reopen
+  data_domains:
+  - controls
+  - audit
+  published_events:
+  - checkpoint.evaluated
+  - exception.opened
+  - exception.resolved
+  consumed_events:
+  - transaction.created
+  - journal.posted
+  - payment.submitted
+  - rule.version.activated
+- module_key: M22
+  name: Period Close & Consolidation
+  version: 1.0.0-draft
+  domain: Finance/Control
+  purpose: Month/year close, cut-off, consolidation and lock
+  inputs:
+  - All period module states and reconciliations
+  outputs:
+  - Approved close pack and period lock
+  dependencies:
+  - All modules
+  - decision workbench
+  invariants:
+  - Blocking exceptions and tie-outs resolved
+  accountable_owner: Chief accountant/controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M22
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-128
+  - AT-TASK-129
+  - AT-TASK-130
+  - AT-TASK-131
+  - AT-TASK-169
+  - AT-TASK-170
+  control_test_ids:
+  - AT-CONTROL-062
+  - AT-CONTROL-113
+  - AT-CONTROL-140
+  api_routes:
+  - /close-runs
+  - /periods/{periodId}/close
+  - /periods/{periodId}/close-check
+  data_domains:
+  - close
+  published_events:
+  - period.close.blocked
+  - period.closed
+  consumed_events:
+  - journal.posted
+  - tax.return.acknowledged
+  - payroll.run.approved
+  - bank.transaction.matched
+- module_key: M23
+  name: Accounting Practice Management
+  version: 1.0.0-draft
+  domain: Vertical
+  purpose: Multi-client portfolio, jobs, review, fees and calendar
+  inputs:
+  - Engagement
+  - client and staff data
+  outputs:
+  - Client close workflow and service metrics
+  dependencies:
+  - Tenant
+  - entity
+  - close
+  - input
+  invariants:
+  - Client data isolation and second-level review
+  accountable_owner: Practice manager
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M23
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-132
+  - AT-TASK-133
+  - AT-TASK-134
+  - AT-TASK-171
+  - AT-TASK-179
+  - AT-TASK-180
+  - AT-TASK-181
+  control_test_ids:
+  - AT-CONTROL-141
+  - AT-CONTROL-142
+  - AT-CONTROL-143
+  api_routes:
+  - /practice/clients
+  data_domains:
+  - practice
+  published_events:
+  - practice.client.onboarded
+  - practice.engagement.created
+  consumed_events:
+  - participant.invited
+- module_key: M24
+  name: Government Accounting Profile
+  version: 1.0.0-draft
+  domain: Vertical
+  purpose: LGCG/CONAC chart, budget moments, classifiers and reporting
+  inputs:
+  - Public entity profile
+  - budget and transactions
+  outputs:
+  - Government ledger/reporting pack
+  dependencies:
+  - Core
+  - budget
+  - GL
+  - rules
+  invariants:
+  - Public-sector rules do not leak into private profile
+  accountable_owner: Government accounting specialist
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M24
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-135
+  - AT-TASK-136
+  - AT-TASK-137
+  - AT-TASK-138
+  - AT-TASK-139
+  - AT-TASK-172
+  - AT-TASK-182
+  - AT-TASK-183
+  - AT-TASK-184
+  control_test_ids:
+  - AT-CONTROL-060
+  - AT-CONTROL-144
+  - AT-CONTROL-145
+  - AT-CONTROL-146
+  - AT-CONTROL-147
+  api_routes:
+  - /government/budget-events
+  data_domains:
+  - government
+  - budget
+  published_events:
+  - government.budget.event.recorded
+  - government.report.generated
+  consumed_events:
+  - budget.commitment.created
+- module_key: M25
+  name: Decision Workbench
+  version: 1.0.0-draft
+  domain: Cross-cutting
+  purpose: Materiality, evidence, rule rationale, scenarios, approvals and audit
+  inputs:
+  - Ambiguous
+  - material
+  - regulated or override decision case
+  outputs:
+  - Human decision record and controlled release
+  dependencies:
+  - Core
+  - controls
+  - rules
+  - all domains
+  invariants:
+  - AI proposes; authorized person decides; engine executes
+  accountable_owner: Accounting controller / authorized professional
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M25
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-151
+  - AT-TASK-152
+  - AT-TASK-153
+  - AT-TASK-154
+  - AT-TASK-155
+  - AT-TASK-156
+  - AT-TASK-157
+  - AT-TASK-187
+  - AT-TASK-188
+  control_test_ids:
+  - AT-CONTROL-070
+  - AT-CONTROL-071
+  - AT-CONTROL-072
+  - AT-CONTROL-073
+  - AT-CONTROL-074
+  - AT-CONTROL-150
+  - AT-CONTROL-151
+  api_routes:
+  - /decision-cases
+  - /decision-cases/{decisionCaseId}
+  - /decision-cases/{decisionCaseId}/decide
+  data_domains:
+  - decision
+  published_events:
+  - decision.required
+  - decision.stale
+  - decision.approved
+  - decision.rejected
+  consumed_events:
+  - checkpoint.evaluated
+  - exception.opened
+- module_key: M26
+  name: Regulatory & Policy Governance
+  version: 1.0.0-draft
+  domain: Cross-cutting
+  purpose: Authority registry, source mapping, rule lifecycle and test approvals
+  inputs:
+  - Official publications
+  - licensed standards and internal policies
+  outputs:
+  - Approved versioned executable rules
+  dependencies:
+  - All modules
+  invariants:
+  - No rule active without source, effective dates, tests and approvals
+  accountable_owner: Regulatory owner
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-04
+  - CP-05
+  - CP-07
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Materiality thresholds
+  - Legal/tax uncertainty
+  - Policy override
+  - Statutory reserved act
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M26
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-158
+  - AT-TASK-159
+  - AT-TASK-160
+  - AT-TASK-161
+  - AT-TASK-162
+  - AT-TASK-163
+  - AT-TASK-164
+  control_test_ids:
+  - AT-CONTROL-064
+  - AT-CONTROL-080
+  - AT-CONTROL-081
+  - AT-CONTROL-082
+  - AT-CONTROL-083
+  - AT-CONTROL-149
+  - AT-CONTROL-152
+  - AT-CONTROL-153
+  - AT-CONTROL-154
+  - AT-CONTROL-155
+  api_routes:
+  - /governance/rules
+  - /governance/rules/{ruleKey}
+  - /governance/rules/{ruleKey}/submit-for-review
+  data_domains:
+  - governance
+  published_events:
+  - regulatory.source.updated
+  - rule.version.approved
+  - rule.version.activated
+  consumed_events:
+  - regulatory.source.updated
+- module_key: M27
+  name: Continuous Update & Ecosystem Intelligence
+  version: 1.0.0-draft
+  domain: Cross-cutting
+  purpose: Detect, verify, scope, test, approve, stage, deploy, monitor and rollback
+    changes across regulation, accounting standards, economic parameters, labor/security,
+    jurisdictions, APIs, vendors, dependencies, security advisories, AI models and
+    internal policies.
+  inputs:
+  - Source registry
+  - Tenant/entity coverage profiles
+  - Official publications and feeds
+  - Vendor/API changelogs
+  - Security advisories
+  - SBOM and runtime inventory
+  - Provider model notices
+  - Internal policies
+  outputs:
+  - Verified observations
+  - Scoped change cases
+  - Impact assessments
+  - Immutable update packages
+  - Regression/backtest/shadow reports
+  - Approval records
+  - Canary deployments
+  - Rollback/remediation records
+  - Freshness and coverage reports
+  dependencies:
+  - M01
+  - M25
+  - M26
+  - Integration Gateway
+  - Audit & Continuous Controls
+  - Identity and permissions
+  - All impacted modules
+  invariants:
+  - AI may detect and draft but cannot approve or activate a high-impact rule
+  - Published date and effective date are separate
+  - No production activation without source lineage, scope, test gates and required
+    approvals
+  - No silent mutation of posted ledger, payroll, filed returns or closed periods
+  - Uncovered or stale sources are disclosed and gated by risk policy
+  - Software/model versions are pinned and rollbacks are rehearsed
+  accountable_owner: Platform update owner with qualified domain, legal, security
+    and engineering approvers
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-05
+  - CP-07
+  - CP-08
+  - CP-09
+  - CP-10
+  - CP-12
+  human_decision_gates:
+  - Binding legal/tax/labor/accounting interpretation
+  - Licensed standard application
+  - High-impact parameter release
+  - Model/provider data processing change
+  - Security risk acceptance
+  - Retroactive remediation
+  - Production rollout outside pre-approved low-risk policy
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M27
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-204
+  - AT-TASK-205
+  - AT-TASK-206
+  - AT-TASK-207
+  - AT-TASK-208
+  - AT-TASK-209
+  - AT-TASK-210
+  - AT-TASK-211
+  - AT-TASK-212
+  - AT-TASK-213
+  - AT-TASK-214
+  - AT-TASK-215
+  - AT-TASK-216
+  - AT-TASK-217
+  - AT-TASK-218
+  - AT-TASK-219
+  - AT-TASK-220
+  - AT-TASK-221
+  - AT-TASK-222
+  - AT-TASK-223
+  - AT-TASK-224
+  - AT-TASK-225
+  - AT-TASK-226
+  - AT-TASK-227
+  - AT-TASK-228
+  - AT-TASK-229
+  - AT-TASK-230
+  - AT-TASK-231
+  - AT-TASK-232
+  - AT-TASK-233
+  control_test_ids:
+  - AT-CONTROL-162
+  - AT-CONTROL-163
+  - AT-CONTROL-164
+  - AT-CONTROL-165
+  - AT-CONTROL-166
+  - AT-CONTROL-167
+  - AT-CONTROL-168
+  - AT-CONTROL-169
+  - AT-CONTROL-170
+  - AT-CONTROL-171
+  - AT-CONTROL-172
+  - AT-CONTROL-173
+  - AT-CONTROL-174
+  - AT-CONTROL-175
+  - AT-CONTROL-176
+  - AT-CONTROL-177
+  - AT-CONTROL-178
+  - AT-CONTROL-179
+  - AT-CONTROL-180
+  - AT-CONTROL-181
+  - AT-CONTROL-182
+  - AT-CONTROL-183
+  - AT-CONTROL-184
+  - AT-CONTROL-185
+  - AT-CONTROL-186
+  api_routes:
+  - /updates/coverage
+  - /updates/sources
+  - /updates/sources/{sourceId}/poll
+  - /updates/observations
+  - /updates/changes
+  - /updates/changes/{changeId}
+  - /updates/changes/{changeId}/impact-assessments
+  - /updates/changes/{changeId}/test-runs
+  - /updates/packages
+  - /updates/packages/{packageId}/submit-for-approval
+  - /updates/packages/{packageId}/approvals
+  - /updates/packages/{packageId}/deployments
+  - /updates/deployments/{deploymentId}/rollback
+  - /updates/freshness
+  - /updates/components
+  data_domains:
+  - platform_update
+  - governance
+  - config
+  - integrations
+  - audit
+  - controls
+  published_events:
+  - update.source.observed
+  - update.source.stale
+  - update.change.detected
+  - update.impact.assessed
+  - update.package.created
+  - update.package.tested
+  - update.package.approved
+  - update.deployment.started
+  - update.deployment.activated
+  - update.deployment.rolled_back
+  - update.parameter.staged
+  - update.parameter.activated
+  - update.component.deprecated
+  - update.coverage.gap.detected
+  consumed_events:
+  - regulatory.source.updated
+  - rule.version.approved
+  - entity.configuration.versioned
+  - integration.sync.completed
+  - security.advisory.detected
+- module_key: M28
+  name: Business Lifecycle & Accounting Initialization
+  version: 1.0.0-draft
+  domain: Cross-cutting/Core
+  purpose: Initialize a new business from formation/first transaction or migrate an
+    existing business to NODALTRA with reconciled opening books and a controlled cutover.
+  inputs:
+  - Legal/entity records
+  - tax profile and obligations
+  - business model and industry profile
+  - accounting framework and policies
+  - chart of accounts and mappings
+  - source trial balance and opening schedules
+  - AR/AP/bank/inventory/assets/debt/payroll/tax/equity/prepaid evidence
+  outputs:
+  - Day-zero readiness dossier
+  - versioned ledger topology and chart
+  - opening balance batch
+  - opening subledger schedules
+  - reconciliation and migration report
+  - approved opening journal or zero-opening baseline
+  - production activation and first-period assurance
+  - entity-specific obligation matrix
+  - external registration and certificate inventory
+  - approved operational flow mappings
+  dependencies:
+  - M01
+  - M02
+  - M03
+  - M05
+  - M07
+  - M08
+  - M13
+  - M14
+  - M15
+  - M16
+  - M17
+  - M18
+  - M19
+  - M20
+  - M21
+  - M22
+  - M25
+  - M26
+  - M27
+  invariants:
+  - Greenfield and migration paths are not conflated
+  - Debits equal credits for opening journal
+  - Every opening control balance ties to underlying detail
+  - No unsupported equity/suspense plug
+  - Original source snapshot and all mappings are immutable
+  - No activation with blocking readiness gates
+  - All applicable obligations have source/version and disposition
+  - No private signing keys or passwords are stored in business tables
+  - Every activated revenue/expense channel is mapped and reconciled
+  accountable_owner: Onboarding owner + chief accountant/controller
+  required_checkpoints:
+  - CP-00
+  - CP-01
+  - CP-02
+  - CP-04
+  - CP-05
+  - CP-06
+  - CP-07
+  - CP-08
+  - CP-09
+  - CP-10
+  - CP-11
+  - CP-12
+  human_decision_gates:
+  - Select framework and book topology
+  - Approve chart and account mappings
+  - Resolve unsupported source balances
+  - Approve capital/equity classifications
+  - Approve material accounting estimates
+  - Approve migration cutover and opening journal
+  acceptance_suite: tests/acceptance_scenarios.csv?module_id=M28
+  status: SPECIFIED_NOT_IMPLEMENTED
+  task_test_ids:
+  - AT-TASK-234
+  - AT-TASK-235
+  - AT-TASK-236
+  - AT-TASK-237
+  - AT-TASK-238
+  - AT-TASK-239
+  - AT-TASK-240
+  - AT-TASK-241
+  - AT-TASK-242
+  - AT-TASK-243
+  - AT-TASK-244
+  - AT-TASK-245
+  - AT-TASK-246
+  - AT-TASK-247
+  - AT-TASK-248
+  - AT-TASK-249
+  - AT-TASK-250
+  - AT-TASK-251
+  - AT-TASK-252
+  - AT-TASK-253
+  - AT-TASK-254
+  - AT-TASK-255
+  - AT-TASK-256
+  - AT-TASK-257
+  - AT-TASK-258
+  - AT-TASK-259
+  - AT-TASK-260
+  - AT-TASK-261
+  - AT-TASK-262
+  - AT-TASK-263
+  - AT-TASK-264
+  - AT-TASK-265
+  - AT-TASK-266
+  - AT-TASK-267
+  - AT-TASK-268
+  control_test_ids:
+  - AT-CONTROL-187
+  - AT-CONTROL-188
+  - AT-CONTROL-189
+  - AT-CONTROL-190
+  - AT-CONTROL-191
+  - AT-CONTROL-192
+  - AT-CONTROL-193
+  - AT-CONTROL-194
+  - AT-CONTROL-195
+  - AT-CONTROL-196
+  - AT-CONTROL-197
+  - AT-CONTROL-198
+  - AT-CONTROL-199
+  - AT-CONTROL-200
+  - AT-CONTROL-201
+  - AT-CONTROL-202
+  - AT-CONTROL-203
+  - AT-CONTROL-204
+  - AT-CONTROL-205
+  - AT-CONTROL-206
+  - AT-CONTROL-207
+  - AT-CONTROL-208
+  - AT-CONTROL-209
+  - AT-CONTROL-210
+  - AT-CONTROL-211
+  - AT-CONTROL-212
+  - AT-CONTROL-213
+  - AT-CONTROL-214
+  - AT-CONTROL-215
+  - AT-CONTROL-216
+  - AT-CONTROL-217
+  api_routes:
+  - /onboarding/cases
+  - /onboarding/cases/{caseId}
+  - /onboarding/cases/{caseId}/requirements
+  - /onboarding/cases/{caseId}/opening-batches
+  - /onboarding/cases/{caseId}/reconciliations
+  - /onboarding/cases/{caseId}/readiness
+  - /onboarding/cases/{caseId}/activate
+  - /onboarding/cases/{caseId}/registrations
+  - /onboarding/cases/{caseId}/business-flows
+  - /onboarding/cases/{caseId}/business-flows/{flowId}/validate
+  data_domains:
+  - onboarding
+  - accounting
+  - treasury
+  - receivables
+  - payables
+  - inventory
+  - assets
+  - payroll
+  - tax
+  - audit
+  - external_registrations
+  - business_flow_mappings
+  - obligation_requirements
+  published_events:
+  - onboarding.case.created
+  - onboarding.requirement.fulfilled
+  - onboarding.opening_batch.imported
+  - onboarding.opening_reconciliation.completed
+  - onboarding.readiness.blocked
+  - onboarding.readiness.approved
+  - onboarding.entity.activated
+  - onboarding.obligations.assessed
+  - onboarding.registration.verified
+  - onboarding.business_flow.mapped
+  - onboarding.business_flow.validated
+  - onboarding.operating_stack.ready
+  consumed_events:
+  - entity.configuration.versioned
+  - document.verified
+  - economic_event.created
+  - decision.approved
+  - rule.version.activated
