@@ -17,6 +17,22 @@ import {
   revokeNodaltraAgroConnection,
   verifyNodaltraAgroConnectionToken
 } from "./nodaltra-agro-api";
+import {
+  createOnboardingCase,
+  getOnboardingCase,
+  updateOnboardingCase,
+  listOnboardingRequirements,
+  submitOnboardingRequirementEvidence,
+  createOpeningBalanceBatch,
+  getOpeningReconciliations,
+  getDayZeroReadiness,
+  activateOnboardedEntity,
+  listExternalRegistrations,
+  registerExternalRegistration,
+  listBusinessFlowMappings,
+  createBusinessFlowMapping,
+  validateBusinessFlowMapping
+} from "./onboarding-api";
 import type { Env } from "./types";
 
 function json(data: unknown, status = 200): Response {
@@ -750,6 +766,68 @@ async function route(request: Request, env: Env, traceId: string): Promise<Respo
   const taskReviewMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/client-tasks\/([^/]+)$/);
   if (request.method === "PATCH" && taskReviewMatch) {
     return reviewClientTask(request, env, taskReviewMatch[1]!, taskReviewMatch[2]!, traceId);
+  }
+
+  const onboardingCasesMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases$/);
+  if (request.method === "POST" && onboardingCasesMatch) {
+    return createOnboardingCase(request, env, onboardingCasesMatch[1]!, traceId);
+  }
+
+  const onboardingCaseMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)$/);
+  if (request.method === "GET" && onboardingCaseMatch) {
+    return getOnboardingCase(request, env, onboardingCaseMatch[1]!, onboardingCaseMatch[2]!);
+  }
+  if (request.method === "PATCH" && onboardingCaseMatch) {
+    return updateOnboardingCase(request, env, onboardingCaseMatch[1]!, onboardingCaseMatch[2]!, traceId);
+  }
+
+  const onboardingRequirementsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/requirements$/);
+  if (request.method === "GET" && onboardingRequirementsMatch) {
+    return listOnboardingRequirements(request, env, onboardingRequirementsMatch[1]!, onboardingRequirementsMatch[2]!);
+  }
+  if (request.method === "POST" && onboardingRequirementsMatch) {
+    return submitOnboardingRequirementEvidence(request, env, onboardingRequirementsMatch[1]!, onboardingRequirementsMatch[2]!, traceId);
+  }
+
+  const openingBatchesMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/opening-batches$/);
+  if (request.method === "POST" && openingBatchesMatch) {
+    return createOpeningBalanceBatch(request, env, openingBatchesMatch[1]!, openingBatchesMatch[2]!, traceId);
+  }
+
+  const onboardingReconciliationsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/reconciliations$/);
+  if (request.method === "GET" && onboardingReconciliationsMatch) {
+    return getOpeningReconciliations(request, env, onboardingReconciliationsMatch[1]!, onboardingReconciliationsMatch[2]!);
+  }
+
+  const onboardingReadinessMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/readiness$/);
+  if (request.method === "GET" && onboardingReadinessMatch) {
+    return getDayZeroReadiness(request, env, onboardingReadinessMatch[1]!, onboardingReadinessMatch[2]!);
+  }
+
+  const onboardingActivateMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/activate$/);
+  if (request.method === "POST" && onboardingActivateMatch) {
+    return activateOnboardedEntity(request, env, onboardingActivateMatch[1]!, onboardingActivateMatch[2]!, traceId);
+  }
+
+  const externalRegistrationsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/registrations$/);
+  if (request.method === "GET" && externalRegistrationsMatch) {
+    return listExternalRegistrations(request, env, externalRegistrationsMatch[1]!, externalRegistrationsMatch[2]!);
+  }
+  if (request.method === "POST" && externalRegistrationsMatch) {
+    return registerExternalRegistration(request, env, externalRegistrationsMatch[1]!, externalRegistrationsMatch[2]!, traceId);
+  }
+
+  const businessFlowsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/business-flows$/);
+  if (request.method === "GET" && businessFlowsMatch) {
+    return listBusinessFlowMappings(request, env, businessFlowsMatch[1]!, businessFlowsMatch[2]!);
+  }
+  if (request.method === "POST" && businessFlowsMatch) {
+    return createBusinessFlowMapping(request, env, businessFlowsMatch[1]!, businessFlowsMatch[2]!, traceId);
+  }
+
+  const businessFlowValidateMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/business-flows\/([^/]+)\/validate$/);
+  if (request.method === "POST" && businessFlowValidateMatch) {
+    return validateBusinessFlowMapping(request, env, businessFlowValidateMatch[1]!, businessFlowValidateMatch[2]!, businessFlowValidateMatch[3]!);
   }
 
   const entityMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/legal-entities$/);
