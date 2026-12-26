@@ -6,9 +6,16 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/work" "$TMP/backup-output"
 cat > "$TMP/bin/pg_dump" <<'MOCK'
 #!/usr/bin/env bash
+[[ -z "${MOCK_PG_DUMP_MARKER:-}" ]] || touch "$MOCK_PG_DUMP_MARKER"
 for arg in "$@"; do
-  case "$arg" in --file=*) printf 'mock-postgres-custom-archive' > "${arg#--file=}" ;; esac
+  case "$arg" in
+    --file=*) printf 'mock-postgres-custom-archive' > "${arg#--file=}" ;;
+  esac
 done
+MOCK
+cat > "$TMP/bin/pg_isready" <<'MOCK'
+#!/usr/bin/env bash
+[[ "${MOCK_PG_ISREADY_FAIL:-0}" != "1" ]]
 MOCK
 cat > "$TMP/bin/pg_restore" <<'MOCK'
 #!/usr/bin/env bash
@@ -32,8 +39,28 @@ MOCK
 chmod +x "$TMP/bin/"*
 cd "$TMP/work"
 export PATH="$TMP/bin:$PATH"
-export SUPABASE_BACKUP_DATABASE_URL="postgresql://mock.invalid/postgres"
+export SUPABASE_BACKUP_DATABASE_URL="postgresql://backup-user:mock-password@db.example.invalid:5432/postgres?sslmode=require"
 export NODALTRA_BACKUP_AGE_RECIPIENT="age1mockrecipient"
+export MOCK_PG_DUMP_MARKER="$TMP/pg-dump-called"
+# An invalid value must fail before pg_isready/pg_dump can attempt a local socket.
+SUPABASE_BACKUP_DATABASE_URL="nodaltra_test" bash "$ROOT/scripts/backup-postgres-to-artifact.sh" >"$TMP/invalid.out" 2>&1 && {
+  echo "Invalid connection string was unexpectedly accepted." >&2
+  exit 1
+}
+[[ ! -e "$MOCK_PG_DUMP_MARKER" ]] || {
+  echo "pg_dump ran after an invalid connection string." >&2
+  exit 1
+}
+# A syntactically valid URI with an unavailable endpoint must fail at the explicit readiness gate.
+MOCK_PG_ISREADY_FAIL=1 bash "$ROOT/scripts/backup-postgres-to-artifact.sh" >"$TMP/not-ready.out" 2>&1 && {
+  echo "Unavailable database endpoint was unexpectedly accepted." >&2
+  exit 1
+}
+[[ ! -e "$MOCK_PG_DUMP_MARKER" ]] || {
+  echo "pg_dump ran before PostgreSQL readiness succeeded." >&2
+  exit 1
+}
+unset MOCK_PG_ISREADY_FAIL
 export NODALTRA_BACKUP_OUTPUT_DIR="$TMP/backup-output"
 bash "$ROOT/scripts/backup-postgres-to-artifact.sh" >/dev/null
 printf 'offline-test-identity' > "$TMP/identity.txt"
