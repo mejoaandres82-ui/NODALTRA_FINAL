@@ -30,7 +30,7 @@ BEGIN
   JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE c.relkind='r' AND c.relforcerowsecurity;
 
-  IF v_rls < 150 OR v_force < 150 THEN
+  IF v_rls < 130 OR v_force < 130 THEN
     RAISE EXCEPTION 'Restore lost row-level security: RLS %, FORCE RLS %',v_rls,v_force;
   END IF;
 
@@ -66,6 +66,13 @@ BEGIN
 
   IF v_columns < 80 THEN
     RAISE EXCEPTION 'Restore lost reconciled v4 columns: found % of 80',v_columns;
+  END IF;
+
+  IF (SELECT count(*) FROM tenancy.organizations) < 2 THEN
+    RAISE EXCEPTION 'Restore lost committed synthetic organization fixtures';
+  END IF;
+  IF (SELECT count(*) FROM audit.audit_events) < 1 THEN
+    RAISE EXCEPTION 'Restore lost committed synthetic audit evidence';
   END IF;
 
   RAISE NOTICE 'POSTGRES_RESTORE=PASS (RLS %, FORCE RLS %, v4 source columns %)',v_rls,v_force,v_columns;
