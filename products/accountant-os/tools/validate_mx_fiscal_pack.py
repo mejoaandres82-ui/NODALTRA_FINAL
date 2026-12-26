@@ -14,6 +14,7 @@ TESTS_2027 = API / "test" / "mx-fiscal-2027.test.ts"
 INDEX = API / "src" / "index.ts"
 OPENAPI = ROOT / "specification" / "extensions" / "mx-fiscal-2026.openapi.yaml"
 DOC = ROOT / "docs" / "MEXICO_FISCAL_BASELINE_2026.md"
+DOC_2027 = ROOT / "docs" / "MEXICO_FISCAL_BASELINE_2027.md"
 
 errors: list[str] = []
 
@@ -34,6 +35,7 @@ tests_2027 = read(TESTS_2027)
 index = read(INDEX)
 openapi = read(OPENAPI)
 doc = read(DOC)
+doc_2027 = read(DOC_2027)
 
 source_ids = [
     "SAT_RMF_2026_INDEX",
@@ -73,8 +75,13 @@ require('status: "informational_candidates_only"' in module,
         "The pack must remain informational_candidates_only.")
 require('sha256Verified: false' in module,
         "The pack must not claim source hashes are verified.")
-require('sourceStatus: "official_reference_located_snapshot_pending"' in module,
-        "Official sources must remain pending archival until source bytes are hashed.")
+require('sourceStatus: "official_reference_located_snapshot_pending"' in module
+        and 'sourceStatus: "official_reference_located_snapshot_pending"' in module_2027,
+        "Official 2026/2027 sources must remain pending archival until source bytes are hashed.")
+require('sha256Verified: false' in module_2027,
+        "The 2027 pack must not claim official source hashes are verified.")
+require('activationPolicy:' in module_2027 and 'third person' in module_2027,
+        "The 2027 pack must preserve independent verification and third-person approval.")
 require('status: "candidate_requires_professional_validation"' in module,
         "Fiscal candidates must require professional validation.")
 require('activationPolicy:' in module and 'third person' in module,
@@ -114,7 +121,9 @@ for rule_id in [
 require('2027-02-15' in module and '2026-12-18' in module and '2027-01-04' in module,
         "Required 2026/2027 fiscal calendar entries are missing.")
 require('snapshot pending' in doc.lower() or 'snapshot' in doc.lower(),
-        "The normative baseline document must explain source archival and hash review.")
+        "The 2026 normative baseline document must explain source archival and hash review.")
+require('snapshot' in doc_2027.lower() and 'DOF_LIF_2027' in module_2027,
+        "The 2027 normative baseline and official source record must be present.")
 
 if errors:
     print("RESULT=FAIL")
