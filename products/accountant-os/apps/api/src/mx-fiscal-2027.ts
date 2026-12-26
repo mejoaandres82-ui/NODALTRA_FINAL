@@ -92,6 +92,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["individual_person_status", "actual_tax_regime", "annual_income_effectively_received", "excluded_income_types", "late_or_missing_filing_history", "other_article_113e_conditions"],
     systemControls: ["aggregate annual income received by taxpayer and legal entity", "version rates and thresholds from the effective tax year", "alert before and at the regime threshold", "retain supporting income and SAT notices"],
     automationBoundary: "Do not place a person in RESICO or reclassify a person automatically. A revenue screen is not a complete eligibility opinion."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_LISR_2027_113E_AGAPES_INDIVIDUAL_EXEMPTION",
@@ -103,6 +104,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["individual_person_status", "100_percent_primary_sector_income_test", "actual_primary_sector_activity", "gross_income_effectively_collected", "income_type_exclusions", "rfc_and_regime_status", "month_threshold_was_exceeded"],
     systemControls: ["separate cash-collected income from invoiced/accrued income", "test exclusive primary-sector activity from complete income ledger", "maintain year-to-date counter and threshold-crossing month", "keep a professional review decision and supporting proof"],
     automationBoundary: "Do not infer exclusive activity from a business label or product code. Do not suppress ISR obligations until all statutory conditions and the correct period are confirmed."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_LISR_2027_78A_F_LARGE_ENTITY_DEDUCTION_LIMITS",
@@ -114,6 +116,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["mexican_resident_legal_entity_status", "tax_title_and_chapter", "accumulated_income_above_50m", "taxable_profit_determined_under_article_9", "accounting_and_tax_deduction_categories", "deductions_to_income_ratio", "prior_year_loss_balances", "last_annual_return_for_2027_provisional_coefficients", "chapter_viii_agapes_or_other_article_78e_exclusion_status"],
     systemControls: ["identify Mexican residence, exact LISR title/chapter and article 9 taxable-profit condition before applying a large-company rule", "separate accumulated income from cash collections", "calculate the authorized-deduction to income ratio under article 78-B", "version annual factors 0.9900/0.9667 and loss limit 0.5000", "for 2027 provisional ISR, preserve the prior annual return and apply the corresponding transitional coefficient only after review", "create explicit AGAPES/Coordinados/article 78-E exclusion checks with evidence"],
     automationBoundary: "Do not apply a blanket 0.9900/0.9667 factor or loss limitation to every company above MXN 50 million. The statutory entity and deduction definitions, exclusions and transition rules require professional mapping."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_LIF_2027_ART25_XVIII_RESICO_VAT_7_OPTION",
@@ -125,6 +128,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["qualifying_resico_chapter", "legal_person_type", "LISR_article_206_exclusions_including_art74_chapter_VIII", "first_payment_received_date", "timely_option_notice", "full_calendar_month", "taxable_amounts_collected_excluding_tangible_imports", "113E_or_206_regime_status", "annual_tangible_import_value", "vat_withheld", "customer_facing_liva_rate", "standard_vat_and_input_credit_comparison"],
     systemControls: ["require an explicit professional eligibility decision and filed-option evidence", "compare 7% preview with ordinary VAT worksheet without recommending the election", "make non-creditable input VAT visible", "track import and income thresholds", "lock option for the fiscal year after valid election", "preserve monthly received-basis details"],
     automationBoundary: "This is an elective alternative, not a universal 7% rate and not an automatic tax saving. AGAPES legal entities under Title II Chapter VIII must not be presumed eligible for the corporate RESICO route."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_LIF_2027_PLATFORM_CORPORATE_SELLER_ISR_WITHHOLDING",
@@ -136,6 +140,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["seller_is_legal_entity", "platform_is_withholding_agent", "transaction_is_within_scope", "seller_rfc_delivery_status", "withholding_certificate", "gross_settlement_and_platform_fee"],
     systemControls: ["separate gross customer amount, platform fees, withheld ISR and net settlement", "apply 2.5% only after confirming legal-entity seller, in-scope platform and RFC delivery", "flag the 20% substitution rate if RFC was not supplied", "reconcile withholding certificate to monthly ledger", "track withholding as a credit against provisional/annual ISR, not a final tax"],
     automationBoundary: "Do not apply platform withholding to off-platform sales or all Agro transactions. Verify current operative article and seller category."
+    status: "candidate_requires_professional_validation",
   },
   {
     id: "MX_LISR_2027_PLAN_MEXICO_INVESTMENT_INCENTIVE",
@@ -147,6 +152,7 @@ export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] 
     requiredFactsToVerify: ["published_implementation_guidelines", "positive_tax_compliance_opinion", "valid_tax_mailbox", "eligible_new_fixed_asset", "qualifying_project", "evaluation_committee_certificate", "asset_use_and_retention_period"],
     systemControls: ["monitor official guidelines and eligible-asset lists", "capture project budget and invoices", "record committee certificate and compliance opinion", "compare incentive option to ordinary depreciation only after approval"],
     automationBoundary: "Keep the incentive in watchlist status until the required guidelines and asset-specific eligibility are published and professionally reviewed."
+    status: "candidate_requires_professional_validation",
   }
 ] as const;
 
@@ -261,7 +267,7 @@ export interface Lif2027VatOptionInput {
   fullCalendarMonth: boolean;
   firstPaymentReceivedDate: string;
   optionNoticeFiledDate: string | null;
-  taxRegime: "PF_RESICO_113E" | "PM_RESICO";
+  taxRegime: "PF_RESICO_113E" | "PM_RESICO_206";
   annualIncomeEffectivelyReceivedCents: number;
   annualTangibleImportValueCents: number;
   taxableAmountsCollectedCents: number;
