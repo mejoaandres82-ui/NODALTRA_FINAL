@@ -315,10 +315,16 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
     const jurisdictionValue = tax.jurisdictionCode ?? business.jurisdictionCode;
     const jurisdictionCode = typeof jurisdictionValue === "string" ? jurisdictionValue.trim().toUpperCase() : "";
     if (!/^[A-Z0-9][A-Z0-9._-]{1,31}$/.test(jurisdictionCode)) {
-      return {
+      const blocked = {
         evaluationStatus: "blocked", reason: "CASE_JURISDICTION_MISSING",
-        missingProfileFields: ["taxProfileSnapshot.jurisdictionCode"], evaluated: 0, created: 0, requirements: []
+        missingProfileFields: ["taxProfileSnapshot.jurisdictionCode"], evaluated: 0, created: 0, refreshed: 0, requirements: []
       };
+      await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirements.evaluation_blocked",
+        "onboarding_case", caseId, trace, blocked, "ONBOARDING_REQUIREMENTS_EVALUATION_BLOCKED");
+      await enqueue(tx, organizationId, caseId, "onboarding.requirements.evaluation_blocked", {
+        onboardingCaseId: caseId, reason: "CASE_JURISDICTION_MISSING"
+      });
+      return blocked;
     }
     const cutoverDate = String(onboardingCase.accounting_cutover_date).slice(0, 10);
     const versions = await tx.unsafe(
@@ -340,14 +346,22 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
       [organizationId, jurisdictionCode, cutoverDate]
     );
     if (!versions.length) {
-      return {
+      const blocked = {
         evaluationStatus: "blocked", reason: "NO_APPROVED_SOURCE_BACKED_RULES_FOR_JURISDICTION",
-        jurisdictionCode, evaluated: 0, created: 0, requirements: []
+        jurisdictionCode, effectiveDate: cutoverDate, evaluated: 0, created: 0, refreshed: 0, requirements: []
       };
+      await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirements.evaluation_blocked",
+        "onboarding_case", caseId, trace, blocked, "ONBOARDING_REQUIREMENTS_EVALUATION_BLOCKED");
+      await enqueue(tx, organizationId, caseId, "onboarding.requirements.evaluation_blocked", {
+        onboardingCaseId: caseId, jurisdictionCode, effectiveDate: cutoverDate,
+        reason: "NO_APPROVED_SOURCE_BACKED_RULES_FOR_JURISDICTION"
+      });
+      return blocked;
     }
 
     const evaluated: Record<string, unknown>[] = [];
     let created = 0;
+    let refreshedCount = 0;
     for (const version of versions) {
       const sources = Array.isArray(version.verified_sources) ? version.verified_sources : [];
       if (!sources.length) {
@@ -382,6 +396,7 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
       );
       let requirementCreated = false;
       const requirementRefreshed = refreshed.length > 0;
+      if (requirementRefreshed) refreshedCount += 1;
       if (!requirementRefreshed) {
         const inserted = await tx.unsafe(
           "INSERT INTO onboarding.onboarding_requirements " +
@@ -410,15 +425,15 @@ export async function evaluateCaseRequirements(request: Request, env: Env, orgId
 
     await recordAudit(tx, organizationId, String(context.user_id), "onboarding.requirements.evaluated",
       "onboarding_case", caseId, trace, {
-        jurisdictionCode, cutoverDate, evaluated: evaluated.length, created
+        jurisdictionCode, cutoverDate, evaluated: evaluated.length, created, refreshed: refreshedCount
       }, "ONBOARDING_REQUIREMENTS_EVALUATED");
     await enqueue(tx, organizationId, caseId, "onboarding.requirements.evaluated", {
-      onboardingCaseId: caseId, jurisdictionCode, evaluated: evaluated.length, created
+      onboardingCaseId: caseId, jurisdictionCode, evaluated: evaluated.length, created, refreshed: refreshedCount
     });
     return {
       evaluationStatus: evaluated.some((item) => item.applicability === "unknown") ? "incomplete" : "completed",
       jurisdictionCode, effectiveDate: cutoverDate,
-      evaluated: evaluated.length, created, requirements: evaluated, activationAllowed: false
+      evaluated: evaluated.length, created, refreshed: refreshedCount, requirements: evaluated, activationAllowed: false
     };
   });
   return json({ onboardingCaseId: caseId, evaluation: result });
