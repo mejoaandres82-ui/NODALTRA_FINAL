@@ -437,7 +437,7 @@ export async function activateOnboardedEntity(request: Request, env: Env, orgId:
   const organizationId = assertUuid(orgId);
   const caseId = assertUuid(caseIdRaw);
   await getDb(env).begin(async (tx) => {
-    await establishContext(tx, organizationId, auth.subject, "onboarding.case.activate");
+    await establishContext(tx, organizationId, auth.subject, "onboarding.read");
     await requireCase(tx, organizationId, caseId, true);
     const readiness = await evaluateReadiness(tx, organizationId, caseId);
     throw new HttpError(409, "DAY_ZERO_ACTIVATION_DISABLED", "Activation is disabled in this runtime release. No entity or accounting book was activated.", {
