@@ -17,7 +17,7 @@ Browser portal for the document operations workflow.
 - Let authorized accountant/reviewer roles accept a submitted checklist item or request a correction.
 - The browser sends only the link and metadata; the API never downloads or stores file bytes.
 - Task-level receipt review is available; it is distinct from validating the underlying file or approving/posting accounting entries. No UI action posts journals, files taxes, runs payroll or releases payments.
-- Invitation email/WhatsApp delivery is not automated: a staff member copies the one-time link or opens WhatsApp. The outbox records events but there is no notification delivery worker.
+- Invitation email/WhatsApp delivery is not automated: a staff member copies the one-time link or opens WhatsApp. The portal includes an idempotent in-app notification inbox and a scheduled 15-minute deadline/review dispatcher for client and firm recipients; no external email, SMS or WhatsApp Business delivery adapter or receipt is configured.
 
 ## Local development
 
@@ -56,8 +56,9 @@ The API can invite client members into an existing organization and legal entity
 - API calls use `credentials: omit`, `cache: no-store`, and no cookie-based API authentication.
 - The UI does not transfer file bytes or expose storage credentials. The external source URL is shown only to authorized organization members.
 - The intake checklist tracks submission and accountant review, but it does not inspect, scan, OCR or certify file contents. The customer’s file provider remains responsible for access controls and malware checks.
-- The portal does not expose accounting posting, tax filing, payroll, payments or irreversible operations.
-- Never use real client records until the production launch gates in `docs/PRODUCTION_LAUNCH.md` are closed.
+- The portal does not expose accounting posting, tax filing, payroll, payments or irreversible operations. M27/M28 have API contracts and database schema only; their service handlers are not yet implemented.
+- The static build includes Cloudflare `_headers` with CSP, frame-denial, nosniff and referrer controls. The active production static Worker config is `wrangler.toml`; the manual deployment workflow is `.github/workflows/deploy-accounting-portal.yml` at repository root.
+- Never use real client records until the production launch gates in `products/accountant-os/docs/PRODUCTION_LAUNCH.md` are closed.
 
 ## Build checks
 
