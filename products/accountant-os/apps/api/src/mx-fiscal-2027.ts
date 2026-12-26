@@ -1,0 +1,336 @@
+/**
+ * Mexico 2027 transition pack.
+ *
+ * Read-only fiscal candidates and conservative arithmetic screening only.
+ * The pack is not a legal opinion and never creates/approves tenant rules,
+ * tax entries, payroll, VAT returns, notices or SAT submissions.
+ */
+
+export interface Mexico2027OfficialSource {
+  id: string;
+  authority: string;
+  instrument: string;
+  officialReference: string;
+  publicationDate: string;
+  effectiveFrom: string;
+  url: string;
+  sourceStatus: "official_reference_located_snapshot_pending";
+  notes: string[];
+}
+
+export interface Mexico2027RuleCandidate {
+  id: string;
+  sourceId: string;
+  provision: string;
+  title: string;
+  domain: string;
+  conciseEffect: string;
+  requiredFactsToVerify: string[];
+  systemControls: string[];
+  automationBoundary: string;
+  status: "candidate_requires_professional_validation";
+}
+
+export const MX_FISCAL_2027_SOURCES: readonly Mexico2027OfficialSource[] = [
+  {
+    id: "DOF_LISR_REFORM_2027",
+    authority: "Secretaría de Hacienda y Crédito Público",
+    instrument: "Decree amending the Income Tax Law",
+    officialReference: "Decreto por el que se reforman, adicionan y derogan diversas disposiciones de la LISR, DOF 2026-11-13",
+    publicationDate: "2026-11-13",
+    effectiveFrom: "2027-01-01",
+    url: "https://dof.gob.mx/nota_detalle.php?codigo=5803758&fecha=13/11/2026",
+    sourceStatus: "official_reference_located_snapshot_pending",
+    notes: [
+      "The decree takes effect on 2027-01-01 under its first transitory article.",
+      "Article 113-E raises the general annual RESICO individual income ceiling to MXN 5,000,000 and updates monthly/annual rates and tables.",
+      "Article 113-E also changes the ISR exemption for qualifying individuals exclusively engaged in primary-sector activities to MXN 1,000,000 of gross income effectively collected in the fiscal year.",
+      "New LISR articles 78-A to 78-F introduce factor/limit mechanisms for specified deductions and losses of certain Title II entities with accumulated income above MXN 50,000,000; article 78-E excludes entities under Title II Chapter VIII (AGAPES) from the referenced mechanism.",
+      "The decree also includes a Plan Mexico investment and training incentive with separate eligibility, project and committee-certification conditions; implementing guidelines are required before automation."
+    ]
+  },
+  {
+    id: "DOF_LIF_2027",
+    authority: "Secretaría de Hacienda y Crédito Público",
+    instrument: "Federal Revenue Law for fiscal year 2027",
+    officialReference: "Ley de Ingresos de la Federación para el Ejercicio Fiscal de 2027, DOF 2026-11-13",
+    publicationDate: "2026-11-13",
+    effectiveFrom: "2027-01-01",
+    url: "https://dof.gob.mx/nota_detalle.php?codigo=5803757&fecha=13/11/2026",
+    sourceStatus: "official_reference_located_snapshot_pending",
+    notes: [
+      "Article 25, section XVIII introduces an optional 7% VAT payment method for persons under the specified RESICO individual or legal-entity chapters, subject to conditions.",
+      "The option is based on taxable amounts actually collected, requires monthly definitive payments, does not allow crediting VAT transferred/paid on purchases or imports, and allows credit only for VAT withheld during the month.",
+      "The option is irrevocable during the fiscal year, applies to full calendar months and requires notice within 30 days after the first collection in the year; exact eligibility and import thresholds must be professionally verified.",
+      "The law also changes platform-related ISR withholding for specified corporate sellers; the actual transaction, seller type and RFC data determine the rate."
+    ]
+  },
+  {
+    id: "INEGI_UMA_2026",
+    authority: "Instituto Nacional de Estadística y Geografía",
+    instrument: "UMA 2026 official value",
+    officialReference: "Unidad de Medida y Actualización 2026",
+    publicationDate: "2026-01-08",
+    effectiveFrom: "2026-02-01",
+    url: "https://www.inegi.org.mx/temas/uma/",
+    sourceStatus: "official_reference_located_snapshot_pending",
+    notes: [
+      "INEGI reported daily UMA MXN 117.31, monthly MXN 3,566.22 and annual MXN 42,794.64 for 2026, applicable from 2026-02-01.",
+      "UMA amounts must be stored by effective date and fiscal year; do not apply the 2026 value to another year."
+    ]
+  }
+] as const;
+
+export const MX_FISCAL_2027_RULE_CANDIDATES: readonly Mexico2027RuleCandidate[] = [
+  {
+    id: "MX_LISR_2027_113E_RESICO_INDIVIDUAL_LIMIT",
+    sourceId: "DOF_LISR_REFORM_2027",
+    provision: "LISR article 113-E, effective 2027-01-01",
+    title: "RESICO individual annual income limit increases to MXN 5 million",
+    domain: "tax_regime_eligibility",
+    conciseEffect: "The annual gross-income ceiling for an eligible individual to remain in RESICO increases to MXN 5,000,000 and the monthly/annual rate tables are updated.",
+    requiredFactsToVerify: ["individual_person_status", "actual_tax_regime", "annual_income_effectively_received", "excluded_income_types", "late_or_missing_filing_history", "other_article_113e_conditions"],
+    systemControls: ["aggregate annual income received by taxpayer and legal entity", "version rates and thresholds from the effective tax year", "alert before and at the regime threshold", "retain supporting income and SAT notices"],
+    automationBoundary: "Do not place a person in RESICO or reclassify a person automatically. A revenue screen is not a complete eligibility opinion."
+  },
+  {
+    id: "MX_LISR_2027_113E_AGAPES_INDIVIDUAL_EXEMPTION",
+    sourceId: "DOF_LISR_REFORM_2027",
+    provision: "LISR article 113-E, primary-sector paragraph, effective 2027-01-01",
+    title: "ISR exemption up to MXN 1 million for eligible individual primary-sector taxpayers",
+    domain: "agapes_isr_exemption",
+    conciseEffect: "An eligible individual exclusively engaged in agriculture, livestock, forestry or fishing may have ISR exemption on qualifying income up to MXN 1,000,000 of gross income effectively collected in the fiscal year; when the limit is exceeded, the statutory RESICO treatment applies from the legally relevant period.",
+    requiredFactsToVerify: ["individual_person_status", "100_percent_primary_sector_income_test", "actual_primary_sector_activity", "gross_income_effectively_collected", "income_type_exclusions", "rfc_and_regime_status", "month_threshold_was_exceeded"],
+    systemControls: ["separate cash-collected income from invoiced/accrued income", "test exclusive primary-sector activity from complete income ledger", "maintain year-to-date counter and threshold-crossing month", "keep a professional review decision and supporting proof"],
+    automationBoundary: "Do not infer exclusive activity from a business label or product code. Do not suppress ISR obligations until all statutory conditions and the correct period are confirmed."
+  },
+  {
+    id: "MX_LISR_2027_78A_F_LARGE_ENTITY_DEDUCTION_LIMITS",
+    sourceId: "DOF_LISR_REFORM_2027",
+    provision: "LISR articles 78-A to 78-F, especially 78-E, effective 2027-01-01",
+    title: "Specified deduction and loss factor regime for certain large legal entities",
+    domain: "large_entity_tax_controls",
+    conciseEffect: "The reform creates factor/limit mechanisms for specified deductions and losses of certain Title II entities with accumulated income exceeding MXN 50,000,000. Article 78-E excludes entities taxed under Title II Chapter VIII (AGAPES) from the referenced mechanism.",
+    requiredFactsToVerify: ["legal_entity_status", "tax_title_and_chapter", "accumulated_income", "accounting_and_tax_deduction_categories", "prior_year_loss_balances", "chapter_viii_agapes_exclusivity_and_eligibility"],
+    systemControls: ["identify precise LISR title/chapter before applying a large-company rule", "separate accumulated income from cash collections", "version annual factors and transitional provisions", "create explicit AGAPES exclusion check with evidence"],
+    automationBoundary: "Do not apply a blanket 0.9900/0.9667 factor or loss limitation to every company above MXN 50 million. The statutory entity and deduction definitions, exclusions and transition rules require professional mapping."
+  },
+  {
+    id: "MX_LIF_2027_ART25_XVIII_RESICO_VAT_7_OPTION",
+    sourceId: "DOF_LIF_2027",
+    provision: "LIF 2027 article 25, section XVIII",
+    title: "Optional 7% VAT payment method for qualifying RESICO taxpayers",
+    domain: "vat_option_comparison",
+    conciseEffect: "Eligible persons under the specified RESICO individual or legal-entity chapters may elect to calculate monthly definitive VAT at 7% of the applicable taxable amounts actually collected, subject to statutory income/import limits, timely notice and full-calendar-month conditions. Only VAT withheld during the month may be credited; VAT paid/transferred on purchases or imports cannot be credited under the option.",
+    requiredFactsToVerify: ["qualifying_resico_chapter", "legal_person_type", "art74_agapes_exclusion_or_other_exception", "first_payment_received_date", "timely_option_notice", "full_calendar_month", "taxable_amounts_collected", "annual_income_threshold", "tangible_import_value", "vat_withheld", "standard_vat_and_input_credit_comparison"],
+    systemControls: ["require an explicit professional eligibility decision and filed-option evidence", "compare 7% preview with ordinary VAT worksheet without recommending the election", "make non-creditable input VAT visible", "track import and income thresholds", "lock option for the fiscal year after valid election", "preserve monthly received-basis details"],
+    automationBoundary: "This is an elective alternative, not a universal 7% rate and not an automatic tax saving. AGAPES legal entities under Title II Chapter VIII must not be presumed eligible for the corporate RESICO route."
+  },
+  {
+    id: "MX_LIF_2027_PLATFORM_CORPORATE_SELLER_ISR_WITHHOLDING",
+    sourceId: "DOF_LIF_2027",
+    provision: "LIF 2027 article 25 platform-related withholding provision",
+    title: "ISR withholding reconciliation for corporate sellers using digital platforms",
+    domain: "marketplace_tax_reconciliation",
+    conciseEffect: "The 2027 law modifies ISR withholding for specified legal entities selling goods or providing services through digital platforms; the withholding rate depends on required taxpayer information including whether the RFC is provided.",
+    requiredFactsToVerify: ["seller_is_legal_entity", "platform_is_withholding_agent", "transaction_is_within_scope", "seller_rfc_delivery_status", "withholding_certificate", "gross_settlement_and_platform_fee"],
+    systemControls: ["separate gross customer amount, platform fees, withheld ISR and net settlement", "reconcile withholding certificate to monthly ledger", "alert when RFC data is missing or inconsistent", "track withholding as a potential credit, not a final tax"],
+    automationBoundary: "Do not apply platform withholding to off-platform sales or all Agro transactions. Verify current operative article and seller category."
+  },
+  {
+    id: "MX_LISR_2027_PLAN_MEXICO_INVESTMENT_INCENTIVE",
+    sourceId: "DOF_LISR_REFORM_2027",
+    provision: "LISR transitory Third and related provisions, effective 2027–2030",
+    title: "Plan Mexico investment and training incentive for qualifying projects",
+    domain: "business_investment_incentive",
+    conciseEffect: "The decree creates an incentive for qualifying investment, training and innovation projects during the 2027–2030 period, with project, taxpayer-standing and committee-certification conditions; implementation guidelines are required.",
+    requiredFactsToVerify: ["published_implementation_guidelines", "positive_tax_compliance_opinion", "valid_tax_mailbox", "eligible_new_fixed_asset", "qualifying_project", "evaluation_committee_certificate", "asset_use_and_retention_period"],
+    systemControls: ["monitor official guidelines and eligible-asset lists", "capture project budget and invoices", "record committee certificate and compliance opinion", "compare incentive option to ordinary depreciation only after approval"],
+    automationBoundary: "Keep the incentive in watchlist status until the required guidelines and asset-specific eligibility are published and professionally reviewed."
+  }
+] as const;
+
+export const MX_UMA_2026 = {
+  effectiveFrom: "2026-02-01",
+  effectiveTo: "2027-01-31",
+  currencyCode: "MXN",
+  dailyCents: 11731,
+  monthlyCents: 356622,
+  annualCents: 4279464,
+  thresholdsCents: {
+    twentyAnnualUma: 85589280,
+    twoHundredAnnualUma: 855892800,
+    fourHundredTwentyThreeAnnualUma: 1810213272,
+    fourThousandTwoHundredThirtyAnnualUma: 18102132720
+  },
+  sourceId: "INEGI_UMA_2026",
+  sourceStatus: "official_reference_located_snapshot_pending"
+} as const;
+
+export const MX_FISCAL_2027_TRANSITION_PACK = {
+  packId: "MX-FISCAL-2027-TRANSITION",
+  version: "1.0.0",
+  asOfDate: "2026-12-26",
+  effectiveFrom: "2027-01-01",
+  jurisdiction: "MX-FED",
+  status: "informational_candidates_only",
+  sourceSnapshots: {
+    archiveRequired: true,
+    sha256Verified: false,
+    independentHumanSourceVerificationRequired: true,
+    professionalApprovalRequired: true
+  },
+  calendar: [
+    {
+      id: "LISR_2027_EFFECTIVE",
+      date: "2027-01-01",
+      sourceId: "DOF_LISR_REFORM_2027",
+      scope: "Effective date under the decree's first transitory article."
+    },
+    {
+      id: "LIF_2027_EFFECTIVE",
+      date: "2027-01-01",
+      sourceId: "DOF_LIF_2027",
+      scope: "Effective date of the 2027 Federal Revenue Law; verify specific article/option conditions."
+    },
+    {
+      id: "UMA_2026_EFFECTIVE",
+      date: "2026-02-01",
+      sourceId: "INEGI_UMA_2026",
+      scope: "2026 UMA value applies from 2026-02-01 through 2027-01-31; do not carry it into the next UMA year."
+    },
+    {
+      id: "PLAN_MEXICO_GUIDELINES_WATCH",
+      dueOn: "2027-01-31",
+      sourceId: "DOF_LISR_REFORM_2027",
+      scope: "Monitor publication of the implementation guidelines required by the decree; this is not a taxpayer filing deadline."
+    }
+  ],
+  sources: MX_FISCAL_2027_SOURCES,
+  rules: MX_FISCAL_2027_RULE_CANDIDATES,
+  uma: MX_UMA_2026,
+  activationPolicy: "No candidate is operative for a tenant until official source bytes are archived and SHA-256 hashed, a separate professional verifies the source and effective date, and a third person approves an immutable tenant-scoped rule. The VAT calculator is a comparison preview only and never elects the option."
+} as const;
+
+function safeCents(value: unknown, field: string, allowZero = true): number {
+  if (!Number.isSafeInteger(value) || (value as number) < (allowZero ? 0 : 1)) {
+    throw new TypeError(field + " must be a safe integer amount in MXN cents.");
+  }
+  return value as number;
+}
+
+export function screenLISR2027AgapesIndividual(input: {
+  professionalEligibilityConfirmed: boolean;
+  exclusivePrimarySectorIncomeConfirmed: boolean;
+  annualGrossIncomeEffectivelyCollectedCents: number;
+}) {
+  if (input.professionalEligibilityConfirmed !== true || input.exclusivePrimarySectorIncomeConfirmed !== true) {
+    throw new TypeError("Professional confirmation of individual status and exclusive primary-sector activity is required.");
+  }
+  const income = safeCents(input.annualGrossIncomeEffectivelyCollectedCents, "annualGrossIncomeEffectivelyCollectedCents");
+  const exemptionCap = 100_000_000;
+  const resicoCeiling = 500_000_000;
+  return {
+    currencyCode: "MXN",
+    fiscalYear: 2027,
+    annualGrossIncomeEffectivelyCollectedCents: income,
+    primarySectorIsrExemptionCapCents: exemptionCap,
+    resicoIndividualAnnualCeilingCents: resicoCeiling,
+    exemptionScreen: income <= exemptionCap ? "within_exemption_threshold" : "exemption_threshold_exceeded",
+    resicoCeilingScreen: income <= resicoCeiling ? "within_general_resico_ceiling" : "above_general_resico_ceiling",
+    nextStep: income <= exemptionCap
+      ? "verify_all_article_113e_conditions_and_keep_evidence"
+      : income <= resicoCeiling
+        ? "professional_resico_calculation_from_legal_threshold_period"
+        : "review_regime_exit_or_other_applicable_tax_regime",
+    taxDetermined: false,
+    regimeChanged: false,
+    filingPerformed: false
+  } as const;
+}
+
+export interface Lif2027VatOptionInput {
+  professionalEligibilityConfirmed: boolean;
+  optionElectedAndNoticeFiled: boolean;
+  fullCalendarMonth: boolean;
+  taxRegime: "PF_RESICO_113E" | "PM_RESICO_206";
+  annualIncomeEffectivelyReceivedCents: number;
+  annualTangibleImportValueCents: number;
+  taxableAmountsCollectedCents: number;
+  ordinaryVatTransferredCents: number;
+  inputVatPaidOrTransferredCents: number;
+  vatWithheldDuringMonthCents: number;
+  vatNoticeDeadlineMet: boolean;
+}
+
+export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
+  if (input.professionalEligibilityConfirmed !== true || input.optionElectedAndNoticeFiled !== true ||
+      input.fullCalendarMonth !== true || input.vatNoticeDeadlineMet !== true) {
+    throw new TypeError("Professional eligibility, valid election/notice and full-calendar-month conditions must be confirmed.");
+  }
+  const annualIncome = safeCents(input.annualIncomeEffectivelyReceivedCents, "annualIncomeEffectivelyReceivedCents");
+  const imports = safeCents(input.annualTangibleImportValueCents, "annualTangibleImportValueCents");
+  const collected = safeCents(input.taxableAmountsCollectedCents, "taxableAmountsCollectedCents");
+  const ordinaryVat = safeCents(input.ordinaryVatTransferredCents, "ordinaryVatTransferredCents");
+  const inputVat = safeCents(input.inputVatPaidOrTransferredCents, "inputVatPaidOrTransferredCents");
+  const withheld = safeCents(input.vatWithheldDuringMonthCents, "vatWithheldDuringMonthCents");
+  const regimeCap = input.taxRegime === "PF_RESICO_113E" ? 500_000_000 : 5_000_000_000;
+  const regimeCapLabel = input.taxRegime === "PF_RESICO_113E" ? "MXN 5,000,000 (LISR article 113-E)" : "MXN 50,000,000 (LISR article 206)";
+  if (annualIncome > regimeCap || imports > regimeCap) {
+    return {
+      currencyCode: "MXN",
+      fiscalYear: 2027,
+      calculationMode: "eligibility_screen_only",
+      potentiallyEligible: false,
+      regimeIncomeCapCents: regimeCap,
+      regimeIncomeCapLabel: regimeCapLabel,
+      annualIncomeEffectivelyReceivedCents: annualIncome,
+      annualTangibleImportValueCents: imports,
+      sevenPercentVatBeforeWithheldCents: null,
+      estimatedDefinitiveVatAfterWithheldCents: null,
+      ordinaryVatWorksheetAmountCents: ordinaryVat,
+      inputVatNotCreditedUnderOptionCents: inputVat,
+      route: "ordinary_vat_calculation_and_professional_review",
+      recommendationMade: false,
+      filingPerformed: false
+    } as const;
+  }
+  const sevenPercentBeforeWithheld = BigInt(collected) * 7n / 100n;
+  if (BigInt(withheld) > sevenPercentBeforeWithheld) {
+    throw new RangeError("VAT withheld during the month cannot exceed the 7% preview amount.");
+  }
+  if (sevenPercentBeforeWithheld > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError("7% VAT preview exceeds the safe calculation range.");
+  }
+  const optionVat = Number(sevenPercentBeforeWithheld - BigInt(withheld));
+  const withheldTotal = Number(sevenPercentBeforeWithheld);
+  return {
+    currencyCode: "MXN",
+    fiscalYear: 2027,
+    calculationMode: "comparison_preview_only",
+    potentiallyEligible: true,
+    regimeIncomeCapCents: regimeCap,
+    regimeIncomeCapLabel: regimeCapLabel,
+    annualIncomeEffectivelyReceivedCents: annualIncome,
+    annualTangibleImportValueCents: imports,
+    taxableAmountsCollectedCents: collected,
+    sevenPercentVatBeforeWithheldCents: withheldTotal,
+    vatWithheldDuringMonthCents: withheld,
+    estimatedDefinitiveVatAfterWithheldCents: optionVat,
+    ordinaryVatWorksheetAmountCents: ordinaryVat,
+    inputVatPaidOrTransferredCents: inputVat,
+    inputVatCreditedUnderOptionCents: 0,
+    inputVatNotCreditedUnderOptionCents: inputVat,
+    comparisonDifferenceVsOrdinaryCents: optionVat - ordinaryVat,
+    recommendationMade: false,
+    taxElectionPerformed: false,
+    filingPerformed: false,
+    limitations: [
+      "Eligibility for the specified RESICO chapter, platform/transaction scope, article-specific exclusions and thresholds was confirmed outside this arithmetic helper by a qualified professional.",
+      "Ordinary VAT amount is supplied from a separately reviewed worksheet because VAT rates, zero-rated/exported activities, exemptions and input credits vary by transaction.",
+      "Under the option, VAT paid/transferred on purchases and imports is not credited; only VAT withheld during the month is credited.",
+      "The option is irrevocable for the fiscal year after a valid election; no election or tax return is made by this helper.",
+      "A corporate taxpayer under LISR Title II Chapter VIII (AGAPES) is not assumed eligible for the Chapter XII RESICO corporate path."
+    ]
+  } as const;
+}
