@@ -9,6 +9,8 @@ import economicNetworkApi from "./economic-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
 import { normalizeFieldIntake, storeFieldIntake } from "./field-assistance.mjs";
+import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs";
+import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
 import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
 import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
 import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
@@ -98,6 +100,7 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/catalog/") ||
         path.startsWith("/api/economic/") ||
         path.startsWith("/api/field/") ||
+        path.startsWith("/api/agents/") ||
         path.startsWith("/api/members/invitations") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
@@ -165,6 +168,16 @@ app.post("/api/field/intakes", async context => {
   return context.json({ ok: true, intake: saved }, saved.duplicate ? 200 : 201);
 });
 
+const FIELD_INTAKE_LIST_SQL =
+  "SELECT i.intake_id AS \"intakeId\",i.intake_type AS \"intakeType\",i.payload," +
+  "COALESCE(e.status,'received') AS status,COALESCE(e.public_message,'') AS \"latestPublicMessage\"," +
+  "i.created_by_email AS \"createdByEmail\",i.created_by_name AS \"createdByName\",i.created_at AS \"createdAt\"," +
+  "COALESCE(e.created_at,i.created_at) AS \"updatedAt\" " +
+  "FROM public.nodaltra_field_intakes i LEFT JOIN LATERAL (" +
+  "SELECT status,public_message,created_at FROM public.nodaltra_field_intake_events e " +
+  "WHERE e.tenant_id=i.tenant_id AND e.location_id=i.location_id AND e.intake_id=i.intake_id " +
+  "ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1) e ON true ";
+
 app.get("/api/field/intakes", async context => {
   const env = context.env || {};
   const user = await requireUser(context, env);
@@ -175,16 +188,149 @@ app.get("/api/field/intakes", async context => {
     "team.manage",
     async (client, authorization) => {
       const result = await client.query(
-        "SELECT intake_id AS \"intakeId\",intake_type AS \"intakeType\",payload,status," +
-        "created_by_email AS \"createdByEmail\",created_by_name AS \"createdByName\",created_at AS \"createdAt\" " +
-        "FROM public.nodaltra_field_intakes WHERE tenant_id=$1 AND location_id=$2 " +
-        "ORDER BY created_at DESC LIMIT 100",
+        FIELD_INTAKE_LIST_SQL +
+        "WHERE i.tenant_id=$1 AND i.location_id=$2 ORDER BY i.created_at DESC LIMIT 100",
         [authorization.tenantId, authorization.locationId]
       );
       return result.rows;
     }
   );
   return context.json({ intakes });
+});
+
+app.get("/api/field/my-intakes", async context => {
+  const env = context.env || {};
+  const user = await requireUser(context, env);
+  const intakes = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "field.intake.submit",
+    async (client, authorization) => {
+      const result = await client.query(
+        FIELD_INTAKE_LIST_SQL +
+        "WHERE i.tenant_id=$1 AND i.location_id=$2 AND i.created_by=$3 ORDER BY i.created_at DESC LIMIT 30",
+        [authorization.tenantId, authorization.locationId, user.userId]
+      );
+      return result.rows;
+    }
+  );
+  return context.json({ intakes });
+});
+
+app.post("/api/field/intakes/:intakeId/events", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const user = await requireUser(context, env);
+  const body = ensureBodyObject(await readJson(context, 4 * 1024));
+  const event = normalizeFieldEvent(body, context.req.param("intakeId"));
+  const saved = await withAuthorizedScope(
+    env,
+    user,
+    scopeHeaders(context),
+    "team.manage",
+    (client, authorization) => appendFieldIntakeEvent(client, {
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      userId: user.userId,
+      event
+    })
+  );
+  return context.json({ ok: true, event: saved }, saved.duplicate ? 200 : 201);
+});
+
+app.post("/api/agents/assist", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const user = await requireUser(context, env);
+  const body = ensureBodyObject(await readJson(context, 12 * 1024));
+  const messages = normalizeAgentMessages(body.messages);
+  const scope = scopeHeaders(context);
+  const access = await withAuthorizedScope(
+    env,
+    user,
+    scope,
+    "field.intake.submit",
+    async (_client, authorization) => ({ permissions: authorization.permissions || [] })
+  );
+  const permissions = new Set(access.permissions);
+  const enabledTools = new Set(["suggest_field_flow","get_my_field_requests"]);
+  if (permissions.has("agro.reference.read") || permissions.has("operations.read")) {
+    enabledTools.add("get_agro_economic_reference");
+    enabledTools.add("get_livestock_reference");
+  }
+
+  const executeTool = async (name, args) => {
+    if (name === "suggest_field_flow") {
+      const allowed = new Set(["sale_request","production_record","transport_request","support_request"]);
+      if (!allowed.has(args.flow)) return { ok:false, message:"Ese flujo no está disponible." };
+      return { ok:true, suggestedFlow:args.flow, reason:typeof args.reason==="string"?args.reason.slice(0,180):"" };
+    }
+    if (name === "get_my_field_requests") {
+      return withAuthorizedScope(env,user,scope,"field.intake.submit",async client=>{
+        const result=await client.query(
+          FIELD_INTAKE_LIST_SQL+
+          "WHERE i.tenant_id=$1 AND i.location_id=$2 AND i.created_by=$3 ORDER BY i.created_at DESC LIMIT 10",
+          [scope.tenantId,scope.locationId,user.userId]
+        );
+        return { intakes:result.rows };
+      });
+    }
+    if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
+      const permission=permissions.has("agro.reference.read")?"agro.reference.read":"operations.read";
+      const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+      if (!/^MX-[A-Z]{3}$/.test(stateCode)) return { ok:false, message:"La clave geográfica no es válida." };
+      return withAuthorizedScope(env,user,scope,permission,async client=>{
+        if (name === "get_agro_economic_reference") {
+          const data=await readAgroEconomicIntelligence(client,{stateCode});
+          return {
+            geographyCode:data.geographyCode,
+            asOf:data.asOf,
+            indicators:(data.indicators||[]).slice(0,20).map(row=>({
+              source:row.source_name,authority:row.authority,name:row.indicator_name,
+              periodEnd:row.period_end,geography:row.geography_label,value:row.value,
+              unit:row.unit,variationBasis:row.variation_basis,referenceBase:row.reference_base,
+              sourceUrl:row.source_url
+            })),
+            marketQuotes:(data.marketQuotes||[]).slice(0,12).map(row=>({
+              observedOn:row.observed_on,market:row.market_name,product:row.product_name,
+              origin:row.origin,quality:row.quality_grade,presentation:row.presentation,
+              minimum:row.price_min,maximum:row.price_max,mode:row.price_mode,
+              currency:row.currency_code,source:row.source_name,sourceUrl:row.source_url
+            })),
+            interpretationRules:data.interpretationRules
+          };
+        }
+        const data=await readAgroLivestockIntelligence(client,{stateCode});
+        return {
+          geographyCode:data.geographyCode,
+          asOf:data.asOf,
+          summary:data.summary,
+          production:(data.production||[]).slice(0,25).map(row=>({
+            source:row.source_code,periodEnd:row.period_end,geography:row.geography_label,
+            municipality:row.municipality_label,species:row.species_name,product:row.product_name,
+            stage:row.production_stage,volume:row.volume,unit:row.volume_unit,
+            annualChangePct:row.annual_change_pct,averagePriceMxn:row.average_price_mxn,
+            priceUnit:row.price_unit,productionValueMxn:row.production_value_mxn,
+            sourceUrl:row.source_url
+          })),
+          priceIndicators:(data.priceIndicators||[]).slice(0,15),
+          marketReferenceQuotes:(data.marketReferenceQuotes||[]).slice(0,12),
+          interpretationRules:data.interpretationRules
+        };
+      });
+    }
+    return { ok:false, message:"Herramienta no permitida." };
+  };
+
+  const result=await runFieldAgent({
+    ai:env.AI,
+    model:env.NODALTRA_AGENT_MODEL||"@cf/google/gemma-4-26b-a4b-it",
+    messages,
+    executeTool,
+    enabledTools
+  });
+  return context.json({ok:true,...result});
 });
 
 // Official INEGI/SIAP/SNIIM reference intelligence. Read-only for tenant users.
