@@ -34,6 +34,7 @@ This mode avoids a separate object-storage bill. It does **not** remove the need
 - PostgreSQL 17 migration, schema, RLS, tenant-isolation, permission and append-only audit tests.
 - API TypeScript/unit tests and portal TypeScript/build workflow.
 - Portal with OIDC/PKCE, organization/entity selection, document references, filters/pagination, one-time client invitations, a seven-item checklist, task-linked submissions and staff acceptance/correction actions.
+- Static portal responses set CSP, frame-denial, nosniff, permissions and referrer headers; the production build renders `connect-src` to the exact configured HTTPS API and OIDC origins.
 - Root-level manual Cloudflare deployment workflows (`.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`) with dedicated Hyperdrive/database and OIDC/CORS preflight; no R2 check or binding.
 
 Client onboarding is limited to the initial document-intake checklist. The API does not implement all 28 accounting modules, journal posting, tax calculation/submission, payroll or bank integrations. M27/M28 have reconciled source/API/database specifications, but their contractual routes are not yet implemented as runtime handlers. The 80 original-v4 M28 fields added by migration 0011 are nullable with no automatic backfill; service validation, semantic mapping and required-field policy are still needed.
