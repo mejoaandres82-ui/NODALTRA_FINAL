@@ -194,6 +194,12 @@ export const MX_FISCAL_2027_TRANSITION_PACK = {
       scope: "Effective date of the 2027 Federal Revenue Law; verify specific article/option conditions."
     },
     {
+      id: "LIF_2027_VAT_OPTION_NOTICE",
+      deadlineRule: "Within 30 calendar days after the date of the first collection during the year",
+      sourceId: "DOF_LIF_2027",
+      scope: "Only taxpayers who meet the RESICO and transaction conditions and elect the 7% monthly definitive VAT option; not a fixed universal date."
+    },
+    {
       id: "UMA_2026_EFFECTIVE",
       date: "2026-02-01",
       sourceId: "INEGI_UMA_2026",
@@ -251,25 +257,73 @@ export function screenLISR2027AgapesIndividual(input: {
 
 export interface Lif2027VatOptionInput {
   professionalEligibilityConfirmed: boolean;
-  optionElectedAndNoticeFiled: boolean;
+  optionElected: boolean;
   fullCalendarMonth: boolean;
-  taxRegime: "PF_RESICO_113E" | "PM_RESICO_206";
+  firstPaymentReceivedDate: string;
+  optionNoticeFiledDate: string | null;
+  taxRegime: "PF_RESICO_113E" | "PM_RESICO";
   annualIncomeEffectivelyReceivedCents: number;
   annualTangibleImportValueCents: number;
   taxableAmountsCollectedCents: number;
   ordinaryVatNetPayableAfterOrdinaryCreditsCents: number;
   inputVatPaidOrTransferredCents: number;
   vatWithheldDuringMonthCents: number;
-  vatNoticeDeadlineMet: boolean;
+}
+
+function parseIsoDate(value: string, field: string): Date {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+    throw new TypeError(field + " must use YYYY-MM-DD.");
+  }
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day!));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month! - 1 || date.getUTCDate() !== day) {
+    throw new TypeError(field + " must be a valid calendar date.");
+  }
+  return date;
+}
+
+function formatIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function lif2027VatOptionNoticeDeadline(firstPaymentReceivedDate: string): string {
+  const firstPayment = parseIsoDate(firstPaymentReceivedDate, "firstPaymentReceivedDate");
+  const deadline = new Date(firstPayment.getTime());
+  deadline.setUTCDate(deadline.getUTCDate() + 30);
+  return formatIsoDate(deadline);
 }
 
 export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
   if (input.taxRegime !== "PF_RESICO_113E" && input.taxRegime !== "PM_RESICO_206") {
     throw new TypeError("taxRegime must be one of the eligible RESICO tax chapters.");
   }
-  if (input.professionalEligibilityConfirmed !== true || input.optionElectedAndNoticeFiled !== true ||
-      input.fullCalendarMonth !== true || input.vatNoticeDeadlineMet !== true) {
-    throw new TypeError("Professional eligibility, valid election/notice and full-calendar-month conditions must be confirmed.");
+  if (input.professionalEligibilityConfirmed !== true || input.optionElected !== true ||
+      input.fullCalendarMonth !== true) {
+    throw new TypeError("Professional eligibility, valid election and full-calendar-month conditions must be confirmed.");
+  }
+  const firstPayment = parseIsoDate(input.firstPaymentReceivedDate, "firstPaymentReceivedDate");
+  const noticeDeadline = lif2027VatOptionNoticeDeadline(input.firstPaymentReceivedDate);
+  const noticeFiled = input.optionNoticeFiledDate === null
+    ? null
+    : parseIsoDate(input.optionNoticeFiledDate, "optionNoticeFiledDate");
+  const noticeOnTime = noticeFiled !== null
+    && noticeFiled.getTime() >= firstPayment.getTime()
+    && formatIsoDate(noticeFiled) <= noticeDeadline;
+  if (!noticeOnTime) {
+    return {
+      currencyCode: "MXN",
+      fiscalYear: 2027,
+      calculationMode: "eligibility_screen_only",
+      potentiallyEligible: false,
+      reason: "The option notice is missing or was filed outside the 30-calendar-day period following the first collection.",
+      firstPaymentReceivedDate: input.firstPaymentReceivedDate,
+      optionNoticeFiledDate: input.optionNoticeFiledDate,
+      optionNoticeDeadlineDate: noticeDeadline,
+      estimatedDefinitiveVatAfterWithheldCents: null,
+      recommendationMade: false,
+      taxElectionPerformed: false,
+      filingPerformed: false
+    } as const;
   }
   const annualIncome = safeCents(input.annualIncomeEffectivelyReceivedCents, "annualIncomeEffectivelyReceivedCents");
   const imports = safeCents(input.annualTangibleImportValueCents, "annualTangibleImportValueCents");
@@ -289,6 +343,9 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       regimeIncomeCapLabel: regimeCapLabel,
       annualIncomeEffectivelyReceivedCents: annualIncome,
       annualTangibleImportValueCents: imports,
+      firstPaymentReceivedDate: input.firstPaymentReceivedDate,
+      optionNoticeFiledDate: input.optionNoticeFiledDate,
+      optionNoticeDeadlineDate: noticeDeadline,
       sevenPercentVatBeforeWithheldCents: null,
       estimatedDefinitiveVatAfterWithheldCents: null,
       ordinaryVatNetPayableAfterOrdinaryCreditsCents: ordinaryVat,
@@ -313,6 +370,9 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       regimeIncomeCapLabel: regimeCapLabel,
       annualIncomeEffectivelyReceivedCents: annualIncome,
       annualTangibleImportValueCents: imports,
+      firstPaymentReceivedDate: input.firstPaymentReceivedDate,
+      optionNoticeFiledDate: input.optionNoticeFiledDate,
+      optionNoticeDeadlineDate: noticeDeadline,
       taxableAmountsCollectedCents: collected,
       sevenPercentVatBeforeWithheldCents: withheldTotal,
       vatWithheldDuringMonthCents: withheld,
@@ -338,6 +398,9 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
     regimeIncomeCapLabel: regimeCapLabel,
     annualIncomeEffectivelyReceivedCents: annualIncome,
     annualTangibleImportValueCents: imports,
+    firstPaymentReceivedDate: input.firstPaymentReceivedDate,
+    optionNoticeFiledDate: input.optionNoticeFiledDate,
+    optionNoticeDeadlineDate: noticeDeadline,
     taxableAmountsCollectedCents: collected,
     sevenPercentVatBeforeWithheldCents: withheldTotal,
     vatWithheldDuringMonthCents: withheld,
