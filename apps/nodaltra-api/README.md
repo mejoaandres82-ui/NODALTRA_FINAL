@@ -190,6 +190,16 @@ Límites deliberados:
 - Esta versión es un motor guiado determinista, no un agente LLM ni agentes autónomos.
 - Una solicitud no publica producto, no confirma comprador/precio/venta ni contrata transporte.
 - No ejecuta pagos/contratos, no acepta ofertas, no carga fotografías/documentos y no ofrece funcionamiento offline integral.
-- El equipo recibe el envío y puede contactar a la persona; el estado queda en `received` y todavía no existe una acción de cambio de estado en la bandeja.
+- La migración `035_field_intake_events.sql` añade un historial append-only: `received → reviewed → contacted → completed`. La gerencia puede avanzar un estado por vez y adjuntar un mensaje público; el productor ve el estado y la respuesta en `/campo`. No se modifican ni eliminan los eventos históricos.
+
+## Asistente LLM con cuota gratuita
+
+`POST /api/agents/assist` conecta el binding nativo `env.AI` de Cloudflare Workers AI con el módulo `src/field-agent.mjs`. El modelo inicial es configurable con `NODALTRA_AGENT_MODEL` y por defecto usa `@cf/google/gemma-4-26b-a4b-it`. La integración no añade un framework externo ni otro servidor.
+
+La capa expone cuatro herramientas declaradas: referencias económicas oficiales, referencias pecuarias, consulta de solicitudes propias y sugerencia de uno de los cuatro formularios. Los permisos de la membresía filtran las herramientas disponibles y se vuelven a comprobar antes de cada ejecución. No existe herramienta SQL, publicación de productos, pagos, contratos ni contratación de transporte. El agente solo puede sugerir un flujo; el productor revisa y autoriza el envío.
+
+Workers AI documenta una asignación gratuita de 10,000 Neurons al día en el plan Free; la cuota es compartida por la cuenta y depende del modelo/tokens, no equivale a 10,000 conversaciones. Al faltar el binding, fallar la inferencia o agotarse la cuota, `fallbackFieldAssistant` mantiene la orientación determinista. El endpoint aplica un rate limit de 10 solicitudes/minuto/IP además del control general de mutaciones. Desarrollo remoto con `bindings.ai({ dev: { remote: true } })` consume la cuota real de la cuenta. Precios y condiciones: https://developers.cloudflare.com/workers-ai/platform/pricing/.
+
+Repositorio de evaluación y decisión de arquitectura: [NODALTRA_AGENT_ARCHITECTURE.md](../../docs/NODALTRA_AGENT_ARCHITECTURE.md).
 
 Ver [especificación NODALTRA Acompaña](../../docs/NODALTRA_ACOMPANA_SPEC.md). No desplegar la migración ni la ruta en producción hasta que el PR y las pruebas de integración sean aprobados.
