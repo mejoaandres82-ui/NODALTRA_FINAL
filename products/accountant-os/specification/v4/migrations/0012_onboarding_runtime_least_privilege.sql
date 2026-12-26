@@ -22,6 +22,7 @@ GRANT SELECT ON
   onboarding.onboarding_cases,
   onboarding.onboarding_requirements,
   onboarding.opening_balance_batches,
+  onboarding.readiness_checks,
   onboarding.migration_reconciliations,
   onboarding.external_registrations,
   onboarding.business_flow_mappings
