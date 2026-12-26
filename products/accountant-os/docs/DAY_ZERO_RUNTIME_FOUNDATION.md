@@ -43,7 +43,7 @@ The runtime role still cannot:
 - change the legal entity, accounting framework, case approval or activation fields;
 - read/write the protected `onboarding.accounting_templates` catalog.
 
-Database triggers enforce collecting/draft states and two-person rule/source review even if an application request attempts a forbidden transition. The applicability DSL is deliberately limited to `all` conditions over an allowlist of profile fields with `eq` and `in`; it does not execute SQL, JavaScript, regular expressions or arbitrary expressions. Only HTTPS `*.gob.mx` sources are accepted. Migrations 0012–0014 preserve tenant scope and use column-level grants rather than broad writes.
+Database triggers enforce collecting/draft states and two-person rule/source review even if an application request attempts a forbidden transition. The applicability DSL is deliberately limited to `all` conditions over an allowlist of profile fields with `eq` and `in`; it does not execute SQL, JavaScript, regular expressions or arbitrary expressions. Only HTTPS `*.gob.mx` sources are accepted. Migrations 0012–0015 preserve tenant scope and use column-level grants rather than broad writes. Migration 0015 allows only the exact official INEGI host(s), in addition to HTTPS *.gob.mx, for UMA citations.
 
 Evidence is represented by reference IDs. For customer-managed storage, the API does not fetch, download, hash, OCR, scan or copy the file bytes. A metadata reference hash is not treated as a file hash.
 
@@ -51,7 +51,7 @@ Snapshots are bounded JSON objects and reject credential-like keys and private-k
 
 ## Explicitly not implemented
 
-1. No statutory rules are active in the tenant Day Zero engine. A separate read-only informational pack lists Mexico 2026 RFA 1.1–1.13 candidates and selected CFF/RMF/Anexo 29 controls in `docs/MEXICO_FISCAL_BASELINE_2026.md`. None are preloaded into tenant rule sets. Each tenant must create a candidate version from archived official source bytes and pass independent source verification plus third-person professional approval; the platform does not provide legal opinions.
+1. No statutory rules are active in the tenant Day Zero engine. Separate read-only informational packs list Mexico 2026 RFA 1.1–1.13 candidates and selected CFF/RMF/Anexo 29 controls, plus 2027 LISR/LIF/UMA candidates in `docs/MEXICO_FISCAL_BASELINE_2026.md` and `docs/MEXICO_FISCAL_BASELINE_2027.md`. None are preloaded into tenant rule sets. Each tenant must create a candidate version from archived official source bytes and pass independent source verification plus third-person professional approval; the platform does not provide legal opinions.
 2. Profile-specific evaluation supports only the allowlisted fields and `all` + `eq`/`in` predicates. More complex applicability, conditional timelines, exceptions and cross-module calculations are not implemented.
 3. A source SHA-256 is supplied by the author and checked by a separate human reviewer against the cited public authority. The system does not crawl the authority, fetch legal text or attest that a source is current.
 4. Evidence verification and waiver endpoints are not implemented; submitted evidence remains pending professional verification.
