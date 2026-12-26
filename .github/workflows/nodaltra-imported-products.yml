@@ -157,6 +157,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/onboarding-runtime-permissions.sql
+      - name: Verify source-backed requirement rule isolation and approval controls
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/requirement-rule-engine.sql
       - name: Verify client intake and task isolation
         env:
           PGPASSWORD: postgres

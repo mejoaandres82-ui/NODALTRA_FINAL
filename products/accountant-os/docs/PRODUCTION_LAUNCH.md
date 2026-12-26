@@ -27,7 +27,7 @@ This mode avoids a separate object-storage bill. It does **not** remove the need
 ## 2. What is implemented
 
 - OIDC/JWKS authentication and server-side organization membership/permission checks.
-- PostgreSQL migrations 0001–0013, including security/runtime, M27, M28, customer-managed references, one-link client intake, notifications, Agro draft ingestion and additive v4 source reconciliation.
+- PostgreSQL migrations 0001–0014, including security/runtime, M27, M28, customer-managed references, one-link client intake, notifications, Agro draft ingestion and additive v4 source reconciliation.
 - Reference registration with HTTPS/provider allowlist, tenant validation, legal-entity check, idempotency, audit and outbox.
 - Permission-aware document workbench listing and detail, including external references.
 - Tenant RLS for external reference records.
@@ -37,7 +37,7 @@ This mode avoids a separate object-storage bill. It does **not** remove the need
 - Static portal responses set CSP, frame-denial, nosniff, permissions and referrer headers; the production build renders `connect-src` to the exact configured HTTPS API and OIDC origins.
 - Root-level manual Cloudflare deployment workflows (`.github/workflows/deploy-accounting-staging.yml` and `.github/workflows/deploy-accounting-api.yml`) with dedicated Hyperdrive/database and OIDC/CORS preflight; no R2 check or binding.
 
-Client onboarding retains the existing invitation/checklist portal. M28 now has a limited API runtime foundation for Day Zero cases, evidence references, opening-source drafts, registration metadata, draft business-flow mappings and fail-closed readiness. The API does not yet generate profile-specific obligations, verify evidence, import trial-balance lines, reconcile opening balances, approve mappings or activate an entity. The activation endpoint intentionally returns 409. M27 still has no runtime handlers. The 80 original-v4 M28 fields from migration 0011 remain nullable with no backfill. See `docs/DAY_ZERO_RUNTIME_FOUNDATION.md` for exact endpoint scope and limitations. Journal posting, tax calculation/submission, payroll and bank integrations remain unimplemented.
+Client onboarding retains the existing invitation/checklist portal. M28 now has a limited API runtime foundation for Day Zero cases, evidence references, opening-source drafts, registration metadata, draft business-flow mappings and fail-closed readiness. The API now evaluates tenant-authored, source-backed requirement rules after independent source verification and approval. It does not ship a preloaded legal/tax obligation catalog, fetch legal text, determine statutory law by AI, verify submitted client evidence, import trial-balance lines, reconcile opening balances, approve business-flow mappings or activate an entity. The activation endpoint intentionally returns 409. M27 still has no runtime handlers. The 80 original-v4 M28 fields from migration 0011 remain nullable with no backfill. See `docs/DAY_ZERO_RUNTIME_FOUNDATION.md` for exact endpoint scope and limitations. Journal posting, tax calculation/submission, payroll and bank integrations remain unimplemented.
 
 ## 3. Deployment requirements (still required)
 
@@ -130,8 +130,11 @@ The migration step refuses to bootstrap a non-empty, untracked database or modif
 
 ### Product functionality not yet implemented
 
-- [x] Implement the initial M28 Day Zero API handlers with tenant/role checks and draft-only/fail-closed state transitions. M27 handlers and the remaining M28 requirement/approval/activation services remain unimplemented.
+- [x] Implement initial M28 Day Zero API handlers with tenant/role checks and draft-only/fail-closed state transitions.
+- [x] Implement a configurable versioned requirement-rule lifecycle: official-source citations, three-person segregation between author/source verifier/final approver, immutable versions, and deterministic evaluation against allowlisted profile fields. No statutory rule catalog is preloaded; each tenant must provide and professionally validate its own rules.
+- [ ] Build the complete M28 human workflow for evidence verification, waivers, readiness checks, opening-balance import/reconciliation and activation. M27 runtime handlers remain unimplemented.
 - [ ] Define field-level source mapping, validation and mandatory-input rules for the 80 nullable M28 fields before any onboarding workflow writes them. No guessed values or zero-balance backfills.
+- [ ] Have a qualified professional validate each tenant-authored legal/fiscal rule against the applicable official publication and its effective dates. The platform verifies review workflow and citation metadata; it does not certify legal interpretation.
 - [ ] Complete golden accounting scenarios, posting/close controls and review by qualified accounting professionals.
 - [ ] Implement OCR/document content validation and approved SAT/CFDI/bank/IMSS connectors only after licensing, security and official-provider access are approved.
 

@@ -202,7 +202,7 @@ export async function listOnboardingRequirements(request: Request, env: Env, org
     await establishContext(tx, organizationId, auth.subject, "onboarding.read");
     await requireCase(tx, organizationId, caseId);
     const rows = await tx.unsafe(
-      "SELECT id,requirement_key,requirement_domain,title,applicability_status,status,is_blocking,owner_role,due_at,required_evidence_types,evidence_refs,not_applicable_reason,verified_at,created_at,updated_at FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY is_blocking DESC,requirement_domain,requirement_key",
+      "SELECT id,requirement_key,requirement_domain,title,applicability_status,status,is_blocking,owner_role,due_at,required_evidence_types,evidence_refs,not_applicable_reason,applicability_evaluation,source_rule_version_id,source_authority_ref,verified_at,created_at,updated_at FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY is_blocking DESC,requirement_domain,requirement_key",
       [organizationId, caseId]
     );
     return rows;
@@ -211,7 +211,7 @@ export async function listOnboardingRequirements(request: Request, env: Env, org
     onboardingCaseId: caseId,
     requirementsConfigured: result.length > 0,
     requirements: result,
-    message: result.length ? undefined : "No profile-specific requirements have been generated. The applicability engine is not yet enabled; readiness remains blocked."
+    message: result.length ? undefined : "No approved, source-backed requirement rule has generated this case's requirements yet; readiness remains blocked."
   });
 }
 
@@ -363,7 +363,20 @@ export async function getOpeningReconciliations(request: Request, env: Env, orgI
 
 async function evaluateReadiness(tx: any, organizationId: string, caseId: string) {
   const requirementRows = await tx.unsafe(
-    "SELECT id,requirement_key,title,applicability_status,status,is_blocking FROM onboarding.onboarding_requirements WHERE organization_id=$1::uuid AND onboarding_case_id=$2::uuid ORDER BY requirement_key",
+    "SELECT r.id,r.requirement_key,r.title,r.applicability_status,r.status,r.is_blocking,r.source_rule_version_id," +
+    "rv.status AS source_rule_status," +
+    "EXISTS (SELECT 1 FROM onboarding.requirement_rule_sources s WHERE s.organization_id=r.organization_id " +
+    "AND s.rule_version_id=r.source_rule_version_id AND s.source_status='verified') AS source_rule_has_verified_source," +
+    "(rv.effective_from <= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id) " +
+    "AND (rv.effective_to IS NULL OR rv.effective_to >= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id))) AS source_rule_is_effective," +
+    "EXISTS (SELECT 1 FROM onboarding.requirement_rule_versions newer " +
+    "WHERE rv.id IS NOT NULL AND newer.organization_id=rv.organization_id AND newer.rule_set_id=rv.rule_set_id " +
+    "AND newer.status='approved' AND newer.version_no>rv.version_no " +
+    "AND newer.effective_from <= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id) " +
+    "AND (newer.effective_to IS NULL OR newer.effective_to >= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id))) AS source_rule_is_superseded " +
+    "FROM onboarding.onboarding_requirements r LEFT JOIN onboarding.requirement_rule_versions rv " +
+    "ON rv.organization_id=r.organization_id AND rv.id=r.source_rule_version_id " +
+    "WHERE r.organization_id=$1::uuid AND r.onboarding_case_id=$2::uuid ORDER BY r.requirement_key",
     [organizationId, caseId]
   );
   const checks = await tx.unsafe(
@@ -379,14 +392,26 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
     [organizationId, caseId]
   );
   const blockers: { key: string; reason: string; resourceId?: string }[] = [];
-  if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No profile-specific requirements have been generated; automatic legal applicability is not enabled." });
+  if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No approved source-backed requirement rule has generated this case's requirements." });
   for (const req of requirementRows) {
-    if (req.is_blocking === true && req.applicability_status === "unknown") {
-      blockers.push({ key: "REQUIREMENT_APPLICABILITY_UNKNOWN", reason: "Applicability requires professional review: " + req.title, resourceId: String(req.id) });
-    } else if (req.is_blocking === true && req.applicability_status !== "not_applicable" && req.status !== "verified" && req.status !== "waived_with_approval") {
+    const sourceBackedDecision = Boolean(req.source_rule_version_id)
+      && req.source_rule_status === "approved"
+      && req.source_rule_has_verified_source === true;
+    // A later approved, effective version supersedes historical requirement rows;
+    // retain those rows for traceability rather than silently deleting them.
+    if (sourceBackedDecision && req.source_rule_is_superseded === true) continue;
+    if (sourceBackedDecision && req.source_rule_is_effective === false) {
+      blockers.push({ key: "REQUIREMENT_RULE_NOT_EFFECTIVE", reason: "The source rule version is not effective for this case cutover date and no replacement version applies: " + req.title, resourceId: String(req.id) });
+    } else if (req.applicability_status === "unknown") {
+      // Missing profile data must never be interpreted as not applicable, even for a
+      // rule that an author marked non-blocking.
+      blockers.push({ key: "REQUIREMENT_APPLICABILITY_UNKNOWN", reason: "Applicability cannot be determined because required profile data is missing: " + req.title, resourceId: String(req.id) });
+    } else if (req.applicability_status === "not_applicable") {
+      if (!sourceBackedDecision && req.status !== "waived_with_approval") {
+        blockers.push({ key: "REQUIREMENT_WAIVER_NOT_APPROVED", reason: "Not-applicable status requires a currently approved source-backed rule or an independent waiver: " + req.title, resourceId: String(req.id) });
+      }
+    } else if (req.is_blocking === true && req.status !== "verified" && req.status !== "waived_with_approval") {
       blockers.push({ key: "REQUIREMENT_NOT_VERIFIED", reason: "Required evidence is not verified: " + req.title, resourceId: String(req.id) });
-    } else if (req.applicability_status === "not_applicable" && req.status !== "waived_with_approval") {
-      blockers.push({ key: "REQUIREMENT_WAIVER_NOT_APPROVED", reason: "Not-applicable status requires an approved waiver: " + req.title, resourceId: String(req.id) });
     }
   }
   if (!checks.length) blockers.push({ key: "READINESS_RULES_NOT_CONFIGURED", reason: "No Day Zero readiness checks have been generated for this entity profile." });
@@ -412,8 +437,8 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
     blockers,
     counts: { requirements: requirementRows.length, readinessChecks: checks.length, openingBalanceBatches: batches.length, businessFlowMappings: flows.length },
     limitations: [
-      "M28 profile-specific requirement generation is not yet implemented.",
-      "The readiness rule engine and human verification/waiver workflow are not yet implemented.",
+      "Requirement generation uses only tenant-authored versions with independently verified official sources and independent reviewer approval; no legal requirements are preloaded or inferred by AI.",
+      "Evidence verification and waivers still require a separate professional review workflow.",
       "Opening-balance line import, balancing and accounting posting are not available in this runtime release.",
       "Activation remains disabled until all release gates and professional approvals are implemented."
     ]

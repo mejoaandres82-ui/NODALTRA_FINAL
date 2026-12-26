@@ -3,7 +3,7 @@
 ## Incorporado en GitHub
 
 - Blueprint maestro v4 y documentos consolidados de Day Zero, readiness, Decision Workbench, cutover, actualización continua y Update Control Tower.
-- Migraciones de trabajo SQL 0001–0013:
+- Migraciones de trabajo SQL 0001–0014:
   - 0001: esquema base (incluye corrección de constraint duplicado).
   - 0002: privilegios y posting controlado.
   - 0003: Continuous Update Intelligence / M27.
@@ -17,6 +17,7 @@
   - 0011: reconciliación aditiva de campos/índices fuente M28 y `accounting_templates`.
   - 0012: privilegios mínimos de runtime para captura Day Zero; estados draft/collecting forzados por triggers.
   - 0013: referencia tenant-scoped a documento de balance de comprobación administrado por el cliente.
+  - 0014: reglas Day Zero versionadas tenant-scoped, fuentes oficiales, verificación independiente, aprobación separada y evaluación determinista.
 - API Worker OIDC/JWKS: health, memberships, legal entities y recepción documental en cuarentena.
 - Pruebas PostgreSQL 17 de migraciones, esquema, RLS, aislamiento y auditoría.
 - Typecheck y pruebas unitarias de API.
@@ -45,6 +46,18 @@ La importación de las fuentes originales queda documentada en este repositorio;
 ## Alcance runtime M28 (primer corte)
 
 Se añadió una capa inicial de handlers Day Zero para crear/consultar/editar casos, enviar referencias documentales a requisitos ya existentes, registrar lotes de apertura en draft, capturar metadatos de registros externos sin verificarlos, crear mapeos de flujo en draft y consultar readiness fail-closed. La activación está deshabilitada (409). No se generan automáticamente requisitos legales, no se importan/concilián líneas ni se contabilizan saldos; M27 sigue sin handlers. Ver `docs/DAY_ZERO_RUNTIME_FOUNDATION.md`.
+
+## Motor de reglas Day Zero (M28)
+
+- Las organizaciones pueden crear versiones de reglas; cada versión incluye jurisdicción, vigencia, dominio, evidencia requerida y condiciones de aplicabilidad.
+- Sólo se aceptan fuentes HTTPS bajo dominios oficiales *.gob.mx, identificador público y hash SHA-256 del snapshot que el autor declara haber capturado.
+- El autor no puede verificar su propia fuente. El aprobador final debe ser una tercera persona, distinta del autor y de cualquier verificador de la fuente. Las decisiones son append-only.
+- Una versión enviada queda congelada. Para cambiarla se crea una nueva versión; las anteriores permanecen como historial.
+- El evaluador sólo procesa versiones aprobadas, con al menos una fuente verificada, en la jurisdicción y fecha de corte del caso.
+- El DSL está limitado a all con operadores eq e in sobre una lista allowlisted de campos de businessProfileSnapshot y taxProfileSnapshot. Campo faltante = unknown y bloquea readiness.
+- No hay leyes/reglas precargadas, crawling de fuentes, interpretación jurídica por IA, generación de obligaciones oficiales ni certificación legal. Cada tenant aporta reglas candidatas y una persona profesional valida la fuente y el contenido.
+- Evidencias documentales, waivers, importación de balanza, conciliación, posting y activación siguen siendo gates separados.
+- Unit tests: apps/api/test/requirement-rules.test.ts; PostgreSQL grants/RLS: tests/postgres/requirement-rule-engine.sql.
 
 ## Estado de runtime
 

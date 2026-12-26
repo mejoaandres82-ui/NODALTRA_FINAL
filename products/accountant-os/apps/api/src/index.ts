@@ -33,6 +33,14 @@ import {
   createBusinessFlowMapping,
   validateBusinessFlowMapping
 } from "./onboarding-api";
+import {
+  listRequirementRules,
+  createRequirementRuleVersion,
+  reviewRequirementRuleSource,
+  submitRequirementRuleVersion,
+  decideRequirementRuleVersion,
+  evaluateCaseRequirements
+} from "./requirement-rule-api";
 import type { Env } from "./types";
 
 function json(data: unknown, status = 200): Response {
@@ -766,6 +774,34 @@ async function route(request: Request, env: Env, traceId: string): Promise<Respo
   const taskReviewMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/client-tasks\/([^/]+)$/);
   if (request.method === "PATCH" && taskReviewMatch) {
     return reviewClientTask(request, env, taskReviewMatch[1]!, taskReviewMatch[2]!, traceId);
+  }
+
+  const requirementRulesMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/requirement-rules$/);
+  if (request.method === "GET" && requirementRulesMatch) {
+    return listRequirementRules(request, env, requirementRulesMatch[1]!);
+  }
+  if (request.method === "POST" && requirementRulesMatch) {
+    return createRequirementRuleVersion(request, env, requirementRulesMatch[1]!, traceId);
+  }
+
+  const ruleSourceReviewMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/requirement-rules\/([^/]+)\/sources\/([^/]+)\/review$/);
+  if (request.method === "POST" && ruleSourceReviewMatch) {
+    return reviewRequirementRuleSource(request, env, ruleSourceReviewMatch[1]!, ruleSourceReviewMatch[2]!, ruleSourceReviewMatch[3]!, traceId);
+  }
+
+  const ruleSubmitMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/requirement-rules\/([^/]+)\/submit$/);
+  if (request.method === "POST" && ruleSubmitMatch) {
+    return submitRequirementRuleVersion(request, env, ruleSubmitMatch[1]!, ruleSubmitMatch[2]!, traceId);
+  }
+
+  const ruleDecisionMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/requirement-rules\/([^/]+)\/decision$/);
+  if (request.method === "POST" && ruleDecisionMatch) {
+    return decideRequirementRuleVersion(request, env, ruleDecisionMatch[1]!, ruleDecisionMatch[2]!, traceId);
+  }
+
+  const evaluateRequirementsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases\/([^/]+)\/requirements\/evaluate$/);
+  if (request.method === "POST" && evaluateRequirementsMatch) {
+    return evaluateCaseRequirements(request, env, evaluateRequirementsMatch[1]!, evaluateRequirementsMatch[2]!, traceId);
   }
 
   const onboardingCasesMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/onboarding\/cases$/);
