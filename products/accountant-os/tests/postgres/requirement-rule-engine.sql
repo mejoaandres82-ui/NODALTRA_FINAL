@@ -49,6 +49,21 @@ BEGIN
     RAISE EXCEPTION 'The evaluator cannot persist its versioned applicability result';
   END IF;
 
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','verified_by','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sources','created_by','UPDATE') THEN
+    RAISE EXCEPTION 'Source review must be independent and must not rewrite source ownership';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','reviewed_by','UPDATE')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_versions','created_by','UPDATE') THEN
+    RAISE EXCEPTION 'Rule review cannot change authorship';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','rule_key','INSERT')
+     OR has_column_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','created_at','INSERT') THEN
+    RAISE EXCEPTION 'Rule set inserts must not override identity timestamps';
+  END IF;
+
   SELECT count(*) INTO v_permissions
   FROM security.role_permissions
   WHERE (role_key='accountant' AND permission_key IN (
