@@ -13,7 +13,7 @@ test("valida folio, estado y mensaje público", () => {
   assert.deepEqual(normalizeFieldEvent({eventId,status:"reviewed",publicMessage:"Lo estamos revisando."},intakeId),{
     eventId,intakeId,status:"reviewed",publicMessage:"Lo estamos revisando."
   });
-  assert.throws(()=>normalizeFieldEvent({eventId,status:"completed"},intakeId),{code:"INVALID_EVENT_STATUS"});
+  assert.throws(()=>normalizeFieldEvent({eventId,status:"received"},intakeId),{code:"INVALID_EVENT_STATUS"});
   assert.throws(()=>normalizeFieldEvent({eventId,status:"reviewed",publicMessage:"x".repeat(501)},intakeId),{code:"INVALID_PUBLIC_MESSAGE"});
   assert.throws(()=>normalizeFieldEvent({eventId:"bad",status:"reviewed"},intakeId),{code:"INVALID_EVENT_ID"});
 });
@@ -52,6 +52,7 @@ test("rechaza saltos de estado sin insertar evento", async () => {
 
 test("la clave idempotente solo acepta el mismo evento y contenido", async () => {
   const client={query:async sql=>{
+    if(sql.includes("pg_advisory_xact_lock"))return {rowCount:1,rows:[]};
     if(sql.includes("SELECT event_id AS"))return {rowCount:1,rows:[{eventId,intakeId,status:"reviewed",publicMessage:"Revisando",createdAt:"2026-12-26T00:00:00.000Z"}]};
     throw new Error("Should stop after duplicate lookup");
   }};
