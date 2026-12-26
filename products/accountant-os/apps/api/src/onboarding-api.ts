@@ -366,7 +366,14 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
     "SELECT r.id,r.requirement_key,r.title,r.applicability_status,r.status,r.is_blocking,r.source_rule_version_id," +
     "rv.status AS source_rule_status," +
     "EXISTS (SELECT 1 FROM onboarding.requirement_rule_sources s WHERE s.organization_id=r.organization_id " +
-    "AND s.rule_version_id=r.source_rule_version_id AND s.source_status='verified') AS source_rule_has_verified_source " +
+    "AND s.rule_version_id=r.source_rule_version_id AND s.source_status='verified') AS source_rule_has_verified_source," +
+    "CASE WHEN rv.id IS NULL THEN false ELSE NOT EXISTS (" +
+    "SELECT 1 FROM onboarding.requirement_rule_versions newer " +
+    "WHERE newer.organization_id=rv.organization_id AND newer.rule_set_id=rv.rule_set_id " +
+    "AND newer.status='approved' AND newer.version_no>rv.version_no " +
+    "AND newer.effective_from <= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id) " +
+    "AND (newer.effective_to IS NULL OR newer.effective_to >= (SELECT c.accounting_cutover_date FROM onboarding.onboarding_cases c WHERE c.organization_id=r.organization_id AND c.id=r.onboarding_case_id))" +
+    ") END AS source_rule_is_current " +
     "FROM onboarding.onboarding_requirements r LEFT JOIN onboarding.requirement_rule_versions rv " +
     "ON rv.organization_id=r.organization_id AND rv.id=r.source_rule_version_id " +
     "WHERE r.organization_id=$1::uuid AND r.onboarding_case_id=$2::uuid ORDER BY r.requirement_key",
@@ -387,13 +394,17 @@ async function evaluateReadiness(tx: any, organizationId: string, caseId: string
   const blockers: { key: string; reason: string; resourceId?: string }[] = [];
   if (!requirementRows.length) blockers.push({ key: "REQUIREMENT_PROFILE_NOT_GENERATED", reason: "No profile-specific requirements have been generated; automatic legal applicability is not enabled." });
   for (const req of requirementRows) {
+    const sourceBackedDecision = Boolean(req.source_rule_version_id)
+      && req.source_rule_status === "approved"
+      && req.source_rule_has_verified_source === true;
+    // A later approved version supersedes old generated requirements for this case/date,
+    // but the historical requirement row is retained for traceability.
+    if (sourceBackedDecision && req.source_rule_is_current === false) continue;
     if (req.applicability_status === "unknown") {
-      // Missing profile data must never be interpreted as not applicable.
+      // Missing profile data must never be interpreted as not applicable, even for a
+      // rule that an author marked non-blocking.
       blockers.push({ key: "REQUIREMENT_APPLICABILITY_UNKNOWN", reason: "Applicability cannot be determined because required profile data is missing: " + req.title, resourceId: String(req.id) });
     } else if (req.applicability_status === "not_applicable") {
-      const sourceBackedDecision = Boolean(req.source_rule_version_id)
-        && req.source_rule_status === "approved"
-        && req.source_rule_has_verified_source === true;
       if (!sourceBackedDecision && req.status !== "waived_with_approval") {
         blockers.push({ key: "REQUIREMENT_WAIVER_NOT_APPROVED", reason: "Not-applicable status requires a currently approved source-backed rule or an independent waiver: " + req.title, resourceId: String(req.id) });
       }
