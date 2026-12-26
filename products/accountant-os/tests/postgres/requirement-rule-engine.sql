@@ -3,6 +3,7 @@ DO $$
 DECLARE
   v_tables integer;
   v_permissions integer;
+  v_triggers integer;
 BEGIN
   SELECT count(*) INTO v_tables
   FROM (VALUES
@@ -43,11 +44,41 @@ BEGIN
     RAISE EXCEPTION 'Missing append-only approval or source-backed requirement triggers';
   END IF;
 
+  SELECT count(*) INTO v_triggers
+  FROM pg_trigger
+  WHERE NOT tgisinternal
+    AND tgname IN (
+      'trg_requirement_rule_set_insert',
+      'trg_requirement_rule_source_insert',
+      'trg_requirement_rule_source_review',
+      'trg_requirement_rule_version_transition',
+      'trg_requirement_rule_approval_insert',
+      'trg_requirement_rule_approval_immutable',
+      'trg_generated_requirement_insert',
+      'trg_generated_requirement_update',
+      'trg_runtime_requirement_verification_guard'
+    );
+  IF v_triggers <> 9 THEN
+    RAISE EXCEPTION 'Expected 9 database-enforced rule lifecycle triggers, found %',v_triggers;
+  END IF;
+
+  IF position('verified_by=NEW.reviewer_user_id' IN
+       pg_get_functiondef('onboarding.guard_requirement_rule_approval_insert()'::regprocedure)) = 0
+     OR position('verified_by=NEW.reviewed_by' IN
+       pg_get_functiondef('onboarding.guard_requirement_rule_version_transition()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'Final approver must differ from every source verifier';
+  END IF;
+
   IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_status','UPDATE')
      OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','applicability_evaluation','UPDATE')
      OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','source_rule_version_id','UPDATE')
      OR has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','verified_at','UPDATE') THEN
     RAISE EXCEPTION 'Runtime may only update the constrained applicability result, not rule provenance or verification';
+  END IF;
+
+  IF NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','status','UPDATE')
+     OR NOT has_column_privilege('nodaltra_api_runtime','onboarding.onboarding_requirements','not_applicable_reason','UPDATE') THEN
+    RAISE EXCEPTION 'Runtime cannot safely refresh unevidenced applicability outcomes';
   END IF;
 
   IF NOT has_table_privilege('nodaltra_api_runtime','onboarding.requirement_rule_sets','SELECT')
