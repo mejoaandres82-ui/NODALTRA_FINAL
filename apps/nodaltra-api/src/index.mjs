@@ -91,6 +91,9 @@ app.use("*", async (context, next) => {
       if (path === "/api/auth/login") {
         bindingName = "AUTH_LOGIN_LIMITER";
         keyPrefix = "auth-login";
+      } else if (path === "/api/agents/assist") {
+        bindingName = "AI_AGENT_LIMITER";
+        keyPrefix = "ai-agent";
       } else if (
         path === "/api/commands" ||
         path === "/api/platform/bootstrap" ||
