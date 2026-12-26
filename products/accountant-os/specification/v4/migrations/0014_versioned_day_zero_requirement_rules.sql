@@ -147,6 +147,45 @@ CREATE INDEX IF NOT EXISTS ix_requirement_rule_sources_status
 CREATE INDEX IF NOT EXISTS ix_requirement_rule_approvals_reviewer
   ON onboarding.requirement_rule_approvals(organization_id,reviewer_user_id,created_at DESC);
 
+CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_set_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $
+BEGIN
+  IF NEW.created_by IS DISTINCT FROM platform.current_user_id()
+     OR NOT platform.has_permission('onboarding.rules.draft') THEN
+    RAISE EXCEPTION 'Creating a requirement rule set requires the draft permission and authenticated actor ownership' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER trg_requirement_rule_set_insert
+BEFORE INSERT ON onboarding.requirement_rule_sets
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_requirement_rule_set_insert();
+
+CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_source_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $
+BEGIN
+  IF NEW.created_by IS DISTINCT FROM platform.current_user_id()
+     OR NOT platform.has_permission('onboarding.rules.draft') THEN
+    RAISE EXCEPTION 'Creating a requirement source requires the draft permission and authenticated actor ownership' USING ERRCODE='42501';
+  END IF;
+  IF NEW.source_status <> 'pending_review' OR NEW.verified_by IS NOT NULL OR NEW.verified_at IS NOT NULL THEN
+    RAISE EXCEPTION 'A new source citation must start pending independent review' USING ERRCODE='42501';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER trg_requirement_rule_source_insert
+BEFORE INSERT ON onboarding.requirement_rule_sources
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_requirement_rule_source_insert();
+
 -- Evidence sources are immutable once reviewed. The person verifying a source
 -- must be authenticated, distinct from its creator, and explicitly permissioned by the API.
 CREATE OR REPLACE FUNCTION onboarding.guard_requirement_rule_source_review()
@@ -157,6 +196,9 @@ AS $$
 BEGIN
   IF OLD.source_status <> 'pending_review' THEN
     RAISE EXCEPTION 'Reviewed rule sources are immutable' USING ERRCODE='42501';
+  END IF;
+  IF NOT platform.has_permission('onboarding.rules.source.verify') THEN
+    RAISE EXCEPTION 'Source verification requires the onboarding.rules.source.verify permission' USING ERRCODE='42501';
   END IF;
   IF NEW.source_status NOT IN ('verified','rejected')
      OR NEW.verified_by IS DISTINCT FROM platform.current_user_id()
@@ -192,8 +234,10 @@ DECLARE
   v_approval_reviewer uuid;
 BEGIN
   IF TG_OP='INSERT' THEN
-    IF NEW.status <> 'draft' OR NEW.created_by IS DISTINCT FROM platform.current_user_id() THEN
-      RAISE EXCEPTION 'Requirement rule versions must begin as actor-owned drafts' USING ERRCODE='42501';
+    IF NEW.status <> 'draft'
+       OR NEW.created_by IS DISTINCT FROM platform.current_user_id()
+       OR NOT platform.has_permission('onboarding.rules.draft') THEN
+      RAISE EXCEPTION 'Requirement rule versions must begin as actor-owned drafts with the draft permission' USING ERRCODE='42501';
     END IF;
     RETURN NEW;
   END IF;
@@ -209,6 +253,9 @@ BEGIN
   END IF;
 
   IF OLD.status='draft' AND NEW.status='review_pending' THEN
+    IF NOT platform.has_permission('onboarding.rules.submit') THEN
+      RAISE EXCEPTION 'Submitting requirement rules requires the onboarding.rules.submit permission' USING ERRCODE='42501';
+    END IF;
     SELECT count(*) INTO v_verified_sources
     FROM onboarding.requirement_rule_sources s
     WHERE s.organization_id=OLD.organization_id
@@ -227,6 +274,9 @@ BEGIN
   END IF;
 
   IF OLD.status='review_pending' AND NEW.status IN ('approved','rejected') THEN
+    IF NOT platform.has_permission('onboarding.rules.approve') THEN
+      RAISE EXCEPTION 'Requirement rule decisions require the onboarding.rules.approve permission' USING ERRCODE='42501';
+    END IF;
     IF NEW.reviewed_by IS NULL
        OR NEW.reviewed_by IS DISTINCT FROM platform.current_user_id()
        OR NEW.reviewed_by = OLD.created_by
@@ -266,8 +316,9 @@ DECLARE
   v_creator uuid;
   v_status text;
 BEGIN
-  IF NEW.reviewer_user_id IS DISTINCT FROM platform.current_user_id() THEN
-    RAISE EXCEPTION 'Approval reviewer must match the authenticated database context' USING ERRCODE='42501';
+  IF NEW.reviewer_user_id IS DISTINCT FROM platform.current_user_id()
+     OR NOT platform.has_permission('onboarding.rules.approve') THEN
+    RAISE EXCEPTION 'Approval reviewer must match the authenticated context and hold the approval permission' USING ERRCODE='42501';
   END IF;
   SELECT created_by,status INTO v_creator,v_status
   FROM onboarding.requirement_rule_versions
@@ -337,6 +388,42 @@ GRANT INSERT (
 GRANT UPDATE (is_blocking,updated_at)
   ON onboarding.onboarding_requirements TO nodaltra_api_runtime;
 
+CREATE OR REPLACE FUNCTION onboarding.guard_generated_requirement_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,onboarding,platform
+AS $
+DECLARE
+  v_rule_status text;
+BEGIN
+  IF NEW.source_rule_version_id IS NOT NULL THEN
+    IF NOT platform.has_permission('onboarding.requirements.evaluate') THEN
+      RAISE EXCEPTION 'Persisting generated requirements requires the evaluate permission' USING ERRCODE='42501';
+    END IF;
+    SELECT status INTO v_rule_status
+    FROM onboarding.requirement_rule_versions
+    WHERE organization_id=NEW.organization_id AND id=NEW.source_rule_version_id;
+    IF v_rule_status IS DISTINCT FROM 'approved'
+       OR NOT EXISTS (
+         SELECT 1 FROM onboarding.requirement_rule_sources s
+         WHERE s.organization_id=NEW.organization_id
+           AND s.rule_version_id=NEW.source_rule_version_id
+           AND s.source_status='verified'
+       ) THEN
+      RAISE EXCEPTION 'Generated requirements must reference an approved rule with an independently verified source' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER trg_generated_requirement_insert
+BEFORE INSERT ON onboarding.onboarding_requirements
+FOR EACH ROW EXECUTE FUNCTION onboarding.guard_generated_requirement_insert();
+
+REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_set_insert() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_insert() FROM PUBLIC;
+REVOKE ALL ON FUNCTION onboarding.guard_generated_requirement_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_source_review() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_version_transition() FROM PUBLIC;
 REVOKE ALL ON FUNCTION onboarding.guard_requirement_rule_approval_insert() FROM PUBLIC;
