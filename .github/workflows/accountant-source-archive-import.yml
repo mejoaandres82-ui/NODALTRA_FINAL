@@ -1,0 +1,105 @@
+name: Import canonical Accountant source archives
+
+on:
+  push:
+    branches:
+      - automation/accountant-source-archive-ingest
+    paths:
+      - ".source-transfer/**"
+      - ".github/workflows/accountant-source-archive-import.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: accountant-source-archive-import
+  cancel-in-progress: false
+
+jobs:
+  import-and-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned static-validator dependencies
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2 jsonschema==4.23.0
+      - name: Verify source ZIPs, CRC and all 106 file hashes; preserve immutable snapshots
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json, zipfile
+          from datetime import datetime, timezone
+          from pathlib import Path, PurePosixPath
+          root=Path.cwd(); spec=root/'products/accountant-os/specification'
+          prov=spec/'source-archive-provenance'; transfer=root/'.source-transfer'
+          source=spec/'source-archive'; archives=prov/'archives'
+          expected={}
+          for n,line in enumerate((prov/'SHA256SUMS.original.txt').read_text().splitlines(),1):
+              line=line.strip()
+              if not line or line.startswith('#'): continue
+              sha,rel=line.split(None,1); rel=rel.lstrip('* ')
+              if len(sha)!=64 or rel in expected: raise SystemExit(f'Invalid manifest line {n}')
+              expected[rel]=sha.lower()
+          packages={
+           'v4':('NODALTRA_Accounting_OS_Blueprint_v4','NODALTRA_Accounting_OS_Blueprint_v4.zip','c669f1bdb444e7bb004e3c17d80011dc273ec57903e2a86b207a5da319666b91',80,1997313),
+           'trust-integrity':('NODALTRA_Accounting_OS_Trust_Integrity_v1','NODALTRA_Trust_Integrity_Hardening_v1.zip','f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea',26,116503),
+          }
+          archives.mkdir(parents=True,exist_ok=True); source.mkdir(parents=True,exist_ok=True)
+          seen=set(); reports=[]
+          for key,(top,name,pinned,count,expanded) in packages.items():
+              folder=transfer/key; chunks=sorted(folder.glob('*.b64'),key=lambda p:int(p.stem))
+              if not chunks or [int(p.stem) for p in chunks]!=list(range(len(chunks))): raise SystemExit(f'Missing transfer chunks: {key}')
+              raw=base64.b64decode(''.join(p.read_text(encoding='ascii').strip() for p in chunks),validate=True)
+              if hashlib.sha256(raw).hexdigest()!=pinned or expected.get('archives/'+name)!=pinned: raise SystemExit(f'Archive SHA-256 mismatch: {name}')
+              archive=archives/name; archive.write_bytes(raw); rows=[]
+              with zipfile.ZipFile(archive) as z:
+                  bad=z.testzip()
+                  if bad: raise SystemExit(f'ZIP CRC failure: {bad}')
+                  members=[m for m in z.infolist() if not m.is_dir()]
+                  if len(members)!=count or sum(m.file_size for m in members)!=expanded: raise SystemExit(f'Archive inventory mismatch: {name}')
+                  for m in members:
+                      p=PurePosixPath(m.filename)
+                      if p.is_absolute() or '..' in p.parts or not p.parts or p.parts[0]!=top or len(p.parts)<2: raise SystemExit(f'Unsafe ZIP path: {m.filename}')
+                      rel=key+'/'+PurePosixPath(*p.parts[1:]).as_posix()
+                      if rel in seen: raise SystemExit(f'Duplicate source path: {rel}')
+                      seen.add(rel); data=z.read(m); digest=hashlib.sha256(data).hexdigest()
+                      if expected.get(rel)!=digest: raise SystemExit(f'Per-file SHA-256 mismatch: {rel}')
+                      dest=source/key/Path(*p.parts[1:])
+                      if dest.exists(): raise SystemExit(f'Refusing overwrite: {dest}')
+                      dest.parent.mkdir(parents=True,exist_ok=True); dest.write_bytes(data)
+                      rows.append({'source_path':m.filename,'target_path':dest.relative_to(root).as_posix(),'size_bytes':len(data),'sha256':digest})
+              reports.append({'archive':name,'archive_sha256':pinned,'archive_bytes':len(raw),'file_count':len(rows),'uncompressed_bytes':expanded,'zip_integrity':'PASS','files':rows})
+          required={p for p in expected if p.startswith(('v4/','trust-integrity/'))}
+          if seen!=required or len(seen)!=106: raise SystemExit(f'Expected 106 source files, imported {len(seen)}')
+          report={'schema_version':'1.0.0','imported_at':datetime.now(timezone.utc).isoformat(),'total_files':106,'total_archive_bytes':474955,'total_uncompressed_bytes':2113816,'verification':'Both ZIP SHA-256 hashes, ZIP CRC and all 106 per-file SHA-256 hashes match SHA256SUMS.original.txt.','archives':reports,'builders_executed':False}
+          (prov/'IMPORT_REPORT.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
+          (prov/'README.md').write_text('# Original source archive provenance\n\nBoth original Accounting OS ZIPs and all 106 extracted files are preserved as immutable snapshots. ZIPs are in archives/; extracted files are in ../source-archive/.\n\n| Archive | Files | ZIP bytes | Extracted bytes | SHA-256 |\n|---|---:|---:|---:|---|\n| NODALTRA_Accounting_OS_Blueprint_v4.zip | 80 | 416,303 | 1,997,313 | c669f1bdb444e7bb004e3c17d80011dc273ec57903e2a86b207a5da319666b91 |\n| NODALTRA_Trust_Integrity_Hardening_v1.zip | 26 | 58,652 | 116,503 | f510f1612a7324a0d950d33785df0097d7faf840234fe3f8133165c6e2a544ea |\n\nIMPORT_REPORT.json records each target path, size and digest. Original static validators run in CI. This snapshot is separate from operational specification/v4; no current API or migration is overwritten.\n',encoding='utf-8')
+          status_path=spec/'IMPORT_STATUS.md'; status=status_path.read_text(encoding='utf-8')
+          start=status.find('## Todavía pendiente: importar los bytes originales a Git'); end=status.find('### Hallazgos de reconciliación',start)
+          if start<0 or end<0: raise SystemExit('Source archive pending section not found')
+          section='## Importación fuente canónica — archivada y verificada\n\n- Los dos ZIP originales se preservan en source-archive-provenance/archives/.\n- Los 80 archivos Blueprint v4 y 26 archivos Trust & Integrity se preservan bajo source-archive/.\n- SHA-256 de ambos ZIP, CRC y SHA-256 de los 106 archivos coinciden con SHA256SUMS.original.txt.\n- IMPORT_REPORT.json registra cada ruta, tamaño y hash.\n- Ambos validadores originales se ejecutan en CI; los builders se preservan pero no se ejecutan automáticamente.\n\n**Importación archivística: COMPLETA.** Esto no significa que la implementación contable esté completa ni autoriza sustituir las copias operativas. Los originales viven en source-archive/; la implementación activa permanece en specification/v4/.\n\n'
+          status=status[:start]+section+status[end:]
+          status=status.replace('- OpenAPI fuente v4: 98 rutas / 105 operaciones; copia consolidada anterior: 73 rutas / 75 operaciones. Falta promover de forma controlada las 25 rutas y 30 operaciones ausentes.','- OpenAPI fuente v4: 98 rutas / 105 operaciones, preservadas en source-archive/v4/contracts/openapi.yaml. La copia operativa permanece separada; toda promoción requiere diff semántico, compatibilidad y pruebas.')
+          status=status.replace('- Migraciones 0003/0004 están en GitHub y se ejecutan en CI, pero su equivalencia byte a byte contra el ZIP original aún no está certificada.','- Las migraciones fuente 0001–0005 están preservadas y verificadas en source-archive/v4/migrations/. Las migraciones operativas 0001–0010 permanecen separadas; no sustituirlas sin análisis de diffs, dependencias y replay PostgreSQL limpio.')
+          status_path.write_text(status,encoding='utf-8')
+          print('SOURCE_ARCHIVES_IMPORTED=PASS FILES=106/106 ORIGINAL_HASHES=106/106 ZIP_CRC=PASS')
+          PY
+      - name: Run original Blueprint v4 static validator
+        run: python products/accountant-os/specification/source-archive/v4/validate_package_v4.py
+      - name: Run original Trust and Integrity static validator
+        run: python products/accountant-os/specification/source-archive/trust-integrity/tools/validate_package.py
+      - name: Commit verified source snapshots and delete transfer payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add products/accountant-os/specification/source-archive products/accountant-os/specification/source-archive-provenance products/accountant-os/specification/IMPORT_STATUS.md
+          git rm -r --ignore-unmatch .source-transfer
+          git diff --cached --check
+          git commit -m "docs(accountant): import original v4 and trust source archives"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -5,11 +5,15 @@ on:
     paths:
       - "products/economic-acquisition-os/**"
       - "products/accountant-os/**"
+      - "products/accountant-os/specification/source-archive/**"
+      - "products/accountant-os/specification/source-archive-provenance/**"
       - ".github/workflows/nodaltra-imported-products.yml"
   pull_request:
     paths:
       - "products/economic-acquisition-os/**"
       - "products/accountant-os/**"
+      - "products/accountant-os/specification/source-archive/**"
+      - "products/accountant-os/specification/source-archive-provenance/**"
       - ".github/workflows/nodaltra-imported-products.yml"
   workflow_dispatch:
 
@@ -142,3 +146,62 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d nodaltra_test -v ON_ERROR_STOP=1 -f tests/postgres/nodaltra-agro-integration.sql
+
+  accountant-source-archives:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned static-validator dependencies
+        run: python -m pip install --disable-pip-version-check PyYAML==6.0.2 jsonschema==4.23.0
+      - name: Run original Blueprint v4 validator
+        run: python products/accountant-os/specification/source-archive/v4/validate_package_v4.py
+      - name: Run original Trust and Integrity validator
+        run: python products/accountant-os/specification/source-archive/trust-integrity/tools/validate_package.py
+      - name: Reverify original archive and all per-file SHA-256 fingerprints
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, zipfile
+          spec = pathlib.Path("products/accountant-os/specification")
+          provenance = spec / "source-archive-provenance"
+          manifest = provenance / "SHA256SUMS.original.txt"
+          records = {}
+          for line in manifest.read_text(encoding="utf-8").splitlines():
+              line = line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              digest, rel = line.split(None, 1)
+              if rel in records:
+                  raise SystemExit(f"Duplicate checksum path: {rel}")
+              records[rel] = digest
+          if len(records) != 108:
+              raise SystemExit(f"Expected 108 source and archive hashes, got {len(records)}")
+          for rel, expected in records.items():
+              if rel.startswith("archives/"):
+                  path = provenance / rel
+              elif rel.startswith(("v4/", "trust-integrity/")):
+                  path = spec / "source-archive" / rel
+              else:
+                  raise SystemExit(f"Unexpected source manifest path: {rel}")
+              if not path.is_file():
+                  raise SystemExit(f"Missing original source artifact: {rel}")
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"SHA-256 mismatch: {rel}")
+          archives = [
+              ("archives/NODALTRA_Accounting_OS_Blueprint_v4.zip", 80, 1_997_313),
+              ("archives/NODALTRA_Trust_Integrity_Hardening_v1.zip", 26, 116_503),
+          ]
+          for rel, expected_count, expected_bytes in archives:
+              with zipfile.ZipFile(provenance / rel) as zf:
+                  if zf.testzip() is not None:
+                      raise SystemExit(f"ZIP CRC failure: {rel}")
+                  files = [x for x in zf.infolist() if not x.is_dir()]
+                  if len(files) != expected_count:
+                      raise SystemExit(f"ZIP file count mismatch: {rel}")
+                  if sum(x.file_size for x in files) != expected_bytes:
+                      raise SystemExit(f"ZIP extracted byte count mismatch: {rel}")
+          print("ARCHIVE_SHA256=2/2 PER_FILE_SHA256=106/106 ZIP_CRC=PASS")
+          PY
