@@ -10,22 +10,25 @@ import {
 } from "../src/mx-fiscal-2027";
 
 describe("Mexico 2027 source-backed transition pack", () => {
-  it("keeps candidates informational and source snapshots unverified", () => {
+  it("keeps candidates informational while source bytes are hash-verified", () => {
     expect(MX_FISCAL_2027_TRANSITION_PACK.status).toBe("informational_candidates_only");
-    expect(MX_FISCAL_2027_TRANSITION_PACK.sourceSnapshots.sha256Verified).toBe(false);
+    expect(MX_FISCAL_2027_TRANSITION_PACK.sourceSnapshots.sha256Verified).toBe(true);
     expect(MX_FISCAL_2027_RULE_CANDIDATES.every(
       (rule) => rule.status === "candidate_requires_professional_validation"
     )).toBe(true);
   });
 
-  it("uses only official fixed government source hosts and preserves pending snapshot status", () => {
+  it("uses official hosts and exposes archived source hashes awaiting legal review", () => {
     expect(new Set(MX_FISCAL_2027_SOURCES.map((source) => source.id)).size).toBe(MX_FISCAL_2027_SOURCES.length);
     for (const source of MX_FISCAL_2027_SOURCES) {
       const url = new URL(source.url);
       expect(url.protocol).toBe("https:");
       expect(url.hostname === "gob.mx" || url.hostname.endsWith(".gob.mx")
         || url.hostname === "inegi.org.mx" || url.hostname === "www.inegi.org.mx").toBe(true);
-      expect(source.sourceStatus).toBe("official_reference_located_snapshot_pending");
+      expect(source.sourceStatus).toBe("official_source_snapshot_archived_legal_review_pending");
+      expect(source.snapshotSha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(source.snapshotPath).toContain(source.snapshotSha256);
+      expect(source.snapshotRetrievedAtUtc).toMatch(/^2026-12-27T/);
     }
   });
 
