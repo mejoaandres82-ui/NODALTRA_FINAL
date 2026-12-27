@@ -16,6 +16,7 @@ const statusMeta = {
   done: { label: "Completado", tone: "done" },
   waiting: { label: "En espera", tone: "waiting" },
   active: { label: "En proceso", tone: "active" },
+  active: { label: "En proceso", tone: "active" },
   warning: { label: "Reintento", tone: "warning" },
   error: { label: "Atención requerida", tone: "error" },
   skipped: { label: "Ruta no tomada", tone: "skipped" },
@@ -25,6 +26,7 @@ const statusMeta = {
 const deliveryMeta = {
   published: { label: "Publicado", tone: "done" },
   pending: { label: "En cola", tone: "waiting" },
+  delivering: { label: "En proceso de entrega", tone: "active" },
   delivering: { label: "En proceso de entrega", tone: "active" },
   retry_scheduled: { label: "Reintento programado", tone: "warning" },
   dead_lettered: { label: "En dead letter", tone: "error" },
@@ -164,7 +166,7 @@ function buildGraph(event) {
         subtitle: hasReceipt
           ? event.consumerAcknowledgements + " acuse(s) registrado(s)"
           : "Sin acuse registrado",
-        status: hasReceipt ? "done" : (deliveryStatus === "published" ? "waiting" : "skipped"),
+        status: hasReceipt ? "done" : ((deliveryStatus === "published" || deliveryStatus === "delivering") ? "waiting" : "skipped"),
         description: hasReceipt
           ? "El consumidor registró la recepción del eventId en nodaltra_consumer_inbox."
           : "No hay un acuse de Consumer Inbox asociado. La ausencia de acuse se muestra como pendiente de observación, no como prueba de pérdida."
@@ -253,7 +255,7 @@ function FlowExplorer({ loadEvents }) {
     } finally {
       setLoading(false);
     }
-  }, [loadEvents, view, eventType]);
+  }, [loadEvents, view]);
 
   useEffect(() => {
     void refresh();
@@ -363,6 +365,7 @@ function FlowExplorer({ loadEvents }) {
       <div className="flow-metrics" aria-label="Resumen de eventos cargados">
         <div><span>EVENTOS EN VISTA</span><strong>{summary.total}</strong></div>
         <div><span>EN COLA</span><strong>{summary.pending || 0}</strong></div>
+        <div><span>EN PROCESO</span><strong>{summary.delivering || 0}</strong></div>
         <div><span>REINTENTOS</span><strong>{summary.retry_scheduled || 0}</strong></div>
         <div><span>DEAD LETTER</span><strong>{summary.dead_lettered || 0}</strong></div>
       </div>
@@ -379,13 +382,13 @@ function FlowExplorer({ loadEvents }) {
             <div><span className="flow-eyebrow">TRAZAS RECIENTES</span><strong>Actividad</strong></div>
             <span>{visibleEvents.length}</span>
           </div>
-          {loading && events.length === 0
+          {loading && visibleEvents.length === 0
             ? <div className="flow-empty">Leyendo eventos del ámbito actual…</div>
-            : events.length === 0
+            : visibleEvents.length === 0
               ? <div className="flow-empty">
                   <span aria-hidden="true">⌁</span>
-                  <strong>No hay eventos en esta vista</strong>
-                  <p>Prueba “Toda la sucursal” o vuelve cuando el usuario haya ejecutado una operación compatible con el ledger.</p>
+                  <strong>{events.length ? "No hay eventos con este filtro" : "No hay eventos en esta vista"}</strong>
+                  <p>{events.length ? "Selecciona otro tipo de evento para ampliar la vista." : "Prueba “Toda la sucursal” o vuelve cuando el usuario haya ejecutado una operación compatible con el ledger."}</p>
                 </div>
               : <div className="flow-event-list">
                   {visibleEvents.map(item => {
@@ -462,6 +465,7 @@ function FlowExplorer({ loadEvents }) {
                   </ReactFlow>
                   <div className="flow-canvas-legend">
                     <span><i className="is-done" /> Completado</span>
+                    <span><i className="is-active" /> En proceso</span>
                     <span><i className="is-waiting" /> En espera</span>
                     <span><i className="is-warning" /> Reintento</span>
                     <span><i className="is-error" /> Atención</span>
