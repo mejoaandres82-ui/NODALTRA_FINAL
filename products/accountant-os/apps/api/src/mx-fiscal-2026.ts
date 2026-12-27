@@ -85,7 +85,7 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     sourceStatus: "official_reference_located_snapshot_pending",
     notes: [
       "Transitorio Primero: effective the day after publication and in force through 2026-12-31; the facilities apply to the entire 2026 fiscal year.",
-      "This source includes Sector Primario rules 1.1 through 1.13. It also includes unrelated transport-sector provisions not included in this initial AGAPES pack.",
+      "This source includes Sector Primario rules 1.1 through 1.16. It also includes unrelated transport-sector provisions not included in this AGAPES pack.",
       "The DOF HTML warns that formatting may be incomplete; archive and compare the official DOF image/PDF before professional approval."
     ]
   },
