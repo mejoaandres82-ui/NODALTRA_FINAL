@@ -29,9 +29,9 @@ Fuentes directas:
 
 **Importante:** el SAT indica que sus compilaciones sirven para consulta y que para sustentar legalmente actos o resoluciones debe utilizarse la publicación del DOF. El HTML del DOF para RFA también advierte que algunos caracteres u objetos pueden no visualizarse correctamente; la fuente digitalizada oficial debe archivarse y compararse antes de aprobar una regla.
 
-## Cobertura AGAPES: RFA 2026, reglas 1.1–1.13
+## Cobertura AGAPES: RFA 2026, reglas 1.1–1.16
 
-La API publica trece candidatos de regla. Cada candidato documenta el efecto resumido, los hechos que se deben comprobar, los controles del producto y el límite de automatización.
+La API publica dieciséis candidatos de regla. Cada candidato documenta el efecto resumido, los hechos que se deben comprobar, los controles del producto y el límite de automatización.
 
 | Regla | Tema | Control/producto que debe habilitar |
 |---|---|---|
@@ -48,6 +48,9 @@ La API publica trece candidatos de regla. Cada candidato documenta el efecto res
 | 1.11 | Reducción del 30% para entidades elegibles | Integrantes personas físicas, umbrales de 423 UMA por integrante y 4,230 UMA globales |
 | 1.12 | Información de proveedores de IVA | Alinear calendario con opción semestral y tratamiento global cuando aplique |
 | 1.13 | Estímulo acreditable de combustible | Ingresos anuales ISR menores a $60 millones, fuente LIF, conciliación de acreditamientos y exclusión si se solicita devolución referida |
+| 1.14 | Aviso de aplicación del estímulo de combustible | Derivar 15 días desde el primer acuse de declaración donde se aplicó el estímulo LIF cubierto; no usar una fecha anual fija |
+| 1.15 | Relevo de aviso ordinario de integrantes ante RFC | Mantener padrón interno y atender solicitudes expresas de la autoridad; no confundir alivio de aviso con eliminación de registros internos |
+| 1.16 | Opción de exención por integrante en cooperativas pesqueras/silvícolas | Hasta $900,000 por integrante con requisitos de concesión/permiso federal, unanimidad, lista al 01-07-2026 y reporte mensual por integrante al día 17 siguiente; excesos pasan a revisión de ISR |
 
 ### Lo que se puede calcular en esta entrega
 
@@ -100,7 +103,7 @@ No guardar e.firma/CSD privados, contraseñas ni tokens de SAT. No solicitar cre
 
 ### Entregado en esta rama
 
-- Catálogo de fuentes y reglas candidatas RFA 1.1–1.13 y controles CFF/RMF/CFDI.
+- Catálogo de fuentes y reglas candidatas RFA 1.1–1.16 y controles CFF/RMF/CFDI.
 - Endpoint autenticado de solo lectura: `GET /api/v1/fiscal/mx/2026/rule-pack`.
 - Previews aritméticos RFA 1.2, 1.4, 1.8 y 1.9 con límites explícitos y pruebas unitarias.
 - OpenAPI aditivo y tests para que los candidatos permanezcan no operativos.
