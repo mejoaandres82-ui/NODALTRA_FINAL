@@ -43,7 +43,21 @@ describe("Mexico 2026 source-backed fiscal pack", () => {
       effectiveTo: "2026-12-31",
       applicableFiscalPeriod: { from: "2026-01-01", to: "2026-12-31" }
     });
-    expect(MX_AGAPES_RFA_2026_CANDIDATES).toHaveLength(13);
+    expect(MX_AGAPES_RFA_2026_CANDIDATES).toHaveLength(16);
+    for (const id of [
+      "MX_RFA_2026_1_14_FUEL_STIMULUS_NOTICE",
+      "MX_RFA_2026_1_15_AGAPES_MEMBER_NOTICE_RELIEF",
+      "MX_RFA_2026_1_16_FISHING_FORESTRY_COOPERATIVE_EXEMPTION"
+    ]) {
+      expect(MX_AGAPES_RFA_2026_CANDIDATES.find((rule) => rule.id === id)?.status)
+        .toBe("candidate_requires_professional_validation");
+    }
+    const cooperative = MX_AGAPES_RFA_2026_CANDIDATES.find(
+      (rule) => rule.id === "MX_RFA_2026_1_16_FISHING_FORESTRY_COOPERATIVE_EXEMPTION"
+    );
+    expect(cooperative?.conciseEffect).toContain("MXN 900,000");
+    expect(cooperative?.requiredFactsToVerify).toContain("unanimous_member_election");
+    expect(cooperative?.requiredFactsToVerify).toContain("updated_member_list_filed_by_2026_07_01");
   });
 });
 
