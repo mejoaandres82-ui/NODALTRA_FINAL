@@ -85,8 +85,6 @@ Cloudflare's in-Worker rate limiter is approximate and scoped to each Cloudflare
 - \`POST /api/auth/login\`, \`POST /api/auth/refresh\`, \`POST /api/auth/logout\`
 - \`GET /api/auth/me\`, \`GET /api/auth/scopes\`, \`GET /api/auth/bootstrap-status\`
 - \`POST /api/platform/bootstrap\` (autenticado y de un solo uso)
-- \`POST /api/commands\`
-- \`GET /api/kitchen/overview\`, \`GET /api/kitchen/tickets\`, \`GET /api/kitchen/incoming-orders\`
 - \`GET /api/devices\`, \`POST /api/devices/register\`, \`POST /api/devices/:deviceId/revoke\`
 - `GET /api/agro/economic-intelligence?state=MX-QRO` (usuario autenticado + scope + `operations.read`; lectura de referencias INEGI/SIAP/SNIIM)
 - `GET /api/agro/livestock?state=MX-QRO` (usuario autenticado + scope + `operations.read`; lectura de producción pecuaria SIAP e indicadores INEGI)
