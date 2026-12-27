@@ -42,7 +42,7 @@ jobs:
       - name: Run Mexico fiscal static safeguards
         run: python tools/validate_mx_fiscal_pack.py
       - name: Run archive tamper and idempotence tests
-        run: python tools/test_archive_mx_fiscal_sources.py
+        run: python -m unittest tools.test_archive_mx_fiscal_sources
       - name: Publish a reviewable branch containing source bytes and SHA-256 lock
         env:
           GH_TOKEN: ${{ github.token }}
