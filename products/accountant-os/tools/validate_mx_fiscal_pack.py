@@ -45,7 +45,7 @@ source_ids = [
     "SAT_ANEXO_29_2ND_MOD_2026",
 ]
 source_ids_2027 = ["DOF_LISR_REFORM_2027", "DOF_LIF_2027", "INEGI_UMA_2026"]
-rule_ids = [f"MX_RFA_2026_1_{number}_" for number in range(1, 14)]
+rule_ids = [f"MX_RFA_2026_1_{number}_" for number in range(1, 17)]
 control_ids = [
     "MX_CFF_2025_AMENDMENTS_CSD_MONITORING",
     "MX_CFF_2025_ARTICLE_49_BIS_CASE",
@@ -132,7 +132,7 @@ if errors:
 
 print("RESULT=PASS_STATIC_ONLY")
 print("OFFICIAL_SOURCE_RECORDS=8")
-print("RFA_2026_CANDIDATES=13")
+print("RFA_2026_CANDIDATES=16")
 print("CROSS_CUTTING_CONTROLS=5")
 print("MEXICO_2027_CANDIDATES=6")
 print("UMA_2026=117.31_DAILY_3566.22_MONTHLY_42794.64_ANNUAL")
