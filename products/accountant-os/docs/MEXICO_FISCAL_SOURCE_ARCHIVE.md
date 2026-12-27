@@ -6,7 +6,7 @@ Este flujo conserva bytes originales de los documentos públicos referenciados p
 
 ## Fuentes admitidas
 
-El manifiesto `specification/source-archive/mexico/sources.json` contiene ocho fuentes SAT, DOF e INEGI. El descargador solo acepta HTTPS en los hosts exactos:
+El manifiesto `specification/source-archive/mexico/sources.json` contiene diez fuentes SAT, DOF e INEGI: ocho ya están archivadas y dos dependencias nuevas (LIF 2026 y UMA 2025) permanecen en cola de captura antes de poder enlazarse con la API. El descargador solo acepta HTTPS en los hosts exactos:
 
 - `sat.gob.mx` y `www.sat.gob.mx`
 - `dof.gob.mx` y `www.dof.gob.mx`
@@ -61,4 +61,4 @@ El lock mantiene `legalVerificationStatus=pending_independent_professional_revie
 
 ## Estado de captura al 27-12-2026
 
-Los ocho documentos oficiales SAT/DOF/INEGI se capturaron y verificaron. El lock registra ocho fuentes, ocho snapshots y cero fuentes faltantes. Las rutas incluyen el hash SHA-256 de cada archivo. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
+El lock base contiene ocho snapshots verificados. El manifiesto añade LIF 2026 y UMA 2025 como fuentes con `apiBindingRequired=false`; hasta su captura, el validador permite que permanezcan ausentes del lock y no las expone en los módulos API. El objetivo es completar diez snapshots y luego cambiar ambas fuentes a `apiBindingRequired=true` en un PR separado. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
