@@ -213,6 +213,36 @@
       "sourceId": "INEGI_UMA_2025",
       "sourceUrl": "https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2025/UMA/UMA2025.pdf",
       "status": "archived_integrity_hash_recorded_legal_review_pending"
+    },
+    {
+      "authority": "Servicio de Administración Tributaria / Secretaría de Hacienda y Crédito Público",
+      "byteLength": 4688799,
+      "contentType": "application/pdf",
+      "etag": "\"6b2c5f28-478b9f\"",
+      "finalUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf",
+      "lastModified": "Wed, 23 Dec 2026 23:54:16 GMT",
+      "officialReference": "Resolución Miscelánea Fiscal para 2026, DOF 2025-12-28; includes transitory Décimo Quinto and rules 3.13.32/3.13.33",
+      "retrievedAtUtc": "2026-12-27T09:53:06Z",
+      "sha256": "6f71ce0cccf430171fe858c5d244b1c321fa68306f962d44ec4977858a52919a",
+      "snapshotPath": "snapshots/SAT_RMF_2026_BASE/6f71ce0cccf430171fe858c5d244b1c321fa68306f962d44ec4977858a52919a.pdf",
+      "sourceId": "SAT_RMF_2026_BASE",
+      "sourceUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf",
+      "status": "archived_integrity_hash_recorded_legal_review_pending"
+    },
+    {
+      "authority": "Servicio de Administración Tributaria",
+      "byteLength": 2469,
+      "contentType": "text/html",
+      "etag": "\"6b2c5f2f-9a5\"",
+      "finalUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/",
+      "lastModified": "Wed, 23 Dec 2026 23:54:23 GMT",
+      "officialReference": "Official RMF, RGCE and RFA normativity landing page; monitored for publication-cycle changes",
+      "retrievedAtUtc": "2026-12-27T09:53:06Z",
+      "sha256": "73d8976e2d1ad739a43e10d7db78ce2129d8f0ef91b8cbc5b398eb7d0c4e9895",
+      "snapshotPath": "snapshots/SAT_RMF_NORMATIVITY_HOME/73d8976e2d1ad739a43e10d7db78ce2129d8f0ef91b8cbc5b398eb7d0c4e9895.html",
+      "sourceId": "SAT_RMF_NORMATIVITY_HOME",
+      "sourceUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/",
+      "status": "archived_integrity_hash_recorded_legal_review_pending"
     }
   ]
 }
