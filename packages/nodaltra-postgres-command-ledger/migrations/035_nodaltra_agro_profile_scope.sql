@@ -17,7 +17,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'NODALTRA scope migration blocked: existing profiles require explicit review; no tenant was changed';
   END IF;
-END
+END;
 $nodaltra_scope_preflight$;
 
 ALTER TABLE public.nodaltra_business_model_profiles
