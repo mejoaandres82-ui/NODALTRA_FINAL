@@ -268,3 +268,29 @@ export async function markInAppNotificationRead(
     { method: "PATCH" }
   );
 }
+
+export interface FlowEvent {
+  schemaVersion: 1;
+  eventId: string;
+  flowRunId: string;
+  sourceSystem: "accountant";
+  flowKey: string;
+  stageKey: string;
+  eventType: string;
+  outcome: "succeeded" | "waiting" | "review_required" | "rejected" | "failed" | "blocked" | "skipped";
+  sequence: number;
+  occurredAt: string;
+}
+
+export async function getFlowEvents(
+  token: string,
+  organizationId: string,
+  view: "mine" | "organization" = "mine",
+  limit = 80
+): Promise<FlowEvent[]> {
+  const query = new URLSearchParams({ view, limit: String(limit) });
+  const data = await request<{ events?: FlowEvent[] }>(
+    `/api/v1/orgs/${encodeURIComponent(organizationId)}/flow-events?${query.toString()}`, token
+  );
+  return data.events ?? [];
+}

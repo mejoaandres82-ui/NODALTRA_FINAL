@@ -9,6 +9,7 @@ import { screenBusiness } from "./providers/gemini.mjs";
 import { validateOrganization, normalizeScreening, SEGMENTS } from "./screening.mjs";
 import { listLeads, createLead, saveScreening, addActivity, listTasks, updateTask } from "./repository.mjs";
 import { readFile } from "node:fs/promises";
+import { mapAcquisitionFlowRow } from "./flow-observability.mjs";
 
 const mime = { ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".svg":"image/svg+xml" };
 function send(res, status, body, type="application/json; charset=utf-8") {
@@ -28,6 +29,27 @@ async function handler(req, res) {
   if (req.method === "GET" && url.pathname === "/api/health") return send(res, 200, { status:"ok", readiness:readiness() });
   if (url.pathname.startsWith("/api/") && !authorized(req)) return send(res, 401, { error:"Unauthorized. Configure ADMIN_TOKEN and send a Bearer token." });
   try {
+
+  if (req.method === "GET" && url.pathname === "/api/flows") {
+    const rawLimit=Number(url.searchParams.get("limit")||"100");
+    if(!Number.isSafeInteger(rawLimit)||rawLimit<1||rawLimit>200)return send(res,400,{error:"Flow event limit must be between 1 and 200."});
+    const flowKey=String(url.searchParams.get("flowKey")||"");
+    if(flowKey&&!/^[a-z][a-z0-9_.-]{1,79}$/.test(flowKey))return send(res,400,{error:"Invalid flow key."});
+    const values=[];let filter="";
+    if(flowKey){values.push(flowKey);filter="WHERE flow_key=$1";}
+    values.push(rawLimit);
+    const {rows}=await query(
+      "SELECT event_id,flow_run_id,flow_key,stage_key,outcome,sequence,occurred_at " +
+      "FROM flow_events e JOIN flow_run_refs r ON r.flow_run_id=e.flow_run_id " +
+      "WHERE NOT ((r.source_kind='lead' AND EXISTS (SELECT 1 FROM organizations o WHERE o.id=r.source_ref AND o.segment='restaurants')) " +
+      "OR (r.source_kind='discovery' AND EXISTS (SELECT 1 FROM discovery_runs d WHERE d.id=r.source_ref AND d.segment='restaurants'))) " +
+      (filter ? "AND "+filter.slice(6) : "") +
+      " ORDER BY e.occurred_at DESC,e.sequence DESC LIMIT $"+values.length,
+      values
+    );
+    return send(res,200,{view:"workspace",events:rows.map(mapAcquisitionFlowRow)});
+  }
+
     if (req.method === "GET" && url.pathname === "/api/config") return send(res, 200, { campaign:{ name:"Querétaro Market Discovery", target:1000, segments:SEGMENTS }, readiness:readiness() });
     if (req.method === "GET" && url.pathname === "/api/tasks") return send(res, 200, { tasks:await listTasks() });
     const taskMatch = url.pathname.startsWith("/api/tasks/") ? url.pathname.split("/")[3] : null;

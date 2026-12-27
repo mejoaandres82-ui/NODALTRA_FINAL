@@ -16,6 +16,7 @@
       <a class="nav" href="#discovery">⌕ Discovery</a>
       <a class="nav" href="#leads">▤ CRM & Leads</a>
       <a class="nav" href="#screening">◎ AI Screening</a>
+      <a class="nav" href="#flows">⌘ Process flows</a>
       <div class="sidebar-foot"><span class="pulse"></span> Querétaro campaign<br><small>1,000 organizations target</small></div>
     </aside>
     <main>
@@ -47,6 +48,15 @@
       <section class="panel" id="screening">
         <div class="eyebrow">04 / INTELLIGENCE LAYER</div><h2>AI screening policy</h2><p>Gemini evaluates only supplied evidence. Scores prioritize research; they do not represent purchase probability. Every result requires human review.</p>
         <div class="policy-grid"><div><b>01</b><strong>Commercial fit</strong><small>Segment alignment and network relevance.</small></div><div><b>02</b><strong>Evidence quality</strong><small>Known facts, source and missing data.</small></div><div><b>03</b><strong>Human approval</strong><small>No automatic outreach, affiliation or contract.</small></div></div>
+      </section>
+      <section class="panel" id="flows">
+        <div class="panel-head"><div><div class="eyebrow">05 / TRACEABILITY</div><h2>Lead qualification flows</h2>
+          <p>Persisted discovery, CRM, screening and human-review stages. This workspace uses one shared admin token, so this view is not attributed to individual users.</p></div>
+          <button class="secondary" id="refresh-flows">Refresh flows ↻</button></div>
+        <div class="flow-stats"><span id="flow-count">0 stages</span><span id="flow-run-count">0 runs</span><span id="flow-updated">Not synchronized</span></div>
+        <div id="flow-runs" class="flow-runs"></div>
+        <div id="flow-stages" class="flow-stages"><div class="notice">Connect admin to load persisted process stages.</div></div>
+        <div id="flow-inspector" class="flow-inspector">Select a stage to inspect its recorded state.</div>
       </section>
       <footer>NODALTRA CORE / ACQUISITION INFRASTRUCTURE <span>v0.1.0 · Querétaro, MX</span></footer>
     </main>

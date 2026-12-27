@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/contracts/flow-event-v1.schema.json",
+  "title": "NODALTRA Flow Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "flowRunId",
+    "sourceSystem",
+    "flowKey",
+    "stageKey",
+    "outcome",
+    "sequence",
+    "occurredAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "flowRunId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Deterministic pseudonymous flow identifier; never a source record identifier."
+    },
+    "sourceSystem": {
+      "enum": [
+        "nodaltra-core",
+        "nodaltra-agro",
+        "nodaltra-economic-network",
+        "accountant",
+        "economic-acquisition"
+      ]
+    },
+    "flowKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,79}$"
+    },
+    "stageKey": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,119}$"
+    },
+    "eventType": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "outcome": {
+      "enum": [
+        "succeeded",
+        "waiting",
+        "review_required",
+        "rejected",
+        "failed",
+        "blocked",
+        "skipped"
+      ]
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "deliveryStatus": {
+      "enum": [
+        "published",
+        "pending",
+        "delivering",
+        "retry_scheduled",
+        "dead_lettered",
+        "no_outbox"
+      ]
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "consumerAcknowledgements": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

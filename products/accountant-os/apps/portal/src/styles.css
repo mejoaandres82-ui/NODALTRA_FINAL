@@ -47,3 +47,29 @@
 .notification-actions{display:flex;align-items:center;justify-content:flex-end;flex-shrink:0}
 .notification-read-label{color:#7d95ad;font-size:9px}
 @media(max-width:740px){.notification-summary{align-items:flex-start;flex-direction:column;padding:10px 14px}.notification-card{align-items:flex-start;flex-direction:column;padding:13px 14px}.notification-actions{width:100%;justify-content:flex-start}.notification-actions .button{width:100%}}
+
+/* Accountant flow explorer — read-only, permission-scoped stages. */
+.nav-item--button{width:100%;border:0;background:transparent;color:#b5c2d4;text-align:left;padding:10px 12px;border-radius:8px;font-size:12px;cursor:pointer}
+.nav-item--button:hover,.nav-item--button:focus-visible{background:#23354e;color:#fff}
+.flow-accountant-panel{margin-top:18px;scroll-margin-top:22px}
+.flow-accountant-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.flow-accountant-actions label{font-size:10px;color:var(--muted)}
+.flow-accountant-actions select{min-height:38px;border:1px solid var(--line);border-radius:8px;padding:0 9px;background:#182437;color:#e9edf4}
+.flow-accountant-summary{display:flex;justify-content:space-between;gap:12px;padding:12px 16px;color:var(--muted);font-size:10px;border-bottom:1px solid var(--line)}
+.flow-accountant-runs{display:flex;gap:8px;overflow:auto;padding:12px;border-bottom:1px solid var(--line)}
+.flow-accountant-run{display:grid;gap:4px;min-width:190px;text-align:left;border:1px solid var(--line);border-radius:9px;padding:10px;background:#152238;color:#e9edf4;cursor:pointer}
+.flow-accountant-run small{color:var(--muted);font-size:9px}
+.flow-accountant-run.is-selected{border-color:#9bbdff;background:#1c3150}
+.flow-accountant-diagram{overflow:auto;padding:18px;background:radial-gradient(circle at 50% 40%,#223650 0,transparent 70%),#121d2e}
+.flow-accountant-track{display:flex;align-items:center;gap:8px;min-width:max-content;padding:10px}
+.flow-accountant-stage{display:grid;gap:7px;width:190px;min-height:112px;text-align:left;padding:13px;border:1px solid #435a76;border-left:4px solid #7ca3d8;border-radius:9px;background:#1b2c43;color:#eef4fc;cursor:pointer}
+.flow-accountant-stage small{font-size:8px;letter-spacing:.12em;color:#95aac4}
+.flow-accountant-stage strong{font-size:11px}
+.flow-accountant-stage em{font-size:9px;text-transform:uppercase;font-style:normal;color:#b9c9de}
+.flow-accountant-stage.success{border-left-color:#62c6a6}.flow-accountant-stage.waiting{border-left-color:#d4b775}
+.flow-accountant-stage.review{border-left-color:#d8a16b}.flow-accountant-stage.error{border-left-color:#e08087}
+.flow-accountant-connector{color:#9fb4d0;font-size:22px}
+.flow-accountant-inspector{display:grid;gap:6px;padding:15px 17px;background:#16253a;border-top:1px solid var(--line);font-size:11px}
+.flow-accountant-inspector strong{font-size:13px;color:#f4f7fc}.flow-accountant-inspector p{margin:0;color:#b6c3d5}.flow-accountant-inspector small{color:#899bb2}
+.flow-accountant-panel button:focus-visible,.flow-accountant-panel select:focus-visible{outline:2px solid #b5d1ff;outline-offset:3px}
+@media(max-width:760px){.flow-accountant-actions{width:100%}.flow-accountant-summary{flex-direction:column}.flow-accountant-track{align-items:stretch;flex-direction:column}.flow-accountant-connector{transform:rotate(90deg)}}

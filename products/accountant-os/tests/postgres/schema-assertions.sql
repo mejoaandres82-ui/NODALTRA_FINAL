@@ -25,6 +25,17 @@ BEGIN
   IF to_regclass('onboarding.opening_balance_batches') IS NULL THEN RAISE EXCEPTION 'Missing Day Zero opening balances'; END IF;
   IF to_regclass('onboarding.onboarding_requirements') IS NULL THEN RAISE EXCEPTION 'Missing Day Zero requirements'; END IF;
   IF to_regclass('security.idempotency_records') IS NULL THEN RAISE EXCEPTION 'Missing idempotency records'; END IF;
+  IF to_regclass('security.flow_run_refs') IS NULL THEN RAISE EXCEPTION 'Missing pseudonymous flow run references'; END IF;
+  IF to_regclass('security.flow_event_refs') IS NULL THEN RAISE EXCEPTION 'Missing pseudonymous flow event references'; END IF;
+  IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='security.flow_run_refs'::regclass) THEN
+    RAISE EXCEPTION 'Flow run references must enforce RLS';
+  END IF;
+  IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='security.flow_event_refs'::regclass) THEN
+    RAISE EXCEPTION 'Flow event references must enforce RLS';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='security.events'::regclass AND tgname='security_event_flow_reference' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Security events must project pseudonymous flow references';
+  END IF;
   IF to_regprocedure('platform.establish_request_context(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing request context function'; END IF;
   IF to_regprocedure('platform.has_permission(text)') IS NULL THEN RAISE EXCEPTION 'Missing permission evaluator'; END IF;
   IF v_rls < 130 THEN RAISE EXCEPTION 'RLS coverage unexpectedly low: %',v_rls; END IF;

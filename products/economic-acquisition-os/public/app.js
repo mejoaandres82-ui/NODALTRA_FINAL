@@ -2,7 +2,7 @@ let token = sessionStorage.getItem("nodaltra_admin_token") || "";
 const $ = (id) => document.getElementById(id);
 $("connect-admin")?.addEventListener("click", () => {
   const value = prompt("Paste your ADMIN_TOKEN. It is stored only for this browser session.");
-  if (value) { token = value.trim(); sessionStorage.setItem("nodaltra_admin_token", token); loadLeads(); }
+  if (value) { token = value.trim(); sessionStorage.setItem("nodaltra_admin_token", token); loadLeads(); loadFlows(); }
 });
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -71,6 +71,7 @@ async function addFromResult(place, segment) {
 }
 $("refresh").addEventListener("click", loadLeads);
 $("refresh-tasks").addEventListener("click", loadTasks);
+$("refresh-flows").addEventListener("click", loadFlows);
 loadStatus(); loadLeads(); loadTasks();
 
 $("instagram-form").addEventListener("submit", async e => {
@@ -84,3 +85,57 @@ $("instagram-form").addEventListener("submit", async e => {
     $("instagram-state").textContent = "Research returned. Results are transient; verify independently before CRM entry.";
   } catch (error) { $("instagram-state").textContent = error.message; }
 });
+
+let acquisitionFlowEvents=[], selectedAcquisitionFlow="";
+const flowOutcomeLabels={succeeded:"Completed",waiting:"Waiting",review_required:"Human review",rejected:"Rejected",failed:"Failed",blocked:"Blocked",skipped:"Skipped"};
+function acquisitionFlowGroups(){
+ const map=new Map();
+ for(const event of acquisitionFlowEvents){
+  const group=map.get(event.flowRunId);
+  if(group)group.events.push(event);
+  else map.set(event.flowRunId,{flowRunId:event.flowRunId,flowKey:event.flowKey,events:[event]});
+ }
+ return [...map.values()].map(group=>({...group,events:group.events.sort((a,b)=>a.sequence-b.sequence)}))
+  .sort((a,b)=>String(b.events.at(-1)?.occurredAt||"").localeCompare(String(a.events.at(-1)?.occurredAt||"")));
+}
+async function loadFlows(){
+ if(!token){$("flow-stages").innerHTML='<div class="notice">Connect admin to load flows. This system is authorized as a workspace, not per user.</div>';return;}
+ $("flow-stages").textContent="Loading persisted process stages…";
+ try{
+  const result=await api("/api/flows?limit=200");
+  acquisitionFlowEvents=Array.isArray(result.events)?result.events:[];
+  const groups=acquisitionFlowGroups();
+  if(!groups.some(group=>group.flowRunId===selectedAcquisitionFlow))selectedAcquisitionFlow=groups[0]?.flowRunId||"";
+  renderAcquisitionFlows();
+  $("flow-updated").textContent="Updated "+new Intl.DateTimeFormat("en-US",{timeStyle:"short"}).format(new Date());
+ }catch(error){acquisitionFlowEvents=[];selectedAcquisitionFlow="";renderAcquisitionFlows();$("flow-stages").textContent=error.message;}
+}
+function renderAcquisitionFlows(){
+ const groups=acquisitionFlowGroups();
+ $("flow-count").textContent=acquisitionFlowEvents.length+" stages";
+ $("flow-run-count").textContent=groups.length+" runs";
+ $("flow-runs").innerHTML=groups.map(group=>{
+  const last=group.events.at(-1);
+  return '<button class="flow-run '+(group.flowRunId===selectedAcquisitionFlow?"active":"")+'" data-flow-run="'+esc(group.flowRunId)+'"><strong>'+esc(group.flowKey.replaceAll("_"," "))+'</strong><small>'+group.events.length+' stages · '+esc(new Date(last.occurredAt).toLocaleString())+'</small></button>';
+ }).join("")||'<div class="notice">No persisted process stages for this workspace yet.</div>';
+ const selected=groups.find(group=>group.flowRunId===selectedAcquisitionFlow);
+ if(!selected){$("flow-stages").innerHTML='<div class="notice">Select a lead flow or record a verified acquisition operation.</div>';$("flow-inspector").textContent="No stage selected.";return;}
+ $("flow-stages").innerHTML='<div class="flow-stage-track">'+selected.events.map((event,index)=>{
+  const css=event.outcome==="succeeded"?"ok":event.outcome==="waiting"?"wait":event.outcome==="review_required"?"review":"bad";
+  return (index?'<span class="flow-arrow">→</span>':"")+'<button class="flow-stage '+css+'" data-flow-event="'+esc(event.eventId)+'"><small>'+String(index+1).padStart(2,"0")+'</small><strong>'+esc(event.stageKey.replaceAll("_"," "))+'</strong><em>'+esc(flowOutcomeLabels[event.outcome]||event.outcome)+'</em></button>';
+ }).join("")+'</div>';
+ showAcquisitionFlowEvent(selected.events.at(-1).eventId);
+}
+function showAcquisitionFlowEvent(eventId){
+ const event=acquisitionFlowEvents.find(item=>item.eventId===eventId);if(!event)return;
+ $("flow-inspector").innerHTML='<div class="eyebrow">STAGE INSPECTOR</div><strong>'+esc(event.stageKey.replaceAll("_"," "))+'</strong><span>Outcome: '+esc(flowOutcomeLabels[event.outcome]||event.outcome)+'</span><small>Sequence '+event.sequence+' · '+esc(new Date(event.occurredAt).toLocaleString())+'</small>';
+}
+$("flow-runs").addEventListener("click",event=>{
+ const button=event.target.closest("[data-flow-run]");if(!button)return;
+ selectedAcquisitionFlow=button.dataset.flowRun;renderAcquisitionFlows();
+});
+$("flow-stages").addEventListener("click",event=>{
+ const button=event.target.closest("[data-flow-event]");if(!button)return;
+ showAcquisitionFlowEvent(button.dataset.flowEvent);
+});
+document.querySelector('a.nav[href="#flows"]')?.addEventListener("click",()=>void loadFlows());

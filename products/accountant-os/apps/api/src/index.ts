@@ -537,6 +537,58 @@ async function registerDocumentReference(request: Request, env: Env, orgId: stri
   }, result.replay ? 200 : 201);
 }
 
+async function listFlowEvents(request: Request, env: Env, orgId: string): Promise<Response> {
+  const auth = await authenticate(request, env);
+  const organizationId = assertUuid(orgId);
+  const url = new URL(request.url);
+  const view = url.searchParams.get("view") ?? "mine";
+  if (view !== "mine" && view !== "organization") {
+    throw new HttpError(400, "INVALID_FLOW_VIEW", "The flow view must be mine or organization.");
+  }
+  const requestedLimit = Number(url.searchParams.get("limit") ?? "80");
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 150) {
+    throw new HttpError(400, "INVALID_FLOW_LIMIT", "The flow event limit must be between 1 and 150.");
+  }
+
+  const events = await getDb(env).begin(async (tx) => {
+    const contextRows = await tx.unsafe(
+      "SELECT * FROM platform.establish_request_context($1::uuid,$2)",
+      [organizationId, auth.subject]
+    );
+    const ctx = contextRows[0];
+    if (!ctx) throw new HttpError(403, "MEMBERSHIP_REQUIRED", "An active organization membership is required.");
+    const permissionKey = view === "organization" ? "audit.read" : "organization.read";
+    const permissions = await tx.unsafe("SELECT platform.has_permission($1::text) AS allowed", [permissionKey]);
+    if (permissions[0]?.allowed !== true) {
+      throw new HttpError(403, "PERMISSION_DENIED", "You are not authorized to view this flow scope.");
+    }
+
+    return tx.unsafe(
+      "SELECT 1::integer AS \"schemaVersion\",er.event_ref AS \"eventId\"," +
+      "fr.flow_run_id AS \"flowRunId\"," +
+      "'accountant'::text AS \"sourceSystem\"," +
+      "CASE WHEN e.event_type LIKE 'CLIENT_%' THEN 'client_onboarding' " +
+      "WHEN e.event_type LIKE 'DOCUMENT_%' THEN 'document_intake' " +
+      "WHEN e.event_type LIKE 'ONBOARDING_%' THEN 'day_zero' " +
+      "ELSE 'accounting_operations' END AS \"flowKey\"," +
+      "lower(regexp_replace(e.event_type,'[^a-zA-Z0-9_.-]','','g')) AS \"stageKey\"," +
+      "e.event_type AS \"eventType\"," +
+      "CASE e.outcome WHEN 'SUCCESS' THEN 'succeeded' WHEN 'PENDING' THEN 'waiting' " +
+      "WHEN 'DENIED' THEN 'blocked' WHEN 'FAILED' THEN 'failed' ELSE 'review_required' END AS outcome," +
+      "row_number() OVER(PARTITION BY e.trace_id ORDER BY e.occurred_at,e.id)::integer AS sequence," +
+      "e.occurred_at AS \"occurredAt\" " +
+      "FROM security.events e " +
+      "JOIN security.flow_event_refs er ON er.organization_id=e.organization_id AND er.source_event_id=e.id " +
+      "JOIN security.flow_run_refs fr ON fr.organization_id=e.organization_id AND fr.trace_id=e.trace_id " +
+      "WHERE e.organization_id=$1::uuid " +
+      "AND ($2::boolean OR e.actor_id=$3::text) " +
+      "ORDER BY e.occurred_at DESC,e.id DESC LIMIT $4",
+      [organizationId, view === "organization", String(ctx.user_id), requestedLimit]
+    );
+  });
+  return json({ view, events });
+}
+
 async function listClientTasks(request: Request, env: Env, orgId: string): Promise<Response> {
   const auth = await authenticate(request, env);
   const organizationId = assertUuid(orgId);
@@ -602,6 +654,10 @@ async function reviewClientTask(request: Request, env: Env, orgId: string, taskI
     await tx.unsafe(
       "INSERT INTO integrations.outbox_events (organization_id,aggregate_type,aggregate_id,event_type,payload,occurred_at,attempt_count) VALUES ($1::uuid,'client_request_task',$2::uuid,$3,$4::jsonb,now(),0)",
       [organizationId, taskId, decision.decision === "accept" ? "client.task.accepted" : "client.task.correction_requested", JSON.stringify({ taskId, status, note: decision.note })]
+    );
+    await tx.unsafe(
+      "INSERT INTO security.events (organization_id,actor_type,actor_id,event_type,severity,outcome,object_ref,trace_id,metadata) VALUES ($1::uuid,'user',$2,'CLIENT_TASK_REVIEWED','INFO','SUCCESS',$3,$4::uuid,$5::jsonb)",
+      [organizationId, String(ctx.user_id), taskId, traceId, JSON.stringify({ decision: decision.decision, status })]
     );
     return result[0];
   });
@@ -764,6 +820,11 @@ async function route(request: Request, env: Env, traceId: string): Promise<Respo
   const invitationMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/client-invitations$/);
   if (request.method === "POST" && invitationMatch) {
     return createClientInvitation(request, env, invitationMatch[1]!, traceId);
+  }
+
+  const flowEventsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/flow-events$/);
+  if (request.method === "GET" && flowEventsMatch) {
+    return listFlowEvents(request, env, flowEventsMatch[1]!);
   }
 
   const notificationsMatch = url.pathname.match(/^\/api\/v1\/orgs\/([^/]+)\/notifications$/);
