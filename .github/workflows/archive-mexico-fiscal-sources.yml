@@ -37,8 +37,12 @@ jobs:
           python-version: "3.12"
       - name: Capture and hash allowlisted official documents
         run: python tools/archive_mx_fiscal_sources.py
-      - name: Re-verify all archived bytes and the append-only lock
-        run: python tools/validate_mx_fiscal_sources.py --verify-snapshots
+      - name: Re-verify all archived bytes and API source bindings
+        run: python tools/validate_mx_fiscal_sources.py --verify-snapshots --verify-api-bindings
+      - name: Run Mexico fiscal static safeguards
+        run: python tools/validate_mx_fiscal_pack.py
+      - name: Run archive tamper and idempotence tests
+        run: python tools/test_archive_mx_fiscal_sources.py
       - name: Publish a reviewable branch containing source bytes and SHA-256 lock
         env:
           GH_TOKEN: ${{ github.token }}
