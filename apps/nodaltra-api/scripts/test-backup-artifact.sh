@@ -39,6 +39,7 @@ MOCK
 chmod +x "$TMP/bin/"*
 cd "$TMP/work"
 export PATH="$TMP/bin:$PATH"
+export NODALTRA_BACKUP_ALLOW_TEST_DATABASE=1
 export SUPABASE_BACKUP_DATABASE_URL="postgresql://backup-user:mock-password@db.example.invalid:5432/postgres?sslmode=require"
 export NODALTRA_BACKUP_AGE_RECIPIENT="age1mockrecipient"
 export MOCK_PG_DUMP_MARKER="$TMP/pg-dump-called"
