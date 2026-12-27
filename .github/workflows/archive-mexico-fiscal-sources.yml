@@ -7,6 +7,9 @@ on:
       - ".github/workflows/archive-mexico-fiscal-sources.yml"
       - "products/accountant-os/tools/archive_mx_fiscal_sources.py"
       - "products/accountant-os/specification/source-archive/mexico/sources.json"
+  schedule:
+    # Weekly check of the official source set; snapshots are reviewed before they can affect rules.
+    - cron: "17 12 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -54,4 +57,9 @@ jobs:
           git commit -m "chore(accountant): archive official Mexico fiscal source snapshots"
           git push --set-upstream origin "$branch"
           echo "SOURCE_ARCHIVE_BRANCH=$branch"
-          echo "::notice title=Official fiscal source snapshots ready::Review branch $branch and open its comparison against main."
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$branch" \
+            --title "chore(accountant): review official Mexico fiscal source snapshots" \
+            --body "Automated weekly/manual archive of allowlisted official SAT, DOF and INEGI bytes. Review source identity, publication/effective dates and legal impact separately. SHA-256 establishes byte integrity only; it does not approve legal interpretation or activate fiscal rules. No taxpayer credentials or private keys are included."
