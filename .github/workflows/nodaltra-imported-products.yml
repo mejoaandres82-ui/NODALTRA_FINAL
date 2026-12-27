@@ -106,6 +106,10 @@ jobs:
         run: python tools/validate_source_reconciliation.py
       - name: Validate Mexico fiscal 2026/2027 source-indexed API contracts
         run: python tools/validate_mx_fiscal_pack.py
+      - name: Validate official Mexico fiscal source manifest
+        run: python tools/validate_mx_fiscal_sources.py
+      - name: Test append-only official source archive integrity
+        run: python -m unittest tools.test_archive_mx_fiscal_sources
       - name: Validate root-level protected deployment workflows
         run: python tools/validate_root_deploy_workflows.py
 
