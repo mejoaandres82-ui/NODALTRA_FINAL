@@ -1,0 +1,60 @@
+name: Archive official Mexico fiscal source snapshots
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/archive-mexico-fiscal-sources.yml"
+      - "products/accountant-os/tools/archive_mx_fiscal_sources.py"
+      - "products/accountant-os/specification/source-archive/mexico/sources.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mx-fiscal-source-archive
+  cancel-in-progress: false
+
+jobs:
+  capture-official-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: products/accountant-os
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Capture and hash allowlisted official documents
+        run: python tools/archive_mx_fiscal_sources.py
+      - name: Re-verify all archived bytes and the append-only lock
+        run: python tools/validate_mx_fiscal_sources.py --verify-snapshots
+      - name: Create a reviewable PR containing source bytes and SHA-256 lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- products/accountant-os/specification/source-archive/mexico)" ]; then
+            echo "No new source bytes or lock entries; archive is already current."
+            exit 0
+          fi
+          branch="automation/mx-fiscal-source-snapshots-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add products/accountant-os/specification/source-archive/mexico/
+          git commit -m "chore(accountant): archive official Mexico fiscal source snapshots"
+          git push --set-upstream origin "$branch"
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "chore(accountant): archive official Mexico fiscal sources" \
+            --body "Automated append-only capture of official SAT, DOF and INEGI source bytes. The PR includes content-addressed snapshots and a SHA-256 lock. Hash integrity does not constitute legal interpretation or professional approval; all fiscal candidates remain non-operative pending independent human review."
