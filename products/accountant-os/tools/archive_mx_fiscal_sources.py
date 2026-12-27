@@ -294,13 +294,23 @@ def verify_archive(archive_root: Path, sources: list[dict[str, Any]], require_co
     lock = read_lock(lock_file)
     source_by_id = {source["id"]: source for source in sources}
     latest_by_id: dict[str, int] = {}
+    seen_snapshot_keys: set[tuple[str, str]] = set()
     for index, entry in enumerate(lock["snapshots"]):
         source_id = entry.get("sourceId")
         digest = entry.get("sha256")
         snapshot_path = entry.get("snapshotPath")
         if source_id not in source_by_id or not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
             raise ArchiveError("Snapshot lock contains an unknown source id or malformed SHA-256.")
-        if not isinstance(snapshot_path, str) or Path(snapshot_path).is_absolute() or ".." in Path(snapshot_path).parts:
+        snapshot_key = (source_id, digest)
+        if snapshot_key in seen_snapshot_keys:
+            raise ArchiveError("Snapshot lock contains a duplicate source/hash record.")
+        seen_snapshot_keys.add(snapshot_key)
+        expected_relative_path = (
+            Path("snapshots") / source_id / f"{digest}.{source_by_id[source_id]['format']}"
+        )
+        if not isinstance(snapshot_path, str) or Path(snapshot_path).as_posix() != expected_relative_path.as_posix():
+            raise ArchiveError("Snapshot path must be content-addressed by source id and SHA-256.")
+        if Path(snapshot_path).is_absolute() or ".." in Path(snapshot_path).parts:
             raise ArchiveError("Snapshot lock contains an unsafe snapshot path.")
         path = (archive_root / snapshot_path).resolve()
         if not path.is_relative_to(archive_root.resolve()) or not path.is_file():
