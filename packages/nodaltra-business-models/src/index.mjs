@@ -27,7 +27,7 @@ const MODULES = Object.freeze({
   inventory_goods_ledger: {
     status: "planned",
     name: "Inventario de mercancía y producto terminado",
-    limitation: "El ledger actual opera sobre ingredientes y recetas; el inventario de mercancía/stock comercial todavía no está implementado."
+    limitation: "El ledger agropecuario para mercancía, lotes, ubicaciones, mermas y existencias comerciales todavía no está implementado."
   },
   inventory_mixed_ledger: {
     status: "planned",
@@ -113,7 +113,7 @@ const INDUSTRIES = Object.freeze(Object.fromEntries([
   ["logistics_operator","Operador logístico","Transportistas, consolidadores y operadores de carga que gestionan rutas, entregas y servicios B2B.",["wholesale","pickup","delivery"]],
   ["cold_storage_operator","Almacenamiento / cadena fría","Almacenes, refrigeración y centros de conservación que ofrecen servicios logísticos y capacidad disponible.",["wholesale","pickup","delivery"]],
   ["supplier_distributor","Proveedor / distribuidor","Empresas de suministro y distribución que conectan catálogos, compras, compradores y entregas B2B.",["wholesale","pickup","delivery"]],
-  ["producer_manufacturer","Productor / fabricante","Productores y fabricantes que comercializan productos e insumos sin activar flujos de restaurante o cocina.",["wholesale","delivery"]],
+  ["producer_manufacturer","Productor / fabricante","Productores y fabricantes que comercializan bienes e insumos mediante canales de abastecimiento y venta entre empresas.",["wholesale","delivery"]],
   ["hybrid_food_network","Red agroalimentaria híbrida","Organizaciones que coordinan producción, acopio, transformación, distribución y compraventa entre empresas.",["wholesale","pickup","delivery"]]
 ].map(([code,name,description,channels])=>[
   code,agroIndustry(code,name,description,channels)
