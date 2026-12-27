@@ -231,10 +231,13 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(projectedFlow.rows[0].flow_key,'document');
       assert.equal(projectedFlow.rows[0].stage_key,'document.received');
       assert.equal(projectedFlow.rows[0].outcome,'succeeded');
+      await client.query("SAVEPOINT flow_append_only_update_probe");
       await assert.rejects(
         () => client.query("UPDATE nodaltra_flow_events SET outcome='failed' WHERE event_id=$1",[projectedFlow.rows[0].event_id]),
         error => error.code==='42501'
       ,'the tenant runtime role has no UPDATE privilege on append-only flow event projections');
+      await client.query("ROLLBACK TO SAVEPOINT flow_append_only_update_probe");
+      await client.query("RELEASE SAVEPOINT flow_append_only_update_probe");
       const demandId='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1';
       await client.query(
         "INSERT INTO nodaltra_agro_demand_requests(buyer_tenant_id,buyer_location_id,demand_id,product_category,product_name,quantity_requested,quantity_unit,destination_state_code,created_by) VALUES('tenant-a','location-a',$1,'vegetables','Tomate',10,'kg','MX-QRO',$2)",
