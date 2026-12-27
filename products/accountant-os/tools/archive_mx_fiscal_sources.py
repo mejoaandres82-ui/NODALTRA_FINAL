@@ -46,10 +46,14 @@ def validate_official_url(value: str) -> str:
         raise ArchiveError("Source URL is required.")
     parsed = urlsplit(value)
     host = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ArchiveError("Source URL contains an invalid port.") from exc
     if (
         parsed.scheme != "https"
         or host not in ALLOWED_HOSTS
-        or parsed.port is not None
+        or port is not None
         or parsed.username is not None
         or parsed.password is not None
         or parsed.fragment
@@ -139,7 +143,7 @@ def fetch_source(source: dict[str, Any], timeout_seconds: int = 35) -> dict[str,
 
     with response:
         status = getattr(response, "status", 200)
-        if status < 200 or status >= 300:
+        if status != 200:
             raise ArchiveError(f"Unexpected HTTP status {status} for {source['id']}.")
         final_url = validate_official_url(response.geturl())
         content_type = response.headers.get_content_type().lower()
