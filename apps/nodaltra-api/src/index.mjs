@@ -945,6 +945,7 @@ app.get("/api/ops/flow-events", async context => {
         "SELECT e.event_id AS event_id,e.event_type AS event_type,e.aggregate_type AS aggregate_type," +
         "e.aggregate_version AS aggregate_version,e.occurred_at AS occurred_at," +
         "(o.event_id IS NOT NULL) AS outbox_exists,o.attempts AS delivery_attempts," +
+        "o.available_at AS available_at,o.locked_until AS locked_until," +
         "o.published_at AS published_at,o.dead_lettered_at AS dead_lettered_at," +
         "COALESCE(consumer.acknowledgements,0)::integer AS consumer_acknowledgements " +
         "FROM nodaltra_domain_events e " +

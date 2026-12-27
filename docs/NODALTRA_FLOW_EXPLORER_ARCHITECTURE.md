@@ -44,7 +44,7 @@ No expone `actor_id`, `aggregate_id`, `request_id`, `payload`, documentos, RFC, 
 - **Comando aceptado:** existe una operación de dominio que llegó al ledger. Este feed no incluye comandos rechazados que no generaron evento.
 - **Ledger:** `nodaltra_domain_events` es append-only y conserva versión de agregado.
 - **Outbox:** el evento se genera en la misma transacción que el cambio de dominio.
-- **Condición de entrega:** `published_at` indica publicado; `attempts > 0` sin publicación indica reintento programado; `dead_lettered_at` indica bloqueo final; sin esos marcadores, el evento permanece pendiente. Un evento sin fila Outbox se presenta como no observado, no como error supuesto.
+- **Condición de entrega:** `published_at` indica publicado; `locked_until` posterior a la hora actual indica que un worker mantiene un lease activo; `available_at` futuro después de intentos indica reintento programado; `dead_lettered_at` indica bloqueo final; sin esos marcadores, el evento permanece pendiente. Un evento sin fila Outbox se presenta como no observado, no como error supuesto.
 - **Consumer Inbox:** un acuse se considera presente solo cuando existe una fila asociada en `nodaltra_consumer_inbox`. La ausencia de acuse no se interpreta automáticamente como pérdida.
 
 Los estados de rama se calculan en el servidor desde columnas persistidas y se representan en nodos conectados. El visor se actualiza al entrar y cada 15 segundos mientras está visible.

@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ReactFlow,
   Background,
@@ -15,6 +15,7 @@ import "./flow-explorer.css";
 const statusMeta = {
   done: { label: "Completado", tone: "done" },
   waiting: { label: "En espera", tone: "waiting" },
+  active: { label: "En proceso", tone: "active" },
   warning: { label: "Reintento", tone: "warning" },
   error: { label: "Atención requerida", tone: "error" },
   skipped: { label: "Ruta no tomada", tone: "skipped" },
@@ -24,6 +25,7 @@ const statusMeta = {
 const deliveryMeta = {
   published: { label: "Publicado", tone: "done" },
   pending: { label: "En cola", tone: "waiting" },
+  delivering: { label: "En proceso de entrega", tone: "active" },
   retry_scheduled: { label: "Reintento programado", tone: "warning" },
   dead_lettered: { label: "En dead letter", tone: "error" },
   no_outbox: { label: "Sin registro Outbox", tone: "muted" }
@@ -58,6 +60,7 @@ function buildGraph(event) {
   const branchState = {
     published: deliveryStatus === "published" ? "done" : "skipped",
     retry: deliveryStatus === "retry_scheduled" ? "warning" : "skipped",
+    delivering: deliveryStatus === "delivering" ? "active" : "skipped",
     dead: deliveryStatus === "dead_lettered" ? "error" : "skipped",
     pending: deliveryStatus === "pending" ? "waiting" : "skipped",
     untracked: deliveryStatus === "no_outbox" ? "muted" : "skipped"
@@ -87,7 +90,7 @@ function buildGraph(event) {
       data: {
         overline: "03 / ENTREGA", label: "Outbox transaccional",
         subtitle: deliveryMeta[deliveryStatus].label + " · " + event.attempts + " intentos",
-        status: deliveryStatus === "no_outbox" ? "muted" : "done",
+        status: deliveryStatus === "no_outbox" ? "muted" : (deliveryStatus === "delivering" ? "active" : "done"),
         description: "El Outbox desacopla el guardado del evento de su entrega. La cola mantiene el trabajo pendiente hasta confirmar la publicación o alcanzar la política de reintentos."
       }
     },
@@ -97,7 +100,7 @@ function buildGraph(event) {
         overline: "04 / CONDICIÓN", label: "Evaluar estado de entrega",
         subtitle: deliveryMeta[deliveryStatus].label,
         status: "done",
-        description: "La rama se determina a partir de published_at, attempts y dead_lettered_at del registro real del Outbox. No se infiere a partir de una animación."
+        description: "La rama se determina a partir de published_at, locked_until, available_at, attempts y dead_lettered_at del registro real del Outbox. No se infiere a partir de una animación."
       }
     },
     {
@@ -116,6 +119,15 @@ function buildGraph(event) {
         subtitle: event.attempts + " intentos registrados",
         status: branchState.retry,
         description: "La entrega falló y se programó un nuevo intento con backoff exponencial acotado. El evento permanece durable en la cola."
+      }
+    },
+    {
+      id: "delivering", width: 190, height: 88, position: { x: 0, y: 0 },
+      data: {
+        overline: "RUTA B", label: "En proceso de entrega",
+        subtitle: event.lockedUntil ? "Lease hasta " + formatDate(event.lockedUntil) : "Lease activo",
+        status: branchState.delivering,
+        description: "El worker reclamó el evento y mantiene un lease activo. No debe confundirse con un reintento futuro."
       }
     },
     {
@@ -165,7 +177,8 @@ function buildGraph(event) {
     ["ledger", "outbox", "evento y entrega", true],
     ["outbox", "decision", "evaluar condición", true],
     ["decision", "published", "published_at", deliveryStatus === "published"],
-    ["decision", "retry", "attempts > 0", deliveryStatus === "retry_scheduled"],
+    ["decision", "retry", "available_at > now", deliveryStatus === "retry_scheduled"],
+    ["decision", "delivering", "locked_until > now", deliveryStatus === "delivering"],
     ["decision", "dead", "dead_lettered_at", deliveryStatus === "dead_lettered"],
     ["decision", "pending", "sin publicar", deliveryStatus === "pending"],
     ["decision", "untracked", "sin registro", deliveryStatus === "no_outbox"],
@@ -199,7 +212,7 @@ function buildGraph(event) {
     target,
     type: "smoothstep",
     label,
-    animated: Boolean(active && (deliveryStatus === "pending" || deliveryStatus === "retry_scheduled")),
+    animated: Boolean(active && (deliveryStatus === "pending" || deliveryStatus === "retry_scheduled" || deliveryStatus === "delivering")),
     markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#c69a86" : "#514844" },
     style: {
       stroke: active ? "#c69a86" : "#514844",
@@ -228,7 +241,7 @@ function FlowExplorer({ loadEvents }) {
     setLoading(true);
     setError("");
     try {
-      const result = await loadEvents({ view, limit: 80, eventType });
+      const result = await loadEvents({ view, limit: 80, eventType: "" });
       const nextEvents = Array.isArray(result?.events) ? result.events : [];
       setEvents(nextEvents);
       setSelectedEventId(current =>
@@ -250,7 +263,8 @@ function FlowExplorer({ loadEvents }) {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  const selectedEvent = events.find(item => item.eventId === selectedEventId) || null;
+  const visibleEvents = useMemo(() => eventType ? events.filter(item => item.eventType === eventType) : events, [events, eventType]);
+  const selectedEvent = visibleEvents.find(item => item.eventId === selectedEventId) || null;
   const effectiveEvent = useMemo(() => {
     if (!selectedEvent || simulation === "actual") return selectedEvent;
     const simulated = { ...selectedEvent, deliveryStatus: simulation };
@@ -274,11 +288,11 @@ function FlowExplorer({ loadEvents }) {
   }, [selectedEvent, simulation]);
 
   const graph = useMemo(() => effectiveEvent ? buildGraph(effectiveEvent) : { nodes: [], edges: [] }, [effectiveEvent]);
-  const summary = useMemo(() => events.reduce((result, item) => {
+  const summary = useMemo(() => visibleEvents.reduce((result, item) => {
     result.total += 1;
     result[item.deliveryStatus] = (result[item.deliveryStatus] || 0) + 1;
     return result;
-  }, { total: 0 }), [events]);
+  }, { total: 0 }), [visibleEvents]);
 
   const onNodeClick = useCallback((_, node) => setSelectedNode(node.data), []);
   const onPaneClick = useCallback(() => setSelectedNode(null), []);
@@ -363,7 +377,7 @@ function FlowExplorer({ loadEvents }) {
         <aside className="flow-event-rail" aria-label="Eventos recientes">
           <div className="flow-event-rail__head">
             <div><span className="flow-eyebrow">TRAZAS RECIENTES</span><strong>Actividad</strong></div>
-            <span>{events.length}</span>
+            <span>{visibleEvents.length}</span>
           </div>
           {loading && events.length === 0
             ? <div className="flow-empty">Leyendo eventos del ámbito actual…</div>
@@ -374,7 +388,7 @@ function FlowExplorer({ loadEvents }) {
                   <p>Prueba “Toda la sucursal” o vuelve cuando el usuario haya ejecutado una operación compatible con el ledger.</p>
                 </div>
               : <div className="flow-event-list">
-                  {events.map(item => {
+                  {visibleEvents.map(item => {
                     const status = deliveryMeta[item.deliveryStatus] || deliveryMeta.no_outbox;
                     return (
                       <button key={item.eventId} type="button"
@@ -439,6 +453,7 @@ function FlowExplorer({ loadEvents }) {
                     <MiniMap pannable zoomable nodeColor={node => {
                       const status = statusMeta[node.data?.status]?.tone;
                       return status === "done" ? "#70b89a"
+                        : status === "active" ? "#75c1c4"
                         : status === "warning" ? "#d6a16f"
                         : status === "error" ? "#c96e6e"
                         : status === "waiting" ? "#c4aa81" : "#635b56";
@@ -463,6 +478,8 @@ function FlowExplorer({ loadEvents }) {
                   <div className="flow-inspector__facts">
                     <span>Intentos de entrega <strong>{effectiveEvent.attempts}</strong></span>
                     <span>Acuses de consumidor <strong>{effectiveEvent.consumerAcknowledgements}</strong></span>
+                    <span>Disponible <strong>{formatDate(effectiveEvent.availableAt)}</strong></span>
+                    <span>Lease hasta <strong>{formatDate(effectiveEvent.lockedUntil)}</strong></span>
                     <span>Publicado <strong>{formatDate(effectiveEvent.publishedAt)}</strong></span>
                     <span>Dead letter <strong>{formatDate(effectiveEvent.deadLetteredAt)}</strong></span>
                   </div>
