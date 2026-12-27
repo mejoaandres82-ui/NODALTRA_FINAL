@@ -535,7 +535,7 @@ app.get("/api/public/menus/:slug", async context => {
     await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.location_id',$2,true)", [access.tenantId, access.locationId]);
     await assertTenantModule(client, access.tenantId, "catalog_basic");
     const result = await client.query(
-      "SELECT item_id AS \"productId\",name,category,description,station,price_minor AS \"priceMinor\",currency,status FROM nodaltra_catalog_items WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY category,name LIMIT 500",
+      "SELECT item_id AS \"productId\",name,category,description,price_minor AS \"priceMinor\",currency,status FROM nodaltra_catalog_items WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY category,name LIMIT 500",
       [access.tenantId, access.locationId]
     );
     return result.rows;
