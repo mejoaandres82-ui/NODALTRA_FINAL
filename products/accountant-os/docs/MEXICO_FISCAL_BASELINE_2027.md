@@ -1,6 +1,6 @@
 # Transición fiscal México 2027 — NODALTRA Accountant OS
 
-**Corte:** 26 de diciembre de 2026.  
+**Corte:** 27 de diciembre de 2026.  
 **Entrada general de reformas examinadas:** 1 de enero de 2027.  
 **Estado:** candidatos informativos y comparadores; sin reglas activas, sin presentación de declaraciones y sin asesoría fiscal automatizada.
 
@@ -9,7 +9,8 @@
 - [DOF — Reforma a la Ley del Impuesto sobre la Renta, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803758&fecha=13/11/2026)
 - [DOF — Ley de Ingresos de la Federación 2027, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803757&fecha=13/11/2026)
 - [DOF — Aviso del INEGI con UMA 2026, publicado el 09-01-2026](https://dof.gob.mx/nota_detalle.php?codigo=5778072&fecha=09/01/2026)
-- [SAT — Índice normativo; al corte 26-12-2026 muestra la RMF 2026 y sus cinco modificaciones, no una ficha RMF 2027](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
+- [SAT — Índice normativo; al corte 27-12-2026 muestra la RMF 2026 y sus cinco modificaciones, no una ficha RMF 2027](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
+- [SAT — RMF 2026 base, DOF 2025-12-28 (PDF oficial)](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf)
 - [SAT — Índice oficial RMF, RGCE y RFA](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
 
 ## Cambios que el producto debe modelar
@@ -120,7 +121,7 @@ Esta estructura permite que la empresa vea no solo cuánto facturó, sino cuánt
 | 01-02-2027 | Revisar e incorporar el nuevo valor oficial UMA 2027 cuando INEGI lo publique y entre en vigor. |
 | Publicación de RMF 2027 | Ingerir reglas y anexos que desarrollen los procedimientos LISR/LIF 2027; no inferirlos antes de su publicación. |
 
-Al corte 26-12-2026, el índice normativo del SAT consultado lista la RMF 2026 y sus cinco modificaciones; no aparece una ficha RMF 2027 en ese índice. El paquete debe mantenerse atento a la publicación oficial y actualizarse antes de convertir obligaciones procedimentales en tareas.
+Al corte 27-12-2026, el índice normativo del SAT consultado lista la RMF 2026 y sus cinco modificaciones; no aparece una ficha RMF 2027 en ese índice. El paquete debe mantenerse atento a la publicación oficial y actualizarse antes de convertir obligaciones procedimentales en tareas.
 
 ## Archivo de fuentes originales
 
@@ -140,3 +141,30 @@ La LISR, LIF y valores UMA referenciados en este documento se incluyen en el [fl
 ## Puerta de activación
 
 Antes de hacer operativa una regla: conservar el snapshot oficial ya archivado y su SHA-256, registrar fuente y transitorios, verificar de forma independiente el criterio jurídico, aprobar por un tercer profesional, probar escenarios fiscales y conservar una versión inmutable por ejercicio/jurisdicción/régimen. Un valor faltante queda en `unknown`, no se supone. Ninguna automatización presenta impuestos ni modifica el régimen del contribuyente.
+
+### 8. Buzón Tributario y e.firma para personas físicas RESICO desde el 1 de enero de 2027
+
+La RMF 2026, transitorio Décimo Quinto, dispone que el cumplimiento de las obligaciones de contar con Buzón Tributario habilitado y e.firma a que se refiere el artículo 113-G, fracción II de la LISR y las reglas 3.13.32 y 3.13.33 será aplicable a partir del **1 de enero de 2027**.
+
+Las reglas 3.13.32 y 3.13.33 detallan que:
+- Las personas físicas que se inscriban al RFC, reanuden actividades o actualicen actividades y obligaciones para tributar en RESICO deben habilitar el Buzón Tributario dentro de los dos meses siguientes al aviso correspondiente.
+- Las personas físicas que opten por tributar en RESICO deben contar con e.firma dentro de los dos meses siguientes al aviso correspondiente.
+
+**Control de NODALTRA:**
+- Aplicar este control únicamente a personas físicas que estén efectivamente en RESICO; no generalizarlo a todas las empresas ni a personas morales.
+- Guardar el régimen confirmado, el tipo/fecha del aviso RFC, el estado del Buzón, el estado de e.firma, fecha de comprobación, responsable y referencia externa de evidencia.
+- Los plazos de dos meses se calculan a partir del evento de aviso que activa la regla, usando meses calendario y no una aproximación de 60 días.
+- Para contribuyentes que ya estaban en RESICO antes del 1 de enero de 2027, marcar la obligación como revisión inmediata por la entrada en vigor; no inventar un evento de aviso ni asignar automáticamente una fecha individual de vencimiento. El contador debe validar la aplicación de los transitorios a la situación particular.
+- No solicitar ni almacenar contraseña del SAT, archivo privado de e.firma (.key), contraseña de llave privada, CSD ni tokens. NODALTRA solo registra estado de cumplimiento y referencias documentales controladas.
+
+La obligación no debe resolverse automáticamente en nombre del contribuyente. La plataforma puede mostrar pendientes, preparar instrucciones guiadas y conservar prueba de revisión, pero el alta/habilitación y las decisiones de régimen siguen bajo control del contribuyente y del profesional responsable.
+
+### 9. Conflicto de versión: umbral AGAPES individual $900,000 vs. $1,000,000
+
+La regla 3.13.11 de la RMF 2026 todavía contiene el importe de **$900,000** del texto legal anterior. La reforma a la LISR publicada el 13 de noviembre de 2026 modifica el artículo 113-E para 2027 y eleva a **$1,000,000** el umbral de ingresos brutos efectivamente cobrados para las personas físicas que cumplan los requisitos de exclusividad del sector primario.
+
+NODALTRA debe conservar la regla 3.13.11 como texto histórico aplicable al marco 2026 y registrar la divergencia para 2027. No debe copiar el valor de $900,000 a cálculos de 2027 ni actualizarlo silenciosamente: la regla nueva, sus transitorios y la interacción con la RMF 2027 deben ser objeto de validación profesional antes de activar cálculos o generar declaraciones. Para 2027, la candidata de LISR ya usa $1,000,000, pero sigue siendo informativa hasta revisión independiente.
+
+### 10. Estado de RMF 2027 y vigilancia de fuentes
+
+Al corte de esta revisión no se verificó en el índice oficial consultado una RMF 2027 publicada. La plataforma conserva la RMF 2026 base, sus modificaciones y la referencia al índice general del SAT. La revisión semanal puede detectar cambios de bytes o de publicación; cada nueva RMF, versión anticipada y anexo debe archivarse por separado y pasar por revisión legal/fiscal independiente antes de convertirse en regla aprobada.

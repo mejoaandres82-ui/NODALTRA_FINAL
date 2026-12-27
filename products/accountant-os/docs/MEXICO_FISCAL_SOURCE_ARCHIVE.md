@@ -6,7 +6,7 @@ Este flujo conserva bytes originales de los documentos públicos referenciados p
 
 ## Fuentes admitidas
 
-El manifiesto `specification/source-archive/mexico/sources.json` contiene diez fuentes SAT, DOF e INEGI: ocho ya están archivadas y dos dependencias nuevas (LIF 2026 y UMA 2025) permanecen en cola de captura antes de poder enlazarse con la API. El descargador solo acepta HTTPS en los hosts exactos:
+El manifiesto `specification/source-archive/mexico/sources.json` contiene doce fuentes SAT, DOF e INEGI. El branch de archivo revisado contiene diez fuentes capturadas en catorce snapshots byte-exactos; se añaden cuatro entradas de procedencia/captura pendientes de enlazar a la API: LIF 2026, UMA 2025, RMF 2026 base y el índice general de normatividad SAT. Las entradas con `apiBindingRequired=false` no se exponen como fuentes operativas de la API. El descargador solo acepta HTTPS en los hosts exactos:
 
 - `sat.gob.mx` y `www.sat.gob.mx`
 - `dof.gob.mx` y `www.dof.gob.mx`
@@ -23,14 +23,14 @@ python tools/archive_mx_fiscal_sources.py
 python tools/validate_mx_fiscal_sources.py --verify-snapshots --verify-api-bindings
 ```
 
-La ejecución automática comienza cuando cambia el archivador o su manifiesto en `main`, y también puede iniciarse manualmente desde GitHub Actions mediante `workflow_dispatch`. La automatización:
+La ejecución automática comienza cuando cambia el archivador, el workflow o su manifiesto en `main`; también se ejecuta semanalmente (lunes 12:17 UTC) y puede iniciarse manualmente mediante `workflow_dispatch`. Cuando detecta bytes nuevos, crea y abre automáticamente un PR de revisión contra `main`. La automatización:
 
 1. Descarga únicamente las URL del manifiesto.
 2. Valida host, redirecciones, código HTTP, Content-Type, firma y tamaño.
 3. Calcula SHA-256 de los bytes originales.
 4. Guarda cada versión como `snapshots/<SOURCE_ID>/<SHA256>.<pdf|html>`.
 5. Añade una entrada al archivo `snapshots.lock.json`; nunca sobrescribe snapshots anteriores.
-6. Verifica de nuevo los bytes y publica un branch de snapshots para revisión. El branch contiene los documentos y `snapshots.lock.json`; debe abrirse como PR separado antes de integrar los bytes al repositorio.
+6. Verifica de nuevo los bytes, publica un branch de snapshots y abre automáticamente un PR contra `main`. Los bytes no se integran hasta que el PR sea revisado y pase las validaciones disponibles.
 
 Un cambio de contenido genera un nuevo archivo por hash; los snapshots previos se conservan. Volver a descargar exactamente los mismos bytes es idempotente.
 
@@ -61,4 +61,9 @@ El lock mantiene `legalVerificationStatus=pending_independent_professional_revie
 
 ## Estado de captura al 27-12-2026
 
-El lock base contiene ocho snapshots verificados. El manifiesto añade LIF 2026 y UMA 2025 como fuentes con `apiBindingRequired=false`; hasta su captura, el validador permite que permanezcan ausentes del lock y no las expone en los módulos API. El objetivo es completar diez snapshots y luego cambiar ambas fuentes a `apiBindingRequired=true` en un PR separado. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
+El branch de revisión contiene 14 snapshots para 10 fuentes únicas. Las capturas nuevas de LIF 2026 y UMA 2025 ya están incluidas. El manifiesto amplía el total a doce fuentes y deja dos capturas pendientes: RMF 2026 base (transitorio Décimo Quinto y reglas 3.13.32/3.13.33) e índice general SAT para detectar el ciclo RMF 2027. Las cuatro fuentes opcionales siguen con `apiBindingRequired=false` y ninguna se enlaza aún a la API. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
+
+
+## Publicaciones nuevas y revisión fiscal 2027
+
+La vigilancia semanal detecta cambios en las páginas/documentos oficiales ya incluidos en el manifiesto. Un snapshot nuevo solo produce un PR de bytes y hashes; no genera obligaciones, no altera candidatas y no aprueba una interpretación. Un revisor debe identificar la disposición, su fecha de publicación y vigencia, su ámbito subjetivo/objetivo y los transitorios aplicables. Una RMF anual nueva deberá agregarse como fuente independiente con sus anexos y versiones anticipadas relevantes; no se debe reemplazar el snapshot de la RMF anterior.

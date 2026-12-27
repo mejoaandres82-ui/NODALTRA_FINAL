@@ -136,6 +136,10 @@ require('snapshot pending' in doc.lower() or 'snapshot' in doc.lower(),
         "The 2026 normative baseline document must explain source archival and hash review.")
 require('snapshot' in doc_2027.lower() and 'DOF_LIF_2027' in module_2027,
         "The 2027 normative baseline and official source record must be present.")
+require('3.13.32' in doc_2027 and '3.13.33' in doc_2027 and '2027' in doc_2027,
+        "RESICO 2027 Buzon Tributario/e.firma transition controls are missing.")
+require('$900,000' in doc_2027 and '$1,000,000' in doc_2027 and 'conflicto de versión' in doc_2027.lower(),
+        "The historical RMF 2026 vs. LISR 2027 AGAPES threshold conflict must remain explicit.")
 
 if errors:
     print("RESULT=FAIL")
