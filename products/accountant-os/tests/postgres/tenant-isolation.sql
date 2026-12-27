@@ -161,7 +161,7 @@ INSERT INTO security.events (
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31','{}'::jsonb
 );
 
-DO $
+DO $flow_test$
 DECLARE v_event_ref uuid; v_flow_run_ref uuid;
 BEGIN
   SELECT er.event_ref,fr.flow_run_id INTO v_event_ref,v_flow_run_ref
@@ -179,7 +179,8 @@ BEGIN
   IF v_flow_run_ref='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31'::uuid THEN
     RAISE EXCEPTION 'Flow run reference must not expose the source trace ID';
   END IF;
-END $;
+END
+$flow_test$;
 
 COMMIT;
 
