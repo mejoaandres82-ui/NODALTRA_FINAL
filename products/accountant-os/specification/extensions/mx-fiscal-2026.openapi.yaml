@@ -1,0 +1,226 @@
+openapi: 3.1.0
+info:
+  title: NODALTRA Mexico Fiscal 2026 Rule Pack
+  version: 1.0.0
+  summary: Public-source-indexed Mexican fiscal candidates for the 2026 tax year.
+  description: >
+    Read-only authenticated endpoint exposing official-source references and draft
+    fiscal control candidates. This pack is informational only: it is not a legal
+    opinion, is not tenant-approved, and does not activate tax calculations.
+servers:
+  - url: https://{apiHost}
+    variables:
+      apiHost:
+        default: accounting-api.example.invalid
+security:
+  - bearerAuth: []
+tags:
+  - name: Mexico Fiscal Reference
+    description: Read-only 2026 Mexican fiscal source pack and controls.
+paths:
+  /api/v1/fiscal/mx/2026/rule-pack:
+    get:
+      operationId: getMexicoFiscal2026RulePack
+      tags: [Mexico Fiscal Reference]
+      summary: Get the Mexico 2026 source-backed candidate fiscal rule pack
+      description: >
+        Returns official source references, candidate controls for RFA 2026 primary-sector
+        taxpayers and CFF/CFDI monitoring, plus a limited business-day calendar. Each
+        candidate remains non-operative until source bytes are archived and hashed, a
+        separate reviewer verifies the source, and a third person approves a tenant rule.
+      responses:
+        '200':
+          description: Informational rule pack; no tenant obligations are activated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MexicoFiscal2026RulePackResponse'
+        '401':
+          description: Missing or invalid identity token.
+  /api/v1/fiscal/mx/2027/transition-pack:
+    get:
+      operationId: getMexicoFiscal2027TransitionPack
+      tags: [Mexico Fiscal Reference]
+      summary: Get Mexico 2027 RESICO, AGAPES, LIF and UMA transition candidates
+      description: >
+        Returns a read-only reference pack for laws published in November 2026 and effective
+        from 2027-01-01, plus the 2026 UMA value. Candidate rules are non-operative and
+        require archived official sources, independent verification and professional approval.
+        The 7% RESICO VAT option helper is comparison-only and does not elect the option.
+      responses:
+        '200':
+          description: Informational 2027 transition pack; no tenant tax obligations are activated.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [transitionPack]
+                properties:
+                  transitionPack:
+                    type: object
+                    required: [packId, version, asOfDate, effectiveFrom, jurisdiction, status, sourceSnapshots, calendar, sources, rules, uma, activationPolicy]
+                    properties:
+                      packId:
+                        type: string
+                        const: MX-FISCAL-2027-TRANSITION
+                      version:
+                        type: string
+                      asOfDate:
+                        type: string
+                        format: date
+                      effectiveFrom:
+                        type: string
+                        format: date
+                        const: "2027-01-01"
+                      jurisdiction:
+                        type: string
+                        const: MX-FED
+                      status:
+                        type: string
+                        const: informational_candidates_only
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, sourceStatus, notes]
+                          properties:
+                            id:
+                              type: string
+                            publicationDate:
+                              type: string
+                              format: date
+                            effectiveFrom:
+                              type: string
+                              format: date
+                            url:
+                              type: string
+                              format: uri
+                            sourceStatus:
+                              type: string
+                              const: official_reference_located_snapshot_pending
+                      rules:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                          properties:
+                            id:
+                              type: string
+                            sourceId:
+                              type: string
+                            status:
+                              type: string
+                              const: candidate_requires_professional_validation
+                      uma:
+                        type: object
+                        required: [effectiveFrom, dailyCents, monthlyCents, annualCents, thresholdsCents, sourceId]
+                      activationPolicy:
+                        type: string
+        '401':
+          description: Missing or invalid identity token.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    MexicoFiscal2026RulePackResponse:
+      type: object
+      additionalProperties: false
+      required: [rulePack]
+      properties:
+        rulePack:
+          type: object
+          required: [packId, version, asOfDate, jurisdiction, status, sourceSnapshots, calendar, sources, rules, activationPolicy]
+          properties:
+            packId:
+              type: string
+              const: MX-FISCAL-2026-AGAPES-BASELINE
+            version:
+              type: string
+            asOfDate:
+              type: string
+              format: date
+            jurisdiction:
+              type: string
+              const: MX-FED
+            status:
+              type: string
+              const: informational_candidates_only
+            sourceSnapshots:
+              type: object
+              required: [archiveRequired, sha256Verified, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+              properties:
+                archiveRequired:
+                  type: boolean
+                  const: true
+                sha256Verified:
+                  type: boolean
+                  const: false
+                independentHumanSourceVerificationRequired:
+                  type: boolean
+                  const: true
+                professionalApprovalRequired:
+                  type: boolean
+                  const: true
+            sources:
+              type: array
+              items:
+                type: object
+                required: [id, authority, instrument, officialReference, url, sourceStatus, notes]
+                properties:
+                  id:
+                    type: string
+                  authority:
+                    type: string
+                  instrument:
+                    type: string
+                  officialReference:
+                    type: string
+                  publicationDate:
+                    type: [string, 'null']
+                    format: date
+                  observedAt:
+                    type: string
+                    format: date
+                  effectiveFrom:
+                    type: [string, 'null']
+                    format: date
+                  effectiveTo:
+                    type: [string, 'null']
+                    format: date
+                  url:
+                    type: string
+                    format: uri
+                  sourceStatus:
+                    type: string
+                    const: official_reference_located_snapshot_pending
+            rules:
+              type: array
+              items:
+                type: object
+                required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                properties:
+                  id:
+                    type: string
+                  sourceId:
+                    type: string
+                  provision:
+                    type: string
+                  title:
+                    type: string
+                  conciseEffect:
+                    type: string
+                  automationBoundary:
+                    type: string
+                  status:
+                    type: string
+                    const: candidate_requires_professional_validation
+            calendar:
+              type: array
+              items:
+                type: object
+            activationPolicy:
+              type: string

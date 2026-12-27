@@ -7,7 +7,7 @@
 
 ## Implemented API surface
 
-All routes are scoped under `/api/v1/orgs/{orgId}`.
+All onboarding routes are scoped under `/api/v1/orgs/{orgId}`. The separately authenticated public-reference route `GET /api/v1/fiscal/mx/2026/rule-pack` returns the non-operative Mexico fiscal 2026 candidate pack; it does not require tenant membership and contains no customer data.
 
 | Route | Methods | Current behavior |
 |---|---|---|
@@ -25,7 +25,7 @@ All routes are scoped under `/api/v1/orgs/{orgId}`.
 | `/onboarding/requirement-rules/{versionId}/sources/{sourceId}/review` | POST | Verifies or rejects an official source citation. The author cannot verify their own source. |
 | `/onboarding/requirement-rules/{versionId}/submit` | POST | Freezes a draft and sends it to independent review; at least one verified source is required. |
 | `/onboarding/requirement-rules/{versionId}/decision` | POST | Approves or rejects a submitted rule. The author cannot decide their own version. |
-| `/onboarding/cases/{caseId}/requirements/evaluate` | POST | Evaluates approved rules for the case jurisdiction and cutover date. Missing profile values produce `unknown`; no legal obligations are preloaded. |
+| `/onboarding/cases/{caseId}/requirements/evaluate` | POST | Evaluates approved tenant rules for the case jurisdiction and cutover date. Missing profile values produce `unknown`; the Mexico 2026 source pack is not auto-imported or approved. |
 
 ## Security and authorization
 
@@ -43,7 +43,7 @@ The runtime role still cannot:
 - change the legal entity, accounting framework, case approval or activation fields;
 - read/write the protected `onboarding.accounting_templates` catalog.
 
-Database triggers enforce collecting/draft states and two-person rule/source review even if an application request attempts a forbidden transition. The applicability DSL is deliberately limited to `all` conditions over an allowlist of profile fields with `eq` and `in`; it does not execute SQL, JavaScript, regular expressions or arbitrary expressions. Only HTTPS `*.gob.mx` sources are accepted. Migrations 0012–0014 preserve tenant scope and use column-level grants rather than broad writes.
+Database triggers enforce collecting/draft states and two-person rule/source review even if an application request attempts a forbidden transition. The applicability DSL is deliberately limited to `all` conditions over an allowlist of profile fields with `eq` and `in`; it does not execute SQL, JavaScript, regular expressions or arbitrary expressions. Only HTTPS `*.gob.mx` sources are accepted. Migrations 0012–0015 preserve tenant scope and use column-level grants rather than broad writes. Migration 0015 allows only the exact official INEGI host(s), in addition to HTTPS *.gob.mx, for UMA citations.
 
 Evidence is represented by reference IDs. For customer-managed storage, the API does not fetch, download, hash, OCR, scan or copy the file bytes. A metadata reference hash is not treated as a file hash.
 
@@ -51,7 +51,7 @@ Snapshots are bounded JSON objects and reject credential-like keys and private-k
 
 ## Explicitly not implemented
 
-1. No legal rules are preloaded. Each tenant must author its own candidate rule and cite an official source; this engine is not a legal database or legal opinion.
+1. No statutory rules are active in the tenant Day Zero engine. Separate read-only informational packs list Mexico 2026 RFA 1.1–1.16 candidates and selected CFF/RMF/Anexo 29 controls, plus 2027 LISR/LIF/UMA candidates in `docs/MEXICO_FISCAL_BASELINE_2026.md` and `docs/MEXICO_FISCAL_BASELINE_2027.md`. None are preloaded into tenant rule sets. Each tenant must create a candidate version from archived official source bytes and pass independent source verification plus third-person professional approval; the platform does not provide legal opinions.
 2. Profile-specific evaluation supports only the allowlisted fields and `all` + `eq`/`in` predicates. More complex applicability, conditional timelines, exceptions and cross-module calculations are not implemented.
 3. A source SHA-256 is supplied by the author and checked by a separate human reviewer against the cited public authority. The system does not crawl the authority, fetch legal text or attest that a source is current.
 4. Evidence verification and waiver endpoints are not implemented; submitted evidence remains pending professional verification.
@@ -67,7 +67,8 @@ Readiness remains `blocked` when no approved source-backed rules exist for the c
 
 ## Verification
 
-- Unit tests: `apps/api/test/onboarding-workflow.test.ts` and `apps/api/test/requirement-rules.test.ts`.
+- Unit tests: `apps/api/test/onboarding-workflow.test.ts`, `apps/api/test/requirement-rules.test.ts` and `apps/api/test/mx-fiscal-2026.test.ts`.
+- Static package invariants: `tools/validate_mx_fiscal_pack.py`; API contract validation includes `specification/extensions/mx-fiscal-2026.openapi.yaml`.
 - PostgreSQL permission assertions: `tests/postgres/onboarding-runtime-permissions.sql` and `tests/postgres/requirement-rule-engine.sql`.
 - All migrations are applied in order to a clean PostgreSQL 17 instance by the root workflow `.github/workflows/nodaltra-imported-products.yml`.
 - API typecheck and tests run in the same CI workflow.

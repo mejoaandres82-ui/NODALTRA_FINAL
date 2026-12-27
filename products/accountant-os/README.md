@@ -15,7 +15,7 @@
 
 ## Qué no está terminado
 
-El portal actual es una primera superficie documental, no el sistema contable completo. M27 sigue como especificación/contratos y no tiene handlers runtime. M28 ya tiene una primera base de handlers Day Zero: casos collecting, actualización de perfil acotada, lectura de requisitos, envío de referencias documentales, lotes iniciales draft, registros externos no verificados, mapeos draft y evaluación de readiness fail-closed. La activación responde 409 hasta que existan el motor de requisitos, revisión profesional, reconciliación de saldos y controles de posting. Las migraciones 0012–0013 añaden permisos mínimos y referencias de documentos administrados por el cliente. La migración 0014 incorpora reglas Day Zero tenant-scoped con versionado, fuentes oficiales `*.gob.mx`, verificación de fuente por una persona distinta del autor y aprobación final por una tercera persona distinta tanto del autor como del verificador. El evaluador admite sólo condiciones `all` + `eq`/`in` sobre campos de perfil permitidos; un campo ausente produce `unknown` y bloquea readiness. No hay obligaciones legales precargadas ni inferidas. La verificación de evidencias, waivers, saldos y activación siguen pendientes. Los 80 campos fuente de 0011 siguen nullable y sin backfill. El onboarding de clientes por invitación y checklist documental está integrado en main y validado por CI. Todavía faltan la provisión inicial de la organización y del personal del despacho, envío automático de correo/WhatsApp/SMS y confirmaciones de entrega, verificación de permisos del proveedor de archivos, OCR/lectura documental, contabilización/asientos, cierres, impuestos, nómina y conectores SAT/CFDI/bancos/IMSS. La identidad real, base dedicada, Hyperdrive y hosting de producción aún no están conectados. Las alertas de vencimiento y revisión se entregan dentro del portal cada 15 minutos; la invitación se comparte copiando el enlace o abriendo WhatsApp. No se afirma que exista envío externo automático. El alcance real del primer corte M28 está descrito en [DAY_ZERO_RUNTIME_FOUNDATION.md](docs/DAY_ZERO_RUNTIME_FOUNDATION.md); incluye un motor controlado de reglas configurables, no una base oficial de obligaciones fiscales ni una interpretación legal automática. No incluye importación/reconciliación de líneas ni activación. R2 está deliberadamente desactivado y no es requisito del primer modo: el cliente conserva los archivos en su proveedor y Accountant OS registra únicamente referencias y metadatos. No usar enlaces públicos ni cargar datos reales hasta cerrar las puertas de identidad, base de datos, permisos y privacidad.
+El portal actual es una primera superficie documental, no el sistema contable completo. M27 sigue como especificación/contratos y no tiene handlers runtime. M28 ya tiene una primera base de handlers Day Zero: casos collecting, actualización de perfil acotada, lectura de requisitos, envío de referencias documentales, lotes iniciales draft, registros externos no verificados, mapeos draft y evaluación de readiness fail-closed. La activación responde 409 hasta que existan el motor de requisitos, revisión profesional, reconciliación de saldos y controles de posting. Las migraciones 0012–0013 añaden permisos mínimos y referencias de documentos administrados por el cliente. La migración 0014 incorpora reglas Day Zero tenant-scoped con versionado, fuentes oficiales `*.gob.mx`, verificación de fuente por una persona distinta del autor y aprobación final por una tercera persona distinta tanto del autor como del verificador. El evaluador admite sólo condiciones `all` + `eq`/`in` sobre campos de perfil permitidos; un campo ausente produce `unknown` y bloquea readiness. No hay obligaciones legales precargadas ni inferidas. La verificación de evidencias, waivers, saldos y activación siguen pendientes. Los 80 campos fuente de 0011 siguen nullable y sin backfill. El onboarding de clientes por invitación y checklist documental está integrado en main y validado por CI. Todavía faltan la provisión inicial de la organización y del personal del despacho, envío automático de correo/WhatsApp/SMS y confirmaciones de entrega, verificación de permisos del proveedor de archivos, OCR/lectura documental, contabilización/asientos, cierres, impuestos, nómina y conectores SAT/CFDI/bancos/IMSS. La identidad real, base dedicada, Hyperdrive y hosting de producción aún no están conectados. Las alertas de vencimiento y revisión se entregan dentro del portal cada 15 minutos; la invitación se comparte copiando el enlace o abriendo WhatsApp. No se afirma que exista envío externo automático. El alcance real del primer corte M28 está descrito en [DAY_ZERO_RUNTIME_FOUNDATION.md](docs/DAY_ZERO_RUNTIME_FOUNDATION.md); incluye un motor controlado de reglas configurables. Se añadió un paquete informativo de fuentes y candidatos fiscales de México 2026, con cobertura inicial AGAPES, pero no es un catálogo legal aprobado ni activa obligaciones, cálculos o declaraciones. Cada regla requiere archivo oficial con hash verificado, revisión independiente y aprobación profesional. No incluye importación/reconciliación de líneas ni activación. R2 está deliberadamente desactivado y no es requisito del primer modo: el cliente conserva los archivos en su proveedor y Accountant OS registra únicamente referencias y metadatos. No usar enlaces públicos ni cargar datos reales hasta cerrar las puertas de identidad, base de datos, permisos y privacidad.
 
 ## Fuentes y especificaciones
 
@@ -35,7 +35,7 @@ npm run typecheck
 npm test
 ```
 
-En PostgreSQL 17, consulta el workflow raíz `.github/workflows/nodaltra-imported-products.yml`, que aplica migrations 0001–0014 y ejecuta pruebas de aislamiento, RLS y reconciliación de la fuente v4. El backup/restore sintético también se valida en CI.
+En PostgreSQL 17, consulta el workflow raíz `.github/workflows/nodaltra-imported-products.yml`, que aplica migrations 0001–0015 y ejecuta pruebas de aislamiento, RLS y reconciliación de la fuente v4. El backup/restore sintético también se valida en CI.
 
 ## Despliegue controlado
 
@@ -65,3 +65,20 @@ Estos documentos son estrategia y especificación. No cambian el estado operativ
 - Las alertas son idempotentes y visibles únicamente para su destinatario dentro del centro de alertas.
 - El portal actualiza la bandeja al abrir la organización y cada minuto mientras permanece visible.
 - No hay envío de correo, SMS ni WhatsApp Business. El outbox no se presenta como entrega. Consulta [docs/NOTIFICATION_ENGINE_OPERATING_MODEL.md](docs/NOTIFICATION_ENGINE_OPERATING_MODEL.md).
+
+
+## Normativa fiscal mexicana
+
+- [Paquete fiscal México 2026 y controles AGAPES](docs/MEXICO_FISCAL_BASELINE_2026.md)
+- [Contrato OpenAPI del paquete fiscal México 2026](specification/extensions/mx-fiscal-2026.openapi.yaml)
+
+La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule-pack` con autenticación. No activa reglas por tenant ni presenta declaraciones. Las fuentes están localizadas, pero sus snapshots binarios y hashes aún no están archivados/verificados.
+
+
+## Normativa mexicana 2026–2027
+
+- [Base fiscal México 2026: RFA AGAPES, CFF, RMF y CFDI](docs/MEXICO_FISCAL_BASELINE_2026.md)
+- [Transición fiscal México 2027: RESICO, AGAPES, IVA 7%, plataformas y UMA](docs/MEXICO_FISCAL_BASELINE_2027.md)
+- API informativa autenticada: `GET /api/v1/fiscal/mx/2026/rule-pack` y `GET /api/v1/fiscal/mx/2027/transition-pack`.
+
+Los paquetes contienen candidatos y comparadores, no obligaciones activas. Las fuentes están localizadas, pero sus snapshots y SHA-256 aún están pendientes. El endpoint no requiere membresía de organización y no consulta datos de clientes.

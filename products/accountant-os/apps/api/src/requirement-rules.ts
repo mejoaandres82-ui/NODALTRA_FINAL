@@ -109,9 +109,10 @@ function parseOfficialUrl(value: unknown): string {
     throw new HttpError(400, "UNVERIFIABLE_RULE_SOURCE", "sourceUrl must be a valid official HTTPS URL.");
   }
   const host = url.hostname.toLowerCase();
-  const officialHost = host === "gob.mx" || host.endsWith(".gob.mx");
-  if (url.protocol !== "https:" || !officialHost || url.username || url.password || url.hash) {
-    throw new HttpError(400, "UNVERIFIABLE_RULE_SOURCE", "Only HTTPS URLs on official *.gob.mx authorities are accepted as rule sources.");
+  const officialHost = host === "gob.mx" || host.endsWith(".gob.mx")
+    || host === "inegi.org.mx" || host === "www.inegi.org.mx";
+  if (url.protocol !== "https:" || !officialHost || url.port || url.username || url.password || url.hash) {
+    throw new HttpError(400, "UNVERIFIABLE_RULE_SOURCE", "Only HTTPS URLs on official *.gob.mx or INEGI inegi.org.mx authorities are accepted as rule sources.");
   }
   return url.toString();
 }

@@ -160,5 +160,14 @@ BEGIN
     RAISE EXCEPTION 'Runtime must not erase the versioned source/approval history';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid='onboarding.requirement_rule_sources'::regclass
+      AND conname='ck_requirement_rule_source_url'
+      AND position('inegi[.]org[.]mx' IN pg_get_constraintdef(oid)) > 0
+  ) THEN
+    RAISE EXCEPTION 'Official INEGI source host must be permitted by the source URL constraint';
+  END IF;
   RAISE NOTICE 'REQUIREMENT_RULE_ENGINE_PRIVILEGES=PASS (tenant RLS %, permissions %, append-only approvals)',v_tables,v_permissions;
 END $$;

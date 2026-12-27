@@ -179,6 +179,26 @@ if rule_extension_operations != 6:
 check_refs(rule_extension, rule_extension, "Day Zero requirement-rule extension")
 check_path_parameters(rule_extension, rule_extension_paths)
 
+mx_fiscal_extension_path = SPEC / "extensions" / "mx-fiscal-2026.openapi.yaml"
+mx_fiscal_extension = load_yaml(mx_fiscal_extension_path)
+mx_fiscal_extension_paths = mx_fiscal_extension.get("paths", {})
+expected_mx_fiscal_paths = {
+    "/api/v1/fiscal/mx/2026/rule-pack",
+    "/api/v1/fiscal/mx/2027/transition-pack",
+}
+if mx_fiscal_extension.get("openapi") != "3.1.0":
+    fail("Mexico fiscal reference extension must use OpenAPI 3.1.0")
+if set(mx_fiscal_extension_paths) != expected_mx_fiscal_paths:
+    fail(f"Mexico fiscal reference route set differs: found={sorted(mx_fiscal_extension_paths)}")
+mx_fiscal_operations, mx_fiscal_ids = operations(mx_fiscal_extension_paths)
+if mx_fiscal_operations != 2:
+    fail(f"Expected 2 Mexico fiscal reference operations, found {mx_fiscal_operations}")
+expected_mx_fiscal_ids = {"getMexicoFiscal2026RulePack", "getMexicoFiscal2027TransitionPack"}
+if mx_fiscal_ids.keys() != expected_mx_fiscal_ids:
+    fail(f"Mexico fiscal operation IDs differ: found={sorted(mx_fiscal_ids)}")
+check_refs(mx_fiscal_extension, mx_fiscal_extension, "Mexico fiscal reference extension")
+check_path_parameters(mx_fiscal_extension, mx_fiscal_extension_paths)
+
 module_contracts_doc = load_yaml(SOURCE / "contracts" / "module-contracts.yaml")
 contracts = module_contracts_doc.get("contracts", [])
 owners = {}
