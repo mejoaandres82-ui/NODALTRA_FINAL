@@ -120,10 +120,10 @@ def main() -> int:
             if not source_records:
                 fail(f"No archived snapshot is available for API source {source_id}.")
             binding_pattern = re.compile(
-                r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
-                r'[\\s\\S]{0,600}?snapshotSha256:\\s*"([a-f0-9]{64})"'
-                r'[\\s\\S]{0,240}?snapshotPath:\\s*"([^"]+)"'
-                r'[\\s\\S]{0,240}?snapshotRetrievedAtUtc:\\s*"([^"]+)"'
+                r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
+                r'[\s\S]{0,600}?snapshotSha256:\s*"([a-f0-9]{64})"'
+                r'[\s\S]{0,240}?snapshotPath:\s*"([^"]+)"'
+                r'[\s\S]{0,240}?snapshotRetrievedAtUtc:\s*"([^"]+)"'
             )
             matches = binding_pattern.findall(code)
             if len(matches) != 1:
