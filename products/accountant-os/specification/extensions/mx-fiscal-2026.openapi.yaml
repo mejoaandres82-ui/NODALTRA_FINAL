@@ -79,13 +79,38 @@ paths:
                       status:
                         type: string
                         const: informational_candidates_only
+                      sourceSnapshots:
+                        type: object
+                        required: [archiveRequired, sha256Verified, archiveManifestPath, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+                        properties:
+                          archiveRequired:
+                            type: boolean
+                            const: true
+                          sha256Verified:
+                            type: boolean
+                            const: true
+                          archiveManifestPath:
+                            type: string
+                            const: specification/source-archive/mexico/snapshots.lock.json
+                          independentHumanSourceVerificationRequired:
+                            type: boolean
+                            const: true
+                          professionalApprovalRequired:
+                            type: boolean
+                            const: true
                       sources:
                         type: array
                         items:
                           type: object
-                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, sourceStatus, notes]
+                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, snapshotSha256, snapshotPath, snapshotRetrievedAtUtc, sourceStatus, notes]
                           properties:
                             id:
+                              type: string
+                            authority:
+                              type: string
+                            instrument:
+                              type: string
+                            officialReference:
                               type: string
                             publicationDate:
                               type: string
@@ -96,9 +121,316 @@ paths:
                             url:
                               type: string
                               format: uri
+                            snapshotSha256:
+                              type: string
+                              pattern: '^[a-f0-9]{64}
+                      rules:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                          properties:
+                            id:
+                              type: string
+                            sourceId:
+                              type: string
+                            status:
+                              type: string
+                              const: candidate_requires_professional_validation
+                      uma:
+                        type: object
+                        required: [effectiveFrom, dailyCents, monthlyCents, annualCents, thresholdsCents, sourceId]
+                      activationPolicy:
+                        type: string
+        '401':
+          description: Missing or invalid identity token.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    MexicoFiscal2026RulePackResponse:
+      type: object
+      additionalProperties: false
+      required: [rulePack]
+      properties:
+        rulePack:
+          type: object
+          required: [packId, version, asOfDate, jurisdiction, status, sourceSnapshots, calendar, sources, rules, activationPolicy]
+          properties:
+            packId:
+              type: string
+              const: MX-FISCAL-2026-AGAPES-BASELINE
+            version:
+              type: string
+            asOfDate:
+              type: string
+              format: date
+            jurisdiction:
+              type: string
+              const: MX-FED
+            status:
+              type: string
+              const: informational_candidates_only
+            sourceSnapshots:
+              type: object
+              required: [archiveRequired, sha256Verified, archiveManifestPath, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+              properties:
+                archiveRequired:
+                  type: boolean
+                  const: true
+                sha256Verified:
+                  type: boolean
+                  const: true
+                archiveManifestPath:
+                  type: string
+                  const: specification/source-archive/mexico/snapshots.lock.json
+                independentHumanSourceVerificationRequired:
+                  type: boolean
+                  const: true
+                professionalApprovalRequired:
+                  type: boolean
+                  const: true
+            sources:
+              type: array
+              items:
+                type: object
+                required: [id, authority, instrument, officialReference, url, snapshotSha256, snapshotPath, snapshotRetrievedAtUtc, sourceStatus, notes]
+                properties:
+                  id:
+                    type: string
+                  authority:
+                    type: string
+                  instrument:
+                    type: string
+                  officialReference:
+                    type: string
+                  publicationDate:
+                    type: [string, 'null']
+                    format: date
+                  observedAt:
+                    type: string
+                    format: date
+                  effectiveFrom:
+                    type: [string, 'null']
+                    format: date
+                  effectiveTo:
+                    type: [string, 'null']
+                    format: date
+                  url:
+                    type: string
+                    format: uri
+                  snapshotSha256:
+                    type: string
+                    pattern: '^[a-f0-9]{64}
+            rules:
+              type: array
+              items:
+                type: object
+                required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                properties:
+                  id:
+                    type: string
+                  sourceId:
+                    type: string
+                  provision:
+                    type: string
+                  title:
+                    type: string
+                  conciseEffect:
+                    type: string
+                  automationBoundary:
+                    type: string
+                  status:
+                    type: string
+                    const: candidate_requires_professional_validation
+            calendar:
+              type: array
+              items:
+                type: object
+            activationPolicy:
+              type: string
+
+                            snapshotPath:
+                              type: string
+                            snapshotRetrievedAtUtc:
+                              type: string
+                              format: date-time
                             sourceStatus:
                               type: string
-                              const: official_reference_located_snapshot_pending
+                              const: official_source_snapshot_archived_legal_review_pending
+                      rules:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                          properties:
+                            id:
+                              type: string
+                            sourceId:
+                              type: string
+                            status:
+                              type: string
+                              const: candidate_requires_professional_validation
+                      uma:
+                        type: object
+                        required: [effectiveFrom, dailyCents, monthlyCents, annualCents, thresholdsCents, sourceId]
+                      activationPolicy:
+                        type: string
+        '401':
+          description: Missing or invalid identity token.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    MexicoFiscal2026RulePackResponse:
+      type: object
+      additionalProperties: false
+      required: [rulePack]
+      properties:
+        rulePack:
+          type: object
+          required: [packId, version, asOfDate, jurisdiction, status, sourceSnapshots, calendar, sources, rules, activationPolicy]
+          properties:
+            packId:
+              type: string
+              const: MX-FISCAL-2026-AGAPES-BASELINE
+            version:
+              type: string
+            asOfDate:
+              type: string
+              format: date
+            jurisdiction:
+              type: string
+              const: MX-FED
+            status:
+              type: string
+              const: informational_candidates_only
+            sourceSnapshots:
+              type: object
+              required: [archiveRequired, sha256Verified, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+              properties:
+                archiveRequired:
+                  type: boolean
+                  const: true
+                sha256Verified:
+                  type: boolean
+                  const: false
+                independentHumanSourceVerificationRequired:
+                  type: boolean
+                  const: true
+                professionalApprovalRequired:
+                  type: boolean
+                  const: true
+            sources:
+              type: array
+              items:
+                type: object
+                required: [id, authority, instrument, officialReference, url, sourceStatus, notes]
+                properties:
+                  id:
+                    type: string
+                  authority:
+                    type: string
+                  instrument:
+                    type: string
+                  officialReference:
+                    type: string
+                  publicationDate:
+                    type: [string, 'null']
+                    format: date
+                  observedAt:
+                    type: string
+                    format: date
+                  effectiveFrom:
+                    type: [string, 'null']
+                    format: date
+                  effectiveTo:
+                    type: [string, 'null']
+                    format: date
+                  url:
+                    type: string
+                    format: uri
+                  sourceStatus:
+                    type: string
+                    const: official_reference_located_snapshot_pending
+            rules:
+              type: array
+              items:
+                type: object
+                required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                properties:
+                  id:
+                    type: string
+                  sourceId:
+                    type: string
+                  provision:
+                    type: string
+                  title:
+                    type: string
+                  conciseEffect:
+                    type: string
+                  automationBoundary:
+                    type: string
+                  status:
+                    type: string
+                    const: candidate_requires_professional_validation
+            calendar:
+              type: array
+              items:
+                type: object
+            activationPolicy:
+              type: string
+
+                  snapshotPath:
+                    type: string
+                  snapshotRetrievedAtUtc:
+                    type: string
+                    format: date-time
+                  sourceStatus:
+                    type: string
+                    const: official_source_snapshot_archived_legal_review_pending
+            rules:
+              type: array
+              items:
+                type: object
+                required: [id, sourceId, provision, title, domain, conciseEffect, requiredFactsToVerify, systemControls, automationBoundary, status]
+                properties:
+                  id:
+                    type: string
+                  sourceId:
+                    type: string
+                  provision:
+                    type: string
+                  title:
+                    type: string
+                  conciseEffect:
+                    type: string
+                  automationBoundary:
+                    type: string
+                  status:
+                    type: string
+                    const: candidate_requires_professional_validation
+            calendar:
+              type: array
+              items:
+                type: object
+            activationPolicy:
+              type: string
+
+                            snapshotPath:
+                              type: string
+                            snapshotRetrievedAtUtc:
+                              type: string
+                              format: date-time
+                            sourceStatus:
+                              type: string
+                              const: official_source_snapshot_archived_legal_review_pending
                       rules:
                         type: array
                         items:
