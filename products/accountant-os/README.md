@@ -72,7 +72,7 @@ Estos documentos son estrategia y especificación. No cambian el estado operativ
 - [Paquete fiscal México 2026 y controles AGAPES](docs/MEXICO_FISCAL_BASELINE_2026.md)
 - [Contrato OpenAPI del paquete fiscal México 2026](specification/extensions/mx-fiscal-2026.openapi.yaml)
 
-La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule-pack` con autenticación. No activa reglas por tenant ni presenta declaraciones. Las fuentes están localizadas, pero sus snapshots binarios y hashes aún no están archivados/verificados.
+La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule-pack` con autenticación. No activa reglas por tenant ni presenta declaraciones. Los snapshots binarios SAT/DOF/INEGI ya están archivados y sus SHA-256 se verifican en CI; la revisión jurídica independiente y la aprobación de reglas siguen pendientes.
 
 
 ## Normativa mexicana 2026–2027
@@ -82,4 +82,4 @@ La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule
 - [Archivo oficial de fuentes fiscales: snapshots SHA-256, integridad y revisión profesional](docs/MEXICO_FISCAL_SOURCE_ARCHIVE.md)
 - API informativa autenticada: `GET /api/v1/fiscal/mx/2026/rule-pack` y `GET /api/v1/fiscal/mx/2027/transition-pack`.
 
-Los paquetes contienen candidatos y comparadores, no obligaciones activas. Las fuentes están localizadas, pero sus snapshots y SHA-256 aún están pendientes. El endpoint no requiere membresía de organización y no consulta datos de clientes.
+Los paquetes contienen candidatos y comparadores, no obligaciones activas. Los ocho documentos fuente están archivados con SHA-256; su revisión jurídica y aprobación profesional siguen pendientes. El endpoint no requiere membresía de organización y no consulta datos de clientes.
