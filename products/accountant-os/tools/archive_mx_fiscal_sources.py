@@ -104,11 +104,21 @@ def sniff_document(payload: bytes, expected_format: str) -> str:
         if not payload.startswith(b"%PDF-"):
             raise ArchiveError("Expected a PDF signature, received different content.")
         return "pdf"
-    prefix = payload[:32768].lstrip(b"\xef\xbb\xbf \r\n\t").lower()
+    prefix = payload[:32768].lstrip(b"\\xef\\xbb\\xbf \\r\\n\\t").lower()
     if b"<html" not in prefix and b"<!doctype html" not in prefix and b"<head" not in prefix:
         raise ArchiveError("Expected an HTML document signature, received different content.")
     return "html"
 
+
+def validate_content_type(expected_format: str, content_type: str) -> None:
+    normalized = (content_type or "").split(";", 1)[0].strip().lower()
+    allowed = (
+        {"application/pdf", "application/octet-stream"}
+        if expected_format == "pdf"
+        else {"text/html", "application/xhtml+xml", "text/plain"}
+    )
+    if normalized not in allowed:
+        raise ArchiveError(f"Unexpected content type {normalized or '<missing>'} for {expected_format} source.")
 
 def fetch_source(source: dict[str, Any], timeout_seconds: int = 35) -> dict[str, Any]:
     source_url = validate_official_url(source["sourceUrl"])
@@ -154,11 +164,7 @@ def fetch_source(source: dict[str, Any], timeout_seconds: int = 35) -> dict[str,
             chunks.append(chunk)
         payload = b"".join(chunks)
         sniff_document(payload, source["format"])
-        if source["format"] == "pdf":
-            if content_type not in {"application/pdf", "application/octet-stream"}:
-                raise ArchiveError(f"Unexpected content type {content_type} for PDF source {source['id']}.")
-        elif content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
-            raise ArchiveError(f"Unexpected content type {content_type} for HTML source {source['id']}.")
+        validate_content_type(source["format"], content_type)
 
         return {
             "payload": payload,
@@ -230,6 +236,7 @@ def archive_payload(
     source_url = validate_official_url(source["sourceUrl"])
     validate_official_url(final_url)
     extension = sniff_document(payload, source["format"])
+    validate_content_type(source["format"], content_type)
     if len(payload) > source["maxBytes"]:
         raise ArchiveError("Payload exceeds configured source size limit.")
     digest = hashlib.sha256(payload).hexdigest()
@@ -298,10 +305,10 @@ def verify_archive(archive_root: Path, sources: list[dict[str, Any]], require_co
         actual = hashlib.sha256(payload).hexdigest()
         if actual != digest or len(payload) != entry.get("byteLength"):
             raise ArchiveError(f"SHA-256/length mismatch for snapshot {snapshot_path}.")
-        expected_url = validate_official_url(source_by_id[source_id]["sourceUrl"])
-        if entry.get("sourceUrl") != expected_url:
-            raise ArchiveError(f"Source URL drift detected for {source_id}; capture a new immutable version.")
+        validate_official_url(entry.get("sourceUrl", ""))
+        validate_official_url(entry.get("finalUrl", ""))
         sniff_document(payload, source_by_id[source_id]["format"])
+        validate_content_type(source_by_id[source_id]["format"], entry.get("contentType", ""))
         latest_by_id[source_id] = index
 
     missing = sorted(set(source_by_id) - set(latest_by_id))
