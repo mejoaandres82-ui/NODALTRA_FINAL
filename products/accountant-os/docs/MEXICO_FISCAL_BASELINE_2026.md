@@ -15,7 +15,7 @@ No reemplaza la lectura del DOF ni la interpretación de un contador público/ab
 |---|---:|---|---|
 | Índice oficial SAT RMF/RGCE/RFA 2026 | Actualizado al 26-12-2026 | Lista la RMF original y 5 modificaciones de 2026; también modificaciones a anexos y RGCE | Control de versiones y detección de cambios posteriores |
 | Quinta modificación RMF 2026 | 17-12-2026 | Vigente desde 18-12-2026 | Calendario SAT, RFC/RESICO por oficina virtual y datos semanales de diésel |
-| RFA 2026, Título 1 Sector Primario | DOF 17-02-2026 | En vigor 18-02 al 31-12-2026; las facilidades aplican al ejercicio fiscal completo 2026 | Reglas 1.1 a 1.13 para AGAPES |
+| RFA 2026, Título 1 Sector Primario | DOF 17-02-2026 | En vigor 18-02 al 31-12-2026; las facilidades aplican al ejercicio fiscal completo 2026 | Reglas 1.1 a 1.16 para AGAPES |
 | Reforma CFF | DOF 07-11-2025 | La fecha efectiva debe verificarse por artículo/transitorio | Controles CSD, CFDI, procedimientos de revisión y expediente de autoridad |
 | Segunda modificación Anexo 29 RMF 2026 | 06-11-2026 | Confirmar vigencia puntual en el propio instrumento | Versionado de validaciones CFDI, consultas LCO/LRFC/L_CNE y complementos |
 
