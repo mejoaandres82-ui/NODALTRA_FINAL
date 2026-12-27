@@ -15,8 +15,6 @@ import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-co
 import { createKitchenTicketLifecycleHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/kitchen-ticket-lifecycle.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
 import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-sync.mjs";
-import { publishOutboxBatch } from "../../../packages/nodaltra-postgres-command-ledger/src/outbox-publisher.mjs";
-import { deliverKitchenOutboxEvent } from "../../../packages/nodaltra-postgres-command-ledger/src/kitchen-outbox-worker.mjs";
 import { createInventoryItem, setProductRecipe, recordInventoryMovement, readInventoryOverview } from "../../../packages/nodaltra-postgres-command-ledger/src/inventory.mjs";
 import { createInvitation, listInvitations, revokeInvitation, acceptInvitation } from "../../../packages/nodaltra-postgres-command-ledger/src/invitations.mjs";
 import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCatalogItem } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-management.mjs";
@@ -138,6 +136,24 @@ app.use("*", async (context, next) => {
 });
 
 app.onError((error, context) => errorResponse(context, error));
+
+// Restaurant / KDS / public QR ordering is intentionally outside the active
+// NODALTRA product scope. Deny these paths before authentication or DB access.
+function disabledRestaurantVertical(context) {
+  return context.json({
+    error: "VERTICAL_DISABLED",
+    message: "El vertical de restaurantes, cocina, pedidos de mostrador y menú QR está fuera del alcance activo de NODALTRA."
+  }, 404);
+}
+for (const path of [
+  "/api/commands", "/api/commands/*",
+  "/api/orders/*",
+  "/api/kitchen/*",
+  "/api/public/menus", "/api/public/menus/*",
+  "/api/catalog/public-access", "/api/catalog/public-access/*",
+  "/api/catalog/import-menu"
+]) app.use(path, disabledRestaurantVertical);
+
 app.route("/api/economic", economicNetworkApi);
 
 // Official INEGI/SIAP/SNIIM reference intelligence. Read-only for tenant users.
@@ -1072,56 +1088,6 @@ app.post("/api/catalog/sync", async context => {
   return context.json({ ok: true, ...result });
 });
 
-export async function runScheduledKitchenProjection(env) {
-  if (!env?.HYPERDRIVE?.connectionString) {
-    return { skipped: true, reason: "DATABASE_NOT_CONFIGURED" };
-  }
-  const pool = getPool(env);
-  // A narrowly scoped SECURITY DEFINER function returns only active
-  // tenant/location identifiers that currently have due order.accept work.
-  const scopes = await withTransaction(pool, async client => {
-    const result = await client.query(
-      "SELECT tenant_id AS \"tenantId\",location_id AS \"locationId\" FROM public.nodaltra_list_dispatch_scopes($1)",
-      [1000]
-    );
-    return result.rows;
-  });
-  const workerId = "nodaltra-cron-" + randomUUID();
-  const totals = { scopes: scopes.length, claimed: 0, published: 0, retryScheduled: 0, deadLettered: 0, leaseLost: 0, failedScopes: 0 };
-  // Bound fan-out: Hyperdrive pools connections, but the Worker must not open
-  // an unbounded number of per-scope PostgreSQL clients at once.
-  const concurrency = 10;
-  for (let offset = 0; offset < scopes.length; offset += concurrency) {
-    const page = scopes.slice(offset, offset + concurrency);
-    const batches = await Promise.all(page.map(async scope => {
-      try {
-        return await publishOutboxBatch(pool, {
-          context: scope,
-          workerId,
-          limit: 20,
-          leaseSeconds: 60,
-          maxAttempts: 12,
-          topics: ["order.accept"],
-          deliver: (event, metadata) => deliverKitchenOutboxEvent(pool, {
-            context: scope, event, topic: metadata.topic
-          })
-        });
-      } catch (error) {
-        return { failed: true, errorCode: typeof error?.code === "string" ? error.code : "DISPATCH_FAILED" };
-      }
-    }));
-    for (const batch of batches) {
-      if (batch.failed) { totals.failedScopes += 1; continue; }
-      totals.claimed += batch.claimed;
-      totals.published += batch.results.filter(item => item.status === "published").length;
-      totals.retryScheduled += batch.results.filter(item => item.status === "retry_scheduled").length;
-      totals.deadLettered += batch.results.filter(item => item.status === "dead_lettered").length;
-      totals.leaseLost += batch.results.filter(item => item.status === "lease_lost").length;
-    }
-  }
-  return { skipped: false, ...totals };
-}
-
 export default {
   async fetch(request, env, executionContext) {
     const pathname = new URL(request.url).pathname;
@@ -1130,10 +1096,5 @@ export default {
     }
     if (env?.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Not Found", { status: 404, headers: { "cache-control": "no-store" } });
-  },
-  scheduled(_controller, env, executionContext) {
-    executionContext.waitUntil(runScheduledKitchenProjection(env).catch(error => {
-      console.error(JSON.stringify({ event: "kitchen_projection_failed", code: error?.code || "ERROR" }));
-    }));
   }
 };
