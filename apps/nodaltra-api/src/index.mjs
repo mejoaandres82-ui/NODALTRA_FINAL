@@ -1,21 +1,15 @@
 import { Hono } from "hono";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
 import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, verifyAccessToken } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
-import { readKitchenOverview } from "./kitchen.mjs";
 import economicNetworkApi from "./economic-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
-import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
-import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
-import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
-import { createKitchenTicketLifecycleHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/kitchen-ticket-lifecycle.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
 import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-sync.mjs";
-import { createInventoryItem, setProductRecipe, recordInventoryMovement, readInventoryOverview } from "../../../packages/nodaltra-postgres-command-ledger/src/inventory.mjs";
 import { createInvitation, listInvitations, revokeInvitation, acceptInvitation } from "../../../packages/nodaltra-postgres-command-ledger/src/invitations.mjs";
 import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCatalogItem } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-management.mjs";
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
@@ -445,245 +439,12 @@ app.post("/api/platform/bootstrap", async context => {
   return context.json({ ok: true, tenantId, locationId, message: "Plataforma inicializada. Retira el secreto de bootstrap del entorno." }, 201);
 });
 
-app.post("/api/commands", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const scope = scopeHeaders(context);
-  const body = await readJson(context, 64 * 1024);
-  const handlers = {
-    "order.submit": createOrderSubmitHandler(),
-    "order.accept": createOrderAcceptHandler(),
-    "kitchen.ticket.start": createKitchenTicketLifecycleHandler(),
-    "kitchen.ticket.ready": createKitchenTicketLifecycleHandler(),
-    "kitchen.ticket.serve": createKitchenTicketLifecycleHandler(),
-    "kitchen.ticket.cancel": createKitchenTicketLifecycleHandler()
-  };
-  const result = await executeCommandIngress({
-    pool: getPool(context.env || {}),
-    context: { userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId },
-    body,
-    handlers,
-    authorizeCommand: async (client, commandContext, envelope) => {
-      await authorizeScope(client, {
-        userId: commandContext.userId,
-        tenantId: commandContext.tenantId,
-        locationId: commandContext.locationId
-      }, "operations.manage");
-      const commandType = envelope.commandType;
-      const requiredModule = typeof commandType === "string" && commandType.startsWith("kitchen.ticket.")
-        ? "kitchen_kds"
-        : "orders_basic";
-      await assertTenantModule(client, commandContext.tenantId, requiredModule);
-      if (commandType === "order.accept") {
-        await assertTenantModule(client, commandContext.tenantId, "inventory_ingredient_ledger");
-      }
-    }
-  });
-  return context.json({ ok: true, ...result }, result.outcome === "accepted" ? 200 : 409);
-});
-
-async function kitchen(context, requestedStatus = null) {
-  const user = await requireUser(context, context.env || {});
-  return withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async (client, authorization) => {
-    return readKitchenOverview(client, {
-      tenantId: authorization.tenantId,
-      locationId: authorization.locationId,
-      ticketStatus: requestedStatus
-    });
-  }, "kitchen_kds");
-}
-
-app.get("/api/kitchen/overview", async context => context.json(await kitchen(context)));
-
-app.get("/api/kitchen/tickets", async context => {
-  const status = context.req.query("status") || null;
-  const allowed = new Set(["queued", "preparing", "ready", "served", "cancelled"]);
-  if (status && !allowed.has(status)) throw new HttpInputError("INVALID_KITCHEN_STATUS", "El filtro de estado no es válido.");
-  const result = await kitchen(context, status);
-  return context.json({ tickets: result.tickets });
-});
-
-app.get("/api/kitchen/incoming-orders", async context => {
-  const result = await kitchen(context);
-  return context.json({ incomingOrders: result.incomingOrders });
-});
-
-
-function publicMenuTokenHash(token) {
-  return createHash("sha256").update(String(token)).digest("hex");
-}
-function validPublicMenuSlug(value) {
-  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{2,47}$/.test(value);
-}
-function requirePublicMenuOrigin(context, env) {
-  const origin = context.req.header("origin");
-  let expected = "";
-  try { expected = new URL(env?.KOFFEIN_MENU_URL || "").origin; } catch {}
-  if (!expected || origin !== expected) throw new AuthorizationError("PUBLIC_MENU_ORIGIN_REJECTED", "El origen del menú QR no está autorizado.", 403);
-}
-
-app.get("/api/public/menus/:slug", async context => {
-  const slug = context.req.param("slug");
-  if (!validPublicMenuSlug(slug)) throw new HttpInputError("INVALID_PUBLIC_MENU_SLUG", "El identificador del menú no es válido.");
-  const pool = getPool(context.env || {});
-  const access = await withTransaction(pool, async client => {
-    const result = await client.query("SELECT tenant_id AS \"tenantId\",location_id AS \"locationId\" FROM nodaltra_public_menu_access WHERE public_slug=$1 AND enabled=true", [slug]);
-    return result.rows[0] || null;
-  });
-  if (!access) throw new AuthorizationError("PUBLIC_MENU_NOT_FOUND", "Este menú no está disponible.", 404);
-  const products = await withTransaction(pool, async client => {
-    await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.location_id',$2,true)", [access.tenantId, access.locationId]);
-    await assertTenantModule(client, access.tenantId, "catalog_basic");
-    const result = await client.query(
-      "SELECT item_id AS \"productId\",name,category,description,price_minor AS \"priceMinor\",currency,status FROM nodaltra_catalog_items WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY category,name LIMIT 500",
-      [access.tenantId, access.locationId]
-    );
-    return result.rows;
-  });
-  return context.json({ slug, currency: products[0]?.currency || "MXN", products });
-});
-
-app.post("/api/public/menus/:slug/orders", async context => {
-  const limited = await enforceEdgeRateLimit(context, "MUTATION_LIMITER", "public-menu-order");
-  if (limited) return limited;
-  requirePublicMenuOrigin(context, context.env || {});
-  const slug = context.req.param("slug");
-  if (!validPublicMenuSlug(slug)) throw new HttpInputError("INVALID_PUBLIC_MENU_SLUG", "El identificador del menú no es válido.");
-  const body = ensureBodyObject(await readJson(context, 16 * 1024));
-  const token = context.req.header("x-menu-access-token") || "";
-  if (!/^[a-f0-9]{64}$/i.test(token)) throw new AuthorizationError("PUBLIC_MENU_TOKEN_INVALID", "El enlace de pedido no es válido.", 403);
-  const pool = getPool(context.env || {});
-  const access = await withTransaction(pool, async client => {
-    const result = await client.query(
-      "SELECT tenant_id AS \"tenantId\",location_id AS \"locationId\",device_id AS \"deviceId\",access_token_hash AS \"tokenHash\" FROM nodaltra_public_menu_access WHERE public_slug=$1 AND enabled=true",
-      [slug]
-    );
-    const row = result.rows[0];
-    if (!row || !constantTimeEqual(publicMenuTokenHash(token), row.tokenHash)) {
-      throw new AuthorizationError("PUBLIC_MENU_TOKEN_INVALID", "El enlace de pedido no es válido o fue revocado.", 403);
-    }
-    await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.location_id',$2,true)", [row.tenantId, row.locationId]);
-    await assertTenantModule(client, row.tenantId, "orders_basic");
-    return row;
-  });
-  const orderType = body.orderType || (typeof body.tableReference === "string" && body.tableReference.trim() ? "dine_in" : "pickup");
-  if (!["dine_in","pickup"].includes(orderType)) throw new HttpInputError("INVALID_PUBLIC_ORDER_TYPE", "El pedido QR solo admite consumo en local o para llevar.");
-  if (typeof body.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) {
-    throw new HttpInputError("INVALID_PUBLIC_ORDER_REQUEST", "Se requiere un identificador de pedido válido.");
-  }
-  if (typeof body.occurredAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(body.occurredAt) || Number.isNaN(Date.parse(body.occurredAt))) {
-    throw new HttpInputError("INVALID_PUBLIC_ORDER_REQUEST", "La fecha de pedido no es válida.");
-  }
-  const envelope = {
-    schemaVersion: 1, requestId: body.requestId, deviceId: access.deviceId,
-    aggregateType: "order", aggregateId: body.requestId, expectedVersion: 0,
-    commandType: "order.submit", occurredAt: body.occurredAt,
-    payload: {
-      items: body.items, channel: "menu_qr", orderType,
-      tableReference: typeof body.tableReference === "string" ? body.tableReference.trim() : "",
-      notes: typeof body.notes === "string" ? body.notes.trim() : ""
-    }
-  };
-  const result = await executeCommandIngress({
-    pool,
-    context: { userId: "public-menu:" + body.requestId, tenantId: access.tenantId, locationId: access.locationId },
-    body: envelope,
-    handlers: { "order.submit": createOrderSubmitHandler() }
-  });
-  return context.json({ ok: true, order: result.data, requestId: result.requestId, replayed: result.replayed === true }, result.outcome === "accepted" ? 201 : 409);
-});
-
 app.get("/api/catalog/manage", async context => {
   const user = await requireUser(context, context.env || {});
   const catalog = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "catalog.manage", async (client, authorization) => readManagedCatalog(client, authorization), "catalog_basic");
   return context.json(catalog);
 });
 
-
-app.get("/api/catalog/public-access", async context => {
-  const user = await requireUser(context, context.env || {});
-  const access = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "catalog.manage", async (client, authorization) => {
-    const result = await client.query(
-      "SELECT public_slug AS \"publicSlug\",enabled,created_at AS \"createdAt\" FROM nodaltra_public_menu_access WHERE tenant_id=$1 AND location_id=$2",
-      [authorization.tenantId, authorization.locationId]
-    );
-    return result.rows[0] || null;
-  }, "catalog_basic");
-  return context.json({ access });
-});
-
-app.post("/api/catalog/public-access", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 4 * 1024));
-  if (!validPublicMenuSlug(body.slug)) throw new HttpInputError("INVALID_PUBLIC_MENU_SLUG", "Usa un identificador de 3 a 48 caracteres: letras minúsculas, números y guiones.");
-  const tokenBytes = new Uint8Array(32);
-  crypto.getRandomValues(tokenBytes);
-  const token = Array.from(tokenBytes, value => value.toString(16).padStart(2, "0")).join("");
-  const tokenHash = publicMenuTokenHash(token);
-  const deviceId = "public-menu-" + randomUUID();
-  try {
-    await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "catalog.manage", async (client, authorization) => {
-      const prior = await client.query("SELECT device_id FROM nodaltra_public_menu_access WHERE tenant_id=$1 AND location_id=$2 FOR UPDATE", [authorization.tenantId, authorization.locationId]);
-      if (prior.rowCount) await client.query("UPDATE nodaltra_devices SET status='revoked',revoked_at=now() WHERE tenant_id=$1 AND location_id=$2 AND device_id=$3 AND status='active'", [authorization.tenantId, authorization.locationId, prior.rows[0].device_id]);
-      await client.query("INSERT INTO nodaltra_devices(tenant_id,device_id,location_id,status) VALUES($1,$2,$3,'active')", [authorization.tenantId, deviceId, authorization.locationId]);
-      await client.query(
-        "INSERT INTO nodaltra_public_menu_access(tenant_id,location_id,public_slug,access_token_hash,device_id,enabled,updated_at) VALUES($1,$2,$3,$4,$5,true,now()) " +
-        "ON CONFLICT(tenant_id,location_id) DO UPDATE SET public_slug=EXCLUDED.public_slug,access_token_hash=EXCLUDED.access_token_hash,device_id=EXCLUDED.device_id,enabled=true,updated_at=now()",
-        [authorization.tenantId, authorization.locationId, body.slug, tokenHash, deviceId]
-      );
-    }, "catalog_basic");
-  } catch (error) {
-    if (error?.code === "23505") throw new AuthorizationError("PUBLIC_MENU_SLUG_IN_USE", "Ese identificador ya está asignado a otra sucursal.", 409);
-    throw error;
-  }
-  const baseUrl = String(context.env?.KOFFEIN_MENU_URL || "").replace(/\/+$/, "");
-  if (!baseUrl) throw new HttpInputError("PUBLIC_MENU_URL_NOT_CONFIGURED", "Falta configurar KOFFEIN_MENU_URL en el Worker.", 503);
-  const menuUrl = new URL(baseUrl);
-  menuUrl.searchParams.set("menu", body.slug);
-  menuUrl.searchParams.set("access", token);
-  return context.json({ ok: true, slug: body.slug, enabled: true, menuUrl: menuUrl.toString() }, 201);
-});
-
-app.post("/api/catalog/public-access/revoke", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "catalog.manage", async (client, authorization) => {
-    const prior = await client.query("SELECT device_id FROM nodaltra_public_menu_access WHERE tenant_id=$1 AND location_id=$2 FOR UPDATE", [authorization.tenantId, authorization.locationId]);
-    if (!prior.rowCount) return { revoked: false };
-    await client.query("UPDATE nodaltra_public_menu_access SET enabled=false,updated_at=now() WHERE tenant_id=$1 AND location_id=$2", [authorization.tenantId, authorization.locationId]);
-    await client.query("UPDATE nodaltra_devices SET status='revoked',revoked_at=now() WHERE tenant_id=$1 AND location_id=$2 AND device_id=$3 AND status='active'", [authorization.tenantId, authorization.locationId, prior.rows[0].device_id]);
-    return { revoked: true };
-  }, "catalog_basic");
-  return context.json({ ok: true, ...result });
-});
-
-app.post("/api/catalog/import-menu", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 256 * 1024));
-  if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 500) throw new HttpInputError("INVALID_MENU_IMPORT", "El catálogo debe incluir de 1 a 500 productos.");
-  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "catalog.manage", async (client, authorization) => {
-    let imported = 0, existing = 0;
-    for (const item of body.items) {
-      if (!item || typeof item !== "object" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(item.productId || "") ||
-          typeof item.name !== "string" || !item.name.trim() || item.name.trim().length > 180 ||
-          typeof item.category !== "string" || !item.category.trim() || item.category.length > 80 ||
-          typeof item.description !== "string" || item.description.length > 1200 ||
-          !Number.isSafeInteger(item.priceMinor) || item.priceMinor < 0 ||
-          !["bar","kitchen","none"].includes(item.station)) {
-        throw new HttpInputError("INVALID_MENU_IMPORT_ITEM", "Un platillo del catálogo no cumple los límites permitidos.");
-      }
-      const inserted = await client.query(
-        "INSERT INTO nodaltra_catalog_items(tenant_id,location_id,item_id,name,category,description,station,price_minor,currency,status,catalog_version,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'MXN','draft','menu-v15',now()) ON CONFLICT(tenant_id,location_id,item_id) DO NOTHING RETURNING item_id",
-        [authorization.tenantId, authorization.locationId, item.productId, item.name.trim(), item.category.trim(), item.description.trim(), item.station, item.priceMinor]
-      );
-      if (inserted.rowCount) imported += 1; else existing += 1;
-    }
-    return { imported, existing, total: body.items.length, importedAs: "draft" };
-  }, "catalog_basic");
-  return context.json({ ok: true, ...result });
-});
 
 app.post("/api/catalog/source-mode", async context => {
   requireOrigin(context, context.env || {});
@@ -836,88 +597,6 @@ app.post("/api/members/invitations/accept", async context => {
   }));
   const scopes = await withTransaction(getPool(context.env || {}), client => getUserScopes(client, user.userId));
   return context.json({ ok: true, ...accepted, scopes });
-});
-
-app.get("/api/inventory/overview", async context => {
-  const user = await requireUser(context, context.env || {});
-  const inventory = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async (client, authorization) => {
-    return readInventoryOverview(client, authorization);
-  }, "inventory_ingredient_ledger");
-  return context.json(inventory);
-});
-
-app.post("/api/inventory/items", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 8 * 1024));
-  const item = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.manage", async (client, authorization) => {
-    return createInventoryItem(client, {
-      ...authorization,
-      ingredientId: randomUUID(),
-      sku: body.sku,
-      name: body.name,
-      baseUnit: body.baseUnit,
-      reorderPoint: body.reorderPoint ?? '0'
-    });
-  }, "inventory_ingredient_ledger");
-  return context.json({ ok: true, item }, 201);
-});
-
-app.post("/api/inventory/recipes", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 16 * 1024));
-  const recipe = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.manage", async (client, authorization) => {
-    if (typeof body.productId !== "string" || !body.productId.trim()) throw new HttpInputError("INVALID_PRODUCT", "Indica un producto válido.");
-    return setProductRecipe(client, {
-      ...authorization,
-      productId: body.productId,
-      components: body.components
-    });
-  }, "inventory_ingredient_ledger");
-  return context.json({ ok: true, recipe });
-});
-
-app.post("/api/inventory/movements", async context => {
-  requireOrigin(context, context.env || {});
-  const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 8 * 1024));
-  const movement = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.manage", async (client, authorization) => {
-    const allowedTypes = new Set(["receipt", "adjustment", "waste"]);
-    if (!allowedTypes.has(body.movementType)) throw new HttpInputError("INVALID_MOVEMENT_TYPE", "Tipo de movimiento no permitido.");
-    if (typeof body.ingredientId !== "string" || !body.ingredientId.trim()) throw new HttpInputError("INVALID_INGREDIENT", "Indica un ingrediente válido.");
-    if (typeof body.idempotencyKey !== "string" || !body.idempotencyKey.trim()) throw new HttpInputError("IDEMPOTENCY_REQUIRED", "Se requiere una clave de idempotencia.");
-    const direction = body.movementType === "waste" ? "out" : body.direction;
-    if (!["in", "out"].includes(direction)) throw new HttpInputError("INVALID_DIRECTION", "Indica si el movimiento es entrada o salida.");
-    return recordInventoryMovement(client, {
-      ...authorization,
-      actorId: user.userId,
-      ingredientId: body.ingredientId,
-      movementType: body.movementType,
-      direction,
-      quantity: body.quantity,
-      unitCostMinor: body.unitCostMinor ?? 0,
-      idempotencyKey: body.idempotencyKey,
-      referenceType: "manual",
-      referenceId: body.referenceId ?? null,
-      note: typeof body.note === "string" ? body.note.slice(0, 500) : null
-    });
-  }, "inventory_ingredient_ledger");
-  return context.json({ ok: true, movement }, movement.replayed ? 200 : 201);
-});
-
-app.get("/api/orders/recent", async context => {
-  const user = await requireUser(context, context.env || {});
-  const orders = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async (client, authorization) => {
-    const result = await client.query(
-      "SELECT o.order_id AS \"orderId\",o.status,o.created_at AS \"createdAt\",o.total_minor AS \"totalMinor\",o.currency,o.channel,o.order_type AS \"orderType\",o.table_reference AS \"tableReference\",o.customer_note AS \"notes\"," +
-      "COALESCE((SELECT json_agg(json_build_object('lineNumber',l.line_number,'productId',l.item_id,'name',l.item_name_snapshot,'quantity',l.quantity,'unitPriceMinor',l.unit_price_minor,'station',l.station) ORDER BY l.line_number) FROM nodaltra_order_lines l WHERE l.tenant_id=o.tenant_id AND l.location_id=o.location_id AND l.order_id=o.order_id),'[]'::json) AS lines " +
-      "FROM nodaltra_orders o WHERE o.tenant_id=$1 AND o.location_id=$2 ORDER BY o.created_at DESC LIMIT 100",
-      [authorization.tenantId, authorization.locationId]
-    );
-    return result.rows;
-  }, "orders_basic");
-  return context.json({ orders });
 });
 
 app.get("/api/ops/flow-events", async context => {
