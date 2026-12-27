@@ -50,7 +50,11 @@ CREATE POLICY nodaltra_flow_run_refs_scope ON nodaltra_flow_run_refs
   WITH CHECK (tenant_id=current_setting('app.tenant_id',true) AND location_id=current_setting('app.location_id',true));
 CREATE OR REPLACE FUNCTION nodaltra_reject_flow_run_ref_mutation() RETURNS trigger
 LANGUAGE plpgsql SET search_path=pg_catalog,public
-AS $ BEGIN RAISE EXCEPTION 'nodaltra_flow_run_refs is append-only' USING ERRCODE='55000'; END $;
+AS $flow_ref$
+BEGIN
+  RAISE EXCEPTION 'nodaltra_flow_run_refs is append-only' USING ERRCODE='55000';
+END
+$flow_ref$;
 DROP TRIGGER IF EXISTS nodaltra_flow_run_refs_immutable ON nodaltra_flow_run_refs;
 CREATE TRIGGER nodaltra_flow_run_refs_immutable BEFORE UPDATE OR DELETE ON nodaltra_flow_run_refs
   FOR EACH ROW EXECUTE FUNCTION nodaltra_reject_flow_run_ref_mutation();
@@ -59,7 +63,7 @@ CREATE OR REPLACE FUNCTION nodaltra_resolve_flow_run_ref(
   p_tenant_id text,p_location_id text,p_source_system text,p_flow_key text,p_source_ref text
 ) RETURNS uuid LANGUAGE plpgsql
 SET search_path=pg_catalog,public
-AS $
+AS $flow_run_ref$
 DECLARE resolved uuid;
 BEGIN
   INSERT INTO nodaltra_flow_run_refs(tenant_id,location_id,source_system,flow_key,source_ref)
@@ -69,7 +73,8 @@ BEGIN
     WHERE tenant_id=p_tenant_id AND location_id=p_location_id
       AND source_system=p_source_system AND flow_key=p_flow_key AND source_ref=p_source_ref;
   RETURN resolved;
-END $;
+END
+$flow_run_ref$;
 
 
 ALTER TABLE nodaltra_flow_events ENABLE ROW LEVEL SECURITY;
@@ -269,7 +274,7 @@ LANGUAGE plpgsql
 SET search_path=pg_catalog,public
 AS $$
 DECLARE
-  v_row jsonb := to_jsonb(NEW);
+  v_row jsonb;
   v_old jsonb;
   v_tenant text;
   v_location text;
@@ -286,6 +291,7 @@ DECLARE
   v_event uuid;
   v_sequence bigint;
 BEGIN
+  v_row := to_jsonb(NEW);
   IF TG_OP='UPDATE' THEN v_old := to_jsonb(OLD); END IF;
 
   IF TG_TABLE_NAME='nodaltra_agro_supply_offers' THEN
