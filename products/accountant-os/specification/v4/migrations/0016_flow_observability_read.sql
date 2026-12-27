@@ -108,8 +108,8 @@ BEGIN
 END $$;
 
 GRANT SELECT ON security.events TO nodaltra_api_runtime;
-GRANT SELECT,INSERT ON security.flow_run_refs,security.flow_event_refs TO nodaltra_api_runtime,nodaltra_worker_runtime;
-GRANT USAGE ON SCHEMA security TO nodaltra_api_runtime;
-GRANT EXECUTE ON FUNCTION security.capture_flow_event_reference() TO nodaltra_api_runtime,nodaltra_worker_runtime;
+GRANT SELECT,INSERT ON security.flow_run_refs,security.flow_event_refs TO nodaltra_api_runtime,nodaltra_worker_runtime,nodaltra_schema_owner;
+GRANT USAGE ON SCHEMA security TO nodaltra_api_runtime,nodaltra_worker_runtime,nodaltra_schema_owner;
+GRANT EXECUTE ON FUNCTION security.capture_flow_event_reference() TO nodaltra_api_runtime,nodaltra_worker_runtime,nodaltra_schema_owner;
 
 COMMIT;
