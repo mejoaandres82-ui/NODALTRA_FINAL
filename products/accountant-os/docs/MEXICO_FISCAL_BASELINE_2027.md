@@ -9,7 +9,7 @@
 - [DOF — Reforma a la Ley del Impuesto sobre la Renta, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803758&fecha=13/11/2026)
 - [DOF — Ley de Ingresos de la Federación 2027, publicada el 13-11-2026](https://dof.gob.mx/nota_detalle.php?codigo=5803757&fecha=13/11/2026)
 - [DOF — Aviso del INEGI con UMA 2026, publicado el 09-01-2026](https://dof.gob.mx/nota_detalle.php?codigo=5778072&fecha=09/01/2026)
-- [SAT — Índice normativo; al corte 26-12-2026 muestra la RMF 2026 y sus cinco modificaciones, no una ficha RMF 2027](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
+- [SAT — Índice normativo; al corte 27-12-2026 muestra la RMF 2026 y sus cinco modificaciones, no una ficha RMF 2027](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
 - [SAT — RMF 2026 base, DOF 2025-12-28 (PDF oficial)](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf)
 - [SAT — Índice oficial RMF, RGCE y RFA](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/)
 
@@ -121,7 +121,7 @@ Esta estructura permite que la empresa vea no solo cuánto facturó, sino cuánt
 | 01-02-2027 | Revisar e incorporar el nuevo valor oficial UMA 2027 cuando INEGI lo publique y entre en vigor. |
 | Publicación de RMF 2027 | Ingerir reglas y anexos que desarrollen los procedimientos LISR/LIF 2027; no inferirlos antes de su publicación. |
 
-Al corte 26-12-2026, el índice normativo del SAT consultado lista la RMF 2026 y sus cinco modificaciones; no aparece una ficha RMF 2027 en ese índice. El paquete debe mantenerse atento a la publicación oficial y actualizarse antes de convertir obligaciones procedimentales en tareas.
+Al corte 27-12-2026, el índice normativo del SAT consultado lista la RMF 2026 y sus cinco modificaciones; no aparece una ficha RMF 2027 en ese índice. El paquete debe mantenerse atento a la publicación oficial y actualizarse antes de convertir obligaciones procedimentales en tareas.
 
 ## Archivo de fuentes originales
 
