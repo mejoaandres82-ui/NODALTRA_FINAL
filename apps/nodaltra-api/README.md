@@ -64,7 +64,7 @@ El workflow genera un dump PostgreSQL en formato custom, valida su estructura, c
 
 **Aviso de privacidad:** este repositorio es público. Los artefactos de Actions pueden ser accesibles para personas con acceso de lectura al repositorio; por eso solo se sube el ciphertext cifrado, nunca dumps en claro, claves privadas ni credenciales. El nombre, tamaño y manifiesto del respaldo no son confidenciales. Si no se acepta esa exposición de metadatos/ciphertext, no debe ejecutarse este flujo mientras el repositorio siga público.
 
-El schedule diario (06:17 UTC) y `workflow_dispatch` solo pueden ejecutarse cuando el workflow esté disponible en la rama por defecto de GitHub. La rama de desarrollo actual valida scripts y CI, pero no activa el schedule por sí sola. Una ejecución exitosa que suba el artefacto tampoco demuestra recuperación: antes de declarar recuperación validada debe completarse un restore en una base separada y desechable.
+El schedule diario (06:17 UTC) crea únicamente respaldos cifrados cuando la configuración está completa. La ejecución manual (`workflow_dispatch`) desde `main` es el único camino de despliegue y requiere que `verify` y `backup` concluyan correctamente; el backup falla cerrado si faltan credenciales y acepta únicamente el proyecto Supabase principal. Un backup exitoso valida el dump cifrado, pero la recuperación de producción solo se considera probada tras restaurar en una base independiente y verificar sus datos.
 
 Para restaurar, descarga el artefacto completo, extrae el dump cifrado y el manifiesto, y ejecuta `scripts/restore-postgres-from-artifact.sh` con `RESTORE_DATABASE_URL`, `BACKUP_ARTIFACT_DIR`, `NODALTRA_AGE_IDENTITY_FILE` y `RESTORE_CONFIRMATION=RESTORE_TO_EMPTY_OR_DISPOSABLE_DATABASE`. El script verifica manifiesto, nombre, tamaño y SHA-256 antes de descifrar y restaurar.
 
@@ -73,7 +73,7 @@ Para restaurar, descarga el artefacto completo, extrae el dump cifrado y el mani
 The Worker declares two native Cloudflare Rate Limiting bindings:
 
 - `AUTH_LOGIN_LIMITER`: 10 login attempts per 60 seconds per Cloudflare client IP.
-- `MUTATION_LIMITER`: 60 sensitive POST operations per 60 seconds per Cloudflare client IP, sharing one bucket across commands, bootstrap, terminal administration, inventory and invitation writes.
+- `MUTATION_LIMITER`: 60 operaciones POST sensibles por 60 segundos y por IP de Cloudflare, compartiendo el bucket entre bootstrap, administración de perfiles, terminales e invitaciones. Las rutas de restaurante, comandos y el inventario de ingredientes se bloquean antes de llegar a autenticación o base de datos.
 
 The middleware uses `cf-connecting-ip` supplied by Cloudflare and does not trust client-provided `X-Forwarded-For`. Requests over the threshold receive HTTP 429 with `Retry-After`. If a configured limiter fails, protected login/write paths fail closed with HTTP 503.
 
