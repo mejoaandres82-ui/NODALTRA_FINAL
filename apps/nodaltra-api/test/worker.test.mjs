@@ -288,3 +288,23 @@ test("una transición de orden de compra acepta POST vacío sin parsear JSON inn
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
 });
+
+
+test("las rutas de restaurante, cocina, pedidos y menú QR responden 404 antes de auth o DB", async () => {
+  const cases = [
+    ["/api/commands", "POST"],
+    ["/api/orders/recent", "GET"],
+    ["/api/kitchen/overview", "GET"],
+    ["/api/public/menus/example", "GET"],
+    ["/api/public/menus/example/orders", "POST"],
+    ["/api/catalog/public-access", "GET"],
+    ["/api/catalog/public-access", "POST"],
+    ["/api/catalog/import-menu", "POST"]
+  ];
+  for (const [path, method] of cases) {
+    const response = await app.request(path, { method }, {});
+    assert.equal(response.status, 404, path + " must be disabled");
+    assert.equal((await response.json()).error, "VERTICAL_DISABLED", path + " must fail closed");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
