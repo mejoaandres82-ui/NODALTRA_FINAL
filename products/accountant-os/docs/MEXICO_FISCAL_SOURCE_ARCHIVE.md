@@ -20,7 +20,7 @@ Desde `products/accountant-os`:
 
 ```bash
 python tools/archive_mx_fiscal_sources.py
-python tools/validate_mx_fiscal_sources.py --verify-snapshots
+python tools/validate_mx_fiscal_sources.py --verify-snapshots --verify-api-bindings
 ```
 
 La ejecución automática comienza cuando cambia el archivador o su manifiesto en `main`, y también puede iniciarse manualmente desde GitHub Actions mediante `workflow_dispatch`. La automatización:
@@ -30,7 +30,7 @@ La ejecución automática comienza cuando cambia el archivador o su manifiesto e
 3. Calcula SHA-256 de los bytes originales.
 4. Guarda cada versión como `snapshots/<SOURCE_ID>/<SHA256>.<pdf|html>`.
 5. Añade una entrada al archivo `snapshots.lock.json`; nunca sobrescribe snapshots anteriores.
-6. Verifica de nuevo los bytes y abre un PR para revisión del archivo y su lock.
+6. Verifica de nuevo los bytes y publica un branch de snapshots para revisión. El branch contiene los documentos y `snapshots.lock.json`; debe abrirse como PR separado antes de integrar los bytes al repositorio.
 
 Un cambio de contenido genera un nuevo archivo por hash; los snapshots previos se conservan. Volver a descargar exactamente los mismos bytes es idempotente.
 
@@ -50,10 +50,15 @@ El lock mantiene `legalVerificationStatus=pending_independent_professional_revie
 - No se solicitan ni almacenan contraseñas, e.firma, CSD, tokens SAT ni datos de contribuyentes.
 - Los documentos se tratan como datos no confiables; el flujo no ejecuta contenido descargado.
 - Los archivos con nombre de contenido SHA-256 son inmutables por diseño; una fuente que cambia añade otra versión.
-- El PR generado se revisa antes de integrar los bytes al repositorio público.
+- El branch publicado se convierte en un PR revisable; los bytes no se integran a `main` hasta que ese PR pase CI y revisión.
 - El workflow no despliega ni modifica bases de datos.
 - El tamaño máximo por fuente evita respuestas arbitrariamente grandes.
 
 ## Pruebas
 
 `tools/test_archive_mx_fiscal_sources.py` cubre la lista de fuentes, hosts engañosos, credenciales, puertos, formato, idempotencia, append-only y detección de manipulación de bytes.
+
+
+## Estado de captura al 27-12-2026
+
+Los ocho documentos oficiales SAT/DOF/INEGI se capturaron y verificaron. El lock registra ocho fuentes, ocho snapshots y cero fuentes faltantes. Las rutas incluyen el hash SHA-256 de cada archivo. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
