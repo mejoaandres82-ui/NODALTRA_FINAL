@@ -17,14 +17,18 @@ SOURCE_MANIFEST = PRODUCT_ROOT / "specification" / "source-archive" / "mexico" /
 
 
 class OfficialSourceArchiveTests(unittest.TestCase):
-    def test_manifest_contains_eight_unique_official_source_records(self):
+    def test_manifest_contains_ten_unique_official_source_records(self):
         sources = load_sources(SOURCE_MANIFEST)
         ids = [source["id"] for source in sources]
-        self.assertEqual(len(ids), 8)
+        self.assertEqual(len(ids), 10)
         self.assertEqual(len(set(ids)), len(ids))
         self.assertIn("DOF_RFA_2026", ids)
+        self.assertIn("DOF_LIF_2026", ids)
         self.assertIn("DOF_LIF_2027", ids)
+        self.assertIn("INEGI_UMA_2025", ids)
         self.assertIn("INEGI_UMA_2026", ids)
+        pending = {source["id"] for source in sources if not source.get("apiBindingRequired", True)}
+        self.assertEqual(pending, {"DOF_LIF_2026", "INEGI_UMA_2025"})
 
     def test_url_allowlist_accepts_exact_sat_dof_and_inegi_hosts(self):
         for value in (
