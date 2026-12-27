@@ -73,13 +73,13 @@ for url in urls:
             "Non-official or non-HTTPS source URL: " + url)
 require('status: "informational_candidates_only"' in module,
         "The pack must remain informational_candidates_only.")
-require('sha256Verified: false' in module,
-        "The pack must not claim source hashes are verified.")
-require('sourceStatus: "official_reference_located_snapshot_pending"' in module
-        and 'sourceStatus: "official_reference_located_snapshot_pending"' in module_2027,
-        "Official 2026/2027 sources must remain pending archival until source bytes are hashed.")
-require('sha256Verified: false' in module_2027,
-        "The 2027 pack must not claim official source hashes are verified.")
+require('sha256Verified: true' in module,
+        "The 2026 pack must expose only SHA-256-verified archived sources.")
+require('sourceStatus: "official_source_snapshot_archived_legal_review_pending"' in module
+        and 'sourceStatus: "official_source_snapshot_archived_legal_review_pending"' in module_2027,
+        "Official sources must expose archived hashes while remaining pending independent legal review.")
+require('sha256Verified: true' in module_2027,
+        "The 2027 pack must expose only SHA-256-verified archived sources.")
 require('activationPolicy:' in module_2027 and 'third person' in module_2027,
         "The 2027 pack must preserve independent verification and third-person approval.")
 require('status: "candidate_requires_professional_validation"' in module,
