@@ -473,7 +473,7 @@ app.get("/api/catalog/items", async context => {
   const user = await requireUser(context, context.env || {});
   const items = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async (client, authorization) => {
     const result = await client.query(
-      "SELECT item_id AS \"productId\",name,category,description,station,price_minor AS \"priceMinor\",currency,catalog_version AS \"catalogVersion\" FROM nodaltra_catalog_items WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY category,name LIMIT 500",
+      "SELECT item_id AS \"productId\",name,category,description,price_minor AS \"priceMinor\",currency,catalog_version AS \"catalogVersion\" FROM nodaltra_catalog_items WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY category,name LIMIT 500",
       [authorization.tenantId, authorization.locationId]
     );
     return result.rows;
