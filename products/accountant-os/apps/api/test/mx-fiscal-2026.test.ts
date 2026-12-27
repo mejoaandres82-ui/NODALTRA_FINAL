@@ -13,7 +13,7 @@ import {
 describe("Mexico 2026 source-backed fiscal pack", () => {
   it("keeps all candidate rules non-operative and requires source archive and professional approval", () => {
     expect(MX_FISCAL_2026_RULEPACK.status).toBe("informational_candidates_only");
-    expect(MX_FISCAL_2026_RULEPACK.sourceSnapshots.sha256Verified).toBe(false);
+    expect(MX_FISCAL_2026_RULEPACK.sourceSnapshots.sha256Verified).toBe(true);
     expect(MX_FISCAL_2026_RULEPACK.activationPolicy).toContain("third person");
     expect([...MX_AGAPES_RFA_2026_CANDIDATES, ...MX_CFF_CONTROL_CANDIDATES_2026]
       .every((rule) => rule.status === "candidate_requires_professional_validation")).toBe(true);
@@ -31,6 +31,10 @@ describe("Mexico 2026 source-backed fiscal pack", () => {
       expect(url.protocol).toBe("https:");
       expect(url.hostname === "gob.mx" || url.hostname.endsWith(".gob.mx")).toBe(true);
       expect(sourceIds).toContain(source.id);
+      expect(source.sourceStatus).toBe("official_source_snapshot_archived_legal_review_pending");
+      expect(source.snapshotSha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(source.snapshotPath).toContain(source.snapshotSha256);
+      expect(source.snapshotRetrievedAtUtc).toMatch(/^2026-12-27T/);
     }
     for (const rule of rules) expect(sourceIds).toContain(rule.sourceId);
   });
