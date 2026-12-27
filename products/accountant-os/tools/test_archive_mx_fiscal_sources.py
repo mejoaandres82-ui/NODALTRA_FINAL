@@ -40,6 +40,7 @@ class OfficialSourceArchiveTests(unittest.TestCase):
             "https://sat.gob.mx.evil.example/document.pdf",
             "https://evil-inegi.org.mx/temas/uma/",
             "https://www.inegi.org.mx:8443/temas/uma/",
+            "https://www.inegi.org.mx:badport/temas/uma/",
             "https://user:password@dof.gob.mx/nota",
             "https://dof.gob.mx/nota#fragment",
         ):
@@ -104,6 +105,28 @@ class OfficialSourceArchiveTests(unittest.TestCase):
             path = root / result["snapshotPath"]
             path.write_bytes(payload + b"tampered")
             with self.assertRaisesRegex(ArchiveError, "SHA-256/length mismatch"):
+                verify_archive(root, [source], require_complete=True)
+
+    def test_verifier_rejects_non_content_addressed_lock_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {
+                "id": "DOF_RFA_2026",
+                "authority": "DOF",
+                "officialReference": "RFA 2026",
+                "sourceUrl": "https://dof.gob.mx/nota_detalle.php?codigo=5780249&fecha=17/02/2026",
+                "format": "html",
+                "maxBytes": 100000,
+            }
+            payload = b"<!doctype html><html><body>immutable source</body></html>"
+            result = archive_payload(
+                root, source, payload, source["sourceUrl"], "text/html", "2026-12-27T00:00:00Z"
+            )
+            lock_file = root / "snapshots.lock.json"
+            lock = json.loads(lock_file.read_text(encoding="utf-8"))
+            lock["snapshots"][0]["snapshotPath"] = "snapshots/DOF_RFA_2026/renamed.html"
+            lock_file.write_text(json.dumps(lock), encoding="utf-8")
+            with self.assertRaisesRegex(ArchiveError, "content-addressed"):
                 verify_archive(root, [source], require_complete=True)
 
     def test_archive_rejects_wrong_document_signature_and_content_type(self):
