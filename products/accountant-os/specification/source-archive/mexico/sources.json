@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "archiveId": "MX-FISCAL-OFFICIAL-SOURCES",
-  "asOfDate": "2026-12-26",
-  "description": "Official SAT, DOF and INEGI source references for NODALTRA Accountant OS Mexico 2026-2027 fiscal packs. The downloaded files are evidence snapshots, not professional legal approval.",
+  "asOfDate": "2026-12-27",
+  "description": "Official SAT, DOF and INEGI source references for NODALTRA Accountant OS Mexico 2026-2027 fiscal packs. Snapshots are evidence of retrieved bytes, not legal approval.",
   "sources": [
     {
       "id": "SAT_RMF_2026_INDEX",
@@ -101,6 +101,29 @@
       "format": "pdf",
       "maxBytes": 5000000,
       "apiBindingRequired": false
+    },
+    {
+      "id": "SAT_RMF_2026_BASE",
+      "authority": "Servicio de Administración Tributaria / Secretaría de Hacienda y Crédito Público",
+      "officialReference": "Resolución Miscelánea Fiscal para 2026, DOF 2025-12-28; includes transitory Décimo Quinto and rules 3.13.32/3.13.33",
+      "publicationDate": "2025-12-28",
+      "effectiveFrom": "2026-01-01",
+      "sourceUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf",
+      "format": "pdf",
+      "maxBytes": 12000000,
+      "apiBindingRequired": false
+    },
+    {
+      "id": "SAT_RMF_NORMATIVITY_HOME",
+      "authority": "Servicio de Administración Tributaria",
+      "officialReference": "Official RMF, RGCE and RFA normativity landing page; monitored for publication-cycle changes",
+      "publicationDate": null,
+      "observedAt": "2026-12-27",
+      "sourceUrl": "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/",
+      "format": "html",
+      "maxBytes": 5000000,
+      "apiBindingRequired": false,
+      "monitorOnly": true
     }
   ]
 }
