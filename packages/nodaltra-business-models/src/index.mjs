@@ -278,7 +278,7 @@ function validateSettings(settings, selectedModules) {
     throw fail("INVALID_INVENTORY_MODE", "El modo de inventario no es válido.");
   }
   if (inventoryMode === "goods" || inventoryMode === "mixed") {
-    throw fail("INVENTORY_MODE_NOT_IMPLEMENTED", "El ledger disponible actualmente controla ingredientes y recetas. Mercancía y operación mixta siguen en desarrollo.", 403);
+    throw fail("INVENTORY_MODE_NOT_IMPLEMENTED", "El ledger Agro de mercancía, lotes y existencias sigue en desarrollo. Mantén inventoryMode en none hasta su liberación.", 403);
   }
 
   return { currencyCode, timeZone, channels: [...channels].sort(), inventoryMode };
