@@ -108,7 +108,7 @@ def sniff_document(payload: bytes, expected_format: str) -> str:
         if not payload.startswith(b"%PDF-"):
             raise ArchiveError("Expected a PDF signature, received different content.")
         return "pdf"
-    prefix = payload[:32768].lstrip(b"\\xef\\xbb\\xbf \\r\\n\\t").lower()
+    prefix = payload[:32768].lstrip(b"\xef\xbb\xbf \r\n\t").lower()
     if b"<html" not in prefix and b"<!doctype html" not in prefix and b"<head" not in prefix:
         raise ArchiveError("Expected an HTML document signature, received different content.")
     return "html"
