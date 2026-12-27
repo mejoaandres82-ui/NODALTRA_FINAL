@@ -30,7 +30,7 @@ La ejecución automática comienza cuando cambia el archivador, el workflow o su
 3. Calcula SHA-256 de los bytes originales.
 4. Guarda cada versión como `snapshots/<SOURCE_ID>/<SHA256>.<pdf|html>`.
 5. Añade una entrada al archivo `snapshots.lock.json`; nunca sobrescribe snapshots anteriores.
-6. Verifica de nuevo los bytes y publica un branch de snapshots para revisión. El branch contiene los documentos y `snapshots.lock.json`; debe abrirse como PR separado antes de integrar los bytes al repositorio.
+6. Verifica de nuevo los bytes, publica un branch de snapshots y abre automáticamente un PR contra `main`. Los bytes no se integran hasta que el PR sea revisado y pase las validaciones disponibles.
 
 Un cambio de contenido genera un nuevo archivo por hash; los snapshots previos se conservan. Volver a descargar exactamente los mismos bytes es idempotente.
 
@@ -61,7 +61,7 @@ El lock mantiene `legalVerificationStatus=pending_independent_professional_revie
 
 ## Estado de captura al 27-12-2026
 
-El lock base contiene ocho snapshots verificados. El manifiesto añade LIF 2026 y UMA 2025 como fuentes con `apiBindingRequired=false`; hasta su captura, el validador permite que permanezcan ausentes del lock y no las expone en los módulos API. La siguiente captura debe completar las doce fuentes. El archivo RMF 2026 base es necesario para revisar el transitorio Décimo Quinto y las reglas 3.13.32/3.13.33; el índice SAT general sirve como punto de detección de un posible paquete RMF 2027. Ninguna de esas entradas se enlaza aún a la API. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
+El branch de revisión contiene 14 snapshots para 10 fuentes únicas. Las capturas nuevas de LIF 2026 y UMA 2025 ya están incluidas. El manifiesto amplía el total a doce fuentes y deja dos capturas pendientes: RMF 2026 base (transitorio Décimo Quinto y reglas 3.13.32/3.13.33) e índice general SAT para detectar el ciclo RMF 2027. Las cuatro fuentes opcionales siguen con `apiBindingRequired=false` y ninguna se enlaza aún a la API. El estado legal del lock permanece `pending_independent_professional_review`; ningún candidato fiscal se activa por esta captura.
 
 
 ## Publicaciones nuevas y revisión fiscal 2027
