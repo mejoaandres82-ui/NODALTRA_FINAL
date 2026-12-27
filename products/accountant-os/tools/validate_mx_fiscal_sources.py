@@ -60,7 +60,7 @@ def main() -> int:
         fail("Official source ids differ: " + ", ".join(sorted(set(ids) ^ EXPECTED_SOURCE_IDS)))
 
     modules = [path.read_text(encoding="utf-8") for path in MODULES]
-    code = "\\n".join(modules)
+    code = "\n".join(modules)
     for source in sources:
         source_id = source["id"]
         url = source["sourceUrl"]
@@ -70,11 +70,11 @@ def main() -> int:
             port = parsed.port
         except ValueError:
             fail(f"Invalid port in source URL for {source_id}.")
-        if parsed.scheme != "https" or host not in ALLOWED_HOSTS or port is not None \\
+        if parsed.scheme != "https" or host not in ALLOWED_HOSTS or port is not None \
                 or parsed.username is not None or parsed.password is not None or parsed.fragment:
             fail(f"Non-official, non-HTTPS or unsafe URL for {source_id}.")
         url_pattern = re.compile(
-            r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
+            r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
         )
         url_matches = url_pattern.findall(code)
         if len(url_matches) != 1 or url_matches[0] != url:
@@ -100,16 +100,16 @@ def main() -> int:
             if snapshot is None:
                 fail(f"No archived snapshot is available for API source {source_id}.")
             binding_pattern = re.compile(
-                r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
-                r'[\\s\\S]{0,600}?snapshotSha256:\\s*"([a-f0-9]{64})"'
-                r'[\\s\\S]{0,240}?snapshotPath:\\s*"([^"]+)"'
-                r'[\\s\\S]{0,240}?snapshotRetrievedAtUtc:\\s*"([^"]+)"'
+                r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
+                r'[\s\S]{0,600}?snapshotSha256:\s*"([a-f0-9]{64})"'
+                r'[\s\S]{0,240}?snapshotPath:\s*"([^"]+)"'
+                r'[\s\S]{0,240}?snapshotRetrievedAtUtc:\s*"([^"]+)"'
             )
             matches = binding_pattern.findall(code)
             if len(matches) != 1:
                 fail(f"TypeScript source snapshot binding is missing or ambiguous for {source_id}.")
             bound_url, digest, snapshot_path, retrieved_at = matches[0]
-            if bound_url != snapshot.get("sourceUrl") or digest != snapshot.get("sha256") \\
+            if bound_url != snapshot.get("sourceUrl") or digest != snapshot.get("sha256") \
                     or snapshot_path != snapshot.get("snapshotPath") or retrieved_at != snapshot.get("retrievedAtUtc"):
                 fail(f"TypeScript source snapshot binding differs from SHA-256 lock for {source_id}.")
         print("API_SOURCE_BINDINGS=PASS")
