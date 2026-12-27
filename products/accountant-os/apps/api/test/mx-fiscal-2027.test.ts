@@ -114,13 +114,20 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
     firstPaymentReceivedDate: "2027-01-10",
     optionNoticeFiledDate: "2027-01-30",
     taxRegime: "PF_RESICO_113E" as const,
-    annualIncomeEffectivelyReceivedCents: 400_000_000,
     annualTangibleImportValueCents: 100_000_000,
     taxableAmountsCollectedCents: 10_000_000,
     ordinaryVatNetPayableAfterOrdinaryCreditsCents: 1_600_000,
     inputVatPaidOrTransferredCents: 900_000,
     vatWithheldDuringMonthCents: 100_000,
   };
+
+  it("requires the first collection to belong to fiscal year 2027", () => {
+    expect(() => previewLif2027VatOption({
+      ...base,
+      firstPaymentReceivedDate: "2026-12-31",
+      optionNoticeFiledDate: "2027-01-10"
+    })).toThrow(/fiscal year 2027/);
+  });
 
   it("calculates the 30-calendar-day notice deadline from the first collection", () => {
     expect(lif2027VatOptionNoticeDeadline("2027-01-10")).toBe("2027-02-09");
@@ -146,14 +153,21 @@ describe("LIF 2027 optional 7% RESICO VAT preview", () => {
     expect(result.taxElectionPerformed).toBe(false);
   });
 
-  it("does not produce a 7% result if the taxpayer exceeds its income or import threshold", () => {
-    const result = previewLif2027VatOption({
+  it("applies the separate annual tangible-import limit referenced by the confirmed RESICO chapter", () => {
+    const pfResult = previewLif2027VatOption({
       ...base,
-      annualIncomeEffectivelyReceivedCents: 500_000_001
+      annualTangibleImportValueCents: 500_000_001
     });
-    expect(result.potentiallyEligible).toBe(false);
-    expect(result.estimatedDefinitiveVatAfterWithheldCents).toBe(null);
-    expect(result.route).toBe("ordinary_vat_calculation_and_professional_review");
+    expect(pfResult.potentiallyEligible).toBe(false);
+    expect(pfResult.estimatedDefinitiveVatAfterWithheldCents).toBe(null);
+
+    const pmResult = previewLif2027VatOption({
+      ...base,
+      taxRegime: "PM_RESICO_206",
+      annualTangibleImportValueCents: 5_000_000_001
+    });
+    expect(pmResult.potentiallyEligible).toBe(false);
+    expect(pmResult.estimatedDefinitiveVatAfterWithheldCents).toBe(null);
   });
 
   it("does not calculate unless eligibility, election, notice and full-month conditions are confirmed", () => {
