@@ -253,7 +253,7 @@ async function loadTab(){
    const items=inventory.items||[],movements=inventory.recentMovements||[],products=catalog.items||[];
    const ingredientOptions=items.map(i=>'<option value="'+esc(i.ingredientId)+'">'+esc(i.name)+' · '+esc(i.baseUnit)+'</option>').join("");
    const productOptions=products.map(i=>'<option value="'+esc(i.productId)+'">'+esc(i.name)+'</option>').join("");
-   const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.sku)+'</small></td><td>'+esc(i.quantity)+' '+esc(i.baseUnit)+(i.lowStock?' <span class="status cancelled">Reponer</span>':'')+'</td><td>'+money(i.averageUnitCostMinor||0)+'</td><td>'+date(i.updatedAt)+'</td></tr>').join("");
+   const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.category||"Otros")+' · '+esc(i.productId)+'</small></td><td>'+money(i.priceMinor,i.currency)+'</td><td><span class="status '+(i.status==="active"?"ready":"cancelled")+'">'+(i.status==="active"?"Activo":"Inactivo")+'</span></td><td>'+esc(i.catalogVersion)+'</td><td>'+(canManage&&mode==="manual"?'<button class="text-link" data-catalog-edit="'+esc(i.productId)+'" data-name="'+esc(i.name)+'" data-category="'+esc(i.category||"Otros")+'" data-description="'+esc(i.description||"")+'" data-price="'+Number(i.priceMinor)+'" data-currency="'+esc(i.currency)+'" data-status="'+esc(i.status)+'" data-catalog-version="'+esc(i.catalogVersion)+'">Editar</button>':"")+'</td></tr>').join("");
    const movementRows=movements.map(m=>'<tr><td>'+esc(({receipt:"Recepción",adjustment:"Ajuste",waste:"Merma",order_consumption:"Consumo por orden",reversal:"Reversión"}[m.movementType]||m.movementType))+'</td><td>'+esc(m.ingredientName||m.ingredientId)+'</td><td class="'+(String(m.quantityDelta).startsWith("-")?"danger-text":"")+'">'+esc(m.quantityDelta)+'</td><td>'+date(m.occurredAt)+'</td></tr>').join("");
    page.innerHTML=heading("CONTROL DE EXISTENCIAS","Inventario","Existencias, recetas y consumo automático al aceptar pedidos.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
     '<section class="stats">'+stat("Ingredientes",items.length,"Insumos registrados","◈")+stat("Por reponer",items.filter(i=>i.lowStock).length,"Debajo del punto mínimo","!")+stat("Movimientos",movements.length,"Últimos registros","↕")+'</section>'+
@@ -562,8 +562,10 @@ root.addEventListener("click",async event=>{
   const priceText=prompt("Precio en pesos",String(Number(editCatalog.dataset.price)/100));if(priceText===null)return;
   const price=Number(priceText);
   if(!name.trim()||!Number.isFinite(price)||price<0||Math.round(price*100)>Number.MAX_SAFE_INTEGER){toast("Nombre o precio inválido.",true);return;}
+  const category=prompt("Categoría del producto",editCatalog.dataset.category||"Otros");if(category===null)return;
+  const description=prompt("Descripción del producto",editCatalog.dataset.description||"");if(description===null)return;
   const status=confirm("¿Mantener el producto activo? Aceptar = activo; Cancelar = inactivo.")?"active":"inactive";
-  try{await api("/api/catalog/items/"+encodeURIComponent(editCatalog.dataset.catalogEdit),{method:"PUT",body:JSON.stringify({name:name.trim(),priceMinor:Math.round(price*100),currency:editCatalog.dataset.currency,status,expectedCatalogVersion:editCatalog.dataset.catalogVersion})});toast("Producto actualizado.");await loadTab();}
+  try{await api("/api/catalog/items/"+encodeURIComponent(editCatalog.dataset.catalogEdit),{method:"PUT",body:JSON.stringify({name:name.trim(),category:category.trim(),description,priceMinor:Math.round(price*100),currency:editCatalog.dataset.currency,status,expectedCatalogVersion:editCatalog.dataset.catalogVersion})});toast("Producto actualizado.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
  const accept=event.target.closest("[data-accept]");if(accept)await acceptOrder(accept);
