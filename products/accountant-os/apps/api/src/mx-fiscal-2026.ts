@@ -98,7 +98,7 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveFrom: null,
     effectiveTo: null,
     applicableFiscalPeriod: null,
-    url: "https://www.dof.gob.mx/nota_detalle.php?codigo=5772358&fecha=07/11/2025",
+    url: "https://dof.gob.mx/nota_detalle.php?codigo=5772358&fecha=07/11/2025",
     sourceStatus: "official_reference_located_snapshot_pending",
     notes: [
       "The decree amends/adds multiple provisions, including 17-H, 17-H Bis, 29-A, 29-A Bis, 30-B, 42, 49 Bis, 59, 81-84, 103-105, 113 Bis, 115 Ter and 141.",
