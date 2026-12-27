@@ -56,7 +56,7 @@ RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'nodaltra_business_model_profile_revisions is append-only'
     USING ERRCODE = '55000';
-END $$;
+END; $;
 DROP TRIGGER IF EXISTS nodaltra_business_model_profile_revisions_immutable
   ON public.nodaltra_business_model_profile_revisions;
 CREATE TRIGGER nodaltra_business_model_profile_revisions_immutable
