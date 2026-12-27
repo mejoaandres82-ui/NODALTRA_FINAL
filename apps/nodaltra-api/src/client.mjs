@@ -219,9 +219,10 @@ async function loadTab(){
    const {mountFlowExplorer}=await import("./flow-explorer/mount.jsx");
    const mountPoint=$("#flow-explorer-root");
    if(!mountPoint)return;
-   state.flowUnmount=mountFlowExplorer(mountPoint,({view,limit,eventType})=>{
+   state.flowUnmount=mountFlowExplorer(mountPoint,({view,limit,sourceSystem,flowKey})=>{
     const query=new URLSearchParams({view,limit:String(limit)});
-    if(eventType)query.set("eventType",eventType);
+    if(sourceSystem)query.set("sourceSystem",sourceSystem);
+    if(flowKey)query.set("flowKey",flowKey);
     return api("/api/ops/flow-events?"+query.toString());
    });
    $("#updated-at").textContent="Trazabilidad · actualización cada 15 s";

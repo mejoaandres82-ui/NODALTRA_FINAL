@@ -151,6 +151,37 @@ INSERT INTO audit.audit_events (
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31','{}'::jsonb
 );
 
+INSERT INTO security.events (
+  id,organization_id,actor_type,actor_id,event_type,severity,outcome,object_ref,trace_id,metadata
+) VALUES (
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','user',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01','FLOW_OBSERVABILITY_TEST',
+  'INFO','SUCCESS','synthetic-test-object',
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31','{}'::jsonb
+);
+
+DO $flow_test$
+DECLARE v_event_ref uuid; v_flow_run_ref uuid;
+BEGIN
+  SELECT er.event_ref,fr.flow_run_id INTO v_event_ref,v_flow_run_ref
+  FROM security.flow_event_refs er
+  JOIN security.flow_run_refs fr
+    ON fr.organization_id=er.organization_id AND fr.trace_id=er.trace_id
+  WHERE er.organization_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    AND er.source_event_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32';
+  IF v_event_ref IS NULL OR v_flow_run_ref IS NULL THEN
+    RAISE EXCEPTION 'Security events must create a random event reference and trace reference';
+  END IF;
+  IF v_event_ref='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32'::uuid THEN
+    RAISE EXCEPTION 'Flow event reference must not expose the source security event ID';
+  END IF;
+  IF v_flow_run_ref='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31'::uuid THEN
+    RAISE EXCEPTION 'Flow run reference must not expose the source trace ID';
+  END IF;
+END
+$flow_test$;
+
 COMMIT;
 
 -- Client One is restricted to its own checklist rows and invitation in the same tenant.
@@ -269,6 +300,14 @@ BEGIN
     FROM documents.external_references
    WHERE organization_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid;
   IF v_count <> 0 THEN RAISE EXCEPTION 'Tenant B can read Tenant A external document references'; END IF;
+  SELECT count(*) INTO v_count
+    FROM security.flow_event_refs
+   WHERE organization_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'Tenant B can read Tenant A flow event references'; END IF;
+  SELECT count(*) INTO v_count
+    FROM security.flow_run_refs
+   WHERE organization_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'Tenant B can read Tenant A flow run references'; END IF;
 
   INSERT INTO documents.external_references (
    id,organization_id,legal_entity_id,document_type,source_provider,source_url,display_name,status,

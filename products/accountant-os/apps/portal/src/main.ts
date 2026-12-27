@@ -11,6 +11,8 @@ import {
   reviewClientTask,
   getInAppNotifications,
   markInAppNotificationRead,
+  getFlowEvents,
+  type FlowEvent,
   type InAppNotification,
   type ClientTask,
   type AccountingDocument,
@@ -39,6 +41,10 @@ let inAppNotifications: InAppNotification[] = [];
 let unreadNotificationCount = 0;
 let activeOrganizationRole = "";
 let invitationAcceptedNotice = "";
+let flowEvents: FlowEvent[] = [];
+let selectedFlowRunId = "";
+let flowView: "mine" | "organization" = "mine";
+let flowRefreshTimer: number | undefined;
 const pendingInviteKey = "nodaltra:pending-client-invite";
 const inviteFromUrl = new URLSearchParams(window.location.search).get("invite");
 if (inviteFromUrl && /^[0-9a-f]{64}$/i.test(inviteFromUrl)) {
@@ -133,6 +139,7 @@ function renderAppShell(userLabel: string): void {
         <div class="nav-group">
           <div class="nav-item nav-item--active"><span>▦</span> Resumen</div>
           <div class="nav-item"><span>▤</span> Documentos <span class="nav-count" id="nav-doc-count">0</span></div>
+          <button id="nav-flows" class="nav-item nav-item--button" type="button"><span>⌘</span> Flujos de datos</button>
           <div class="nav-item nav-item--muted"><span>◷</span> Obligaciones <small>próximamente</small></div>
           <div class="nav-item nav-item--muted"><span>⌁</span> Conciliaciones <small>próximamente</small></div>
         </div>
@@ -212,6 +219,20 @@ function renderAppShell(userLabel: string): void {
             <div class="empty-state" id="empty-state" hidden><span>▤</span><strong>No hay documentos en esta vista</strong><p>Las referencias registradas por la empresa aparecerán aquí.</p></div>
             <div class="table-footer"><span id="pagination-label">Mostrando 0 elementos</span><button id="load-more" class="button button--secondary button--small" hidden>Ver más</button></div>
           </section>
+          <section class="documents-panel flow-accountant-panel" id="flow-explorer-panel" hidden>
+            <div class="panel-heading">
+              <div><p class="eyebrow">OBSERVABILIDAD / AUDITORÍA</p><h2>Flujos de Accountant</h2><p class="muted">Recepción, revisión y procesos de incorporación registrados por el sistema.</p></div>
+              <div class="flow-accountant-actions">
+                <label for="accountant-flow-view">Ámbito</label>
+                <select id="accountant-flow-view"><option value="mine">Mi actividad</option><option value="organization">Toda la organización</option></select>
+                <button id="refresh-accountant-flows" class="button button--secondary">↻ Actualizar</button>
+              </div>
+            </div>
+            <div class="flow-accountant-summary"><span id="accountant-flow-count">0 etapas</span><span id="accountant-flow-updated">Sin sincronizar</span></div>
+            <div id="accountant-flow-runs" class="flow-accountant-runs"></div>
+            <div id="accountant-flow-diagram" class="flow-accountant-diagram"><div class="empty-state">Selecciona un recorrido para consultar sus etapas.</div></div>
+            <div id="accountant-flow-inspector" class="flow-accountant-inspector" aria-live="polite">Selecciona una etapa para consultar su estado.</div>
+          </section>
           <p class="compliance-note">Accountant OS registra referencias a archivos gestionados por el cliente. No copia, almacena, descarga ni escanea esos archivos; el contador debe verificar que su acceso esté autorizado.</p>
         </section>
       </main>
@@ -224,11 +245,34 @@ function renderAppShell(userLabel: string): void {
   const label = root!.querySelector<HTMLSpanElement>("#user-label");
   if (label) label.textContent = userLabel;
   root!.querySelector<HTMLButtonElement>("#sign-out")?.addEventListener("click", async () => {
+    if (flowRefreshTimer !== undefined) window.clearInterval(flowRefreshTimer);
     try { await signOut(); } catch (error) { setMessage(errorMessage(error), "error"); }
   });
   root!.querySelector<HTMLButtonElement>("#refresh-documents")?.addEventListener("click", () => void loadDocuments(false));
   root!.querySelector<HTMLButtonElement>("#refresh-client-tasks")?.addEventListener("click", () => void loadClientTasks());
   root!.querySelector<HTMLButtonElement>("#refresh-notifications")?.addEventListener("click", () => void loadInAppNotifications(true));
+  root!.querySelector<HTMLButtonElement>("#nav-flows")?.addEventListener("click", () => {
+    const panel = root!.querySelector<HTMLElement>("#flow-explorer-panel");
+    if (panel) { panel.hidden = false; panel.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    void loadAccountantFlows();
+  });
+  root!.querySelector<HTMLButtonElement>("#refresh-accountant-flows")?.addEventListener("click", () => void loadAccountantFlows());
+  root!.querySelector<HTMLSelectElement>("#accountant-flow-view")?.addEventListener("change", (event) => {
+    flowView = (event.currentTarget as HTMLSelectElement).value === "organization" ? "organization" : "mine";
+    void loadAccountantFlows();
+  });
+  root!.querySelector<HTMLDivElement>("#accountant-flow-runs")?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-flow-run]");
+    if (!button) return;
+    selectedFlowRunId = button.dataset.flowRun ?? "";
+    renderAccountantFlows();
+  });
+  root!.querySelector<HTMLDivElement>("#accountant-flow-diagram")?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-flow-event]");
+    if (!button) return;
+    renderAccountantFlowInspector(button.dataset.flowEvent ?? "");
+  });
+
   root!.querySelector<HTMLFormElement>("#client-invite-form")?.addEventListener("submit", onCreateClientInvitation);
   root!.querySelector<HTMLSelectElement>("#task-select")?.addEventListener("change", onTaskSelected);
   root!.querySelector<HTMLButtonElement>("#close-detail")?.addEventListener("click", closeDetail);
@@ -237,6 +281,7 @@ function renderAppShell(userLabel: string): void {
     activeOrganizationRole = organizations.find((org) => org.id === activeOrganizationId)?.role ?? "";
     configureRoleVisibility();
     void loadOrganization();
+    if (!root!.querySelector<HTMLElement>("#flow-explorer-panel")?.hidden) void loadAccountantFlows();
   });
   root!.querySelector<HTMLSelectElement>("#entity-select")?.addEventListener("change", (event) => {
     activeEntityId = (event.currentTarget as HTMLSelectElement).value;
@@ -264,6 +309,92 @@ function fillSelect(select: HTMLSelectElement, values: Array<{ value: string; la
     option.value = item.value;
     select.append(option);
   }
+}
+
+function escapeFlowHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[character] ?? character));
+}
+function accountantFlowLabel(value: string): string {
+  return value.replace(/[._-]+/g, " ").replace(/\b\w/g, character => character.toUpperCase());
+}
+function groupedAccountantFlows(): Array<{ flowRunId: string; flowKey: string; events: FlowEvent[] }> {
+  const groups = new Map<string, { flowRunId: string; flowKey: string; events: FlowEvent[] }>();
+  for (const event of flowEvents) {
+    const group = groups.get(event.flowRunId);
+    if (group) group.events.push(event);
+    else groups.set(event.flowRunId, { flowRunId: event.flowRunId, flowKey: event.flowKey, events: [event] });
+  }
+  return [...groups.values()].map(group => ({ ...group, events: group.events.sort((a,b) => a.sequence-b.sequence) }))
+    .sort((a,b) => String(b.events.at(-1)?.occurredAt ?? "").localeCompare(String(a.events.at(-1)?.occurredAt ?? "")));
+}
+async function loadAccountantFlows(): Promise<void> {
+  if (!activeOrganizationId) { setMessage("Selecciona una organización para consultar sus flujos.", "info"); return; }
+  const panel = root!.querySelector<HTMLElement>("#flow-explorer-panel");
+  const list = root!.querySelector<HTMLDivElement>("#accountant-flow-runs");
+  if (list) list.textContent = "Consultando eventos del ámbito autorizado…";
+  const view = root!.querySelector<HTMLSelectElement>("#accountant-flow-view");
+  if (view) view.value = flowView;
+  try {
+    flowEvents = await getFlowEvents(accessToken, activeOrganizationId, flowView, 150);
+    const groups = groupedAccountantFlows();
+    if (!groups.some(group => group.flowRunId === selectedFlowRunId)) selectedFlowRunId = groups[0]?.flowRunId ?? "";
+    renderAccountantFlows();
+    const updated = root!.querySelector<HTMLSpanElement>("#accountant-flow-updated");
+    if (updated) updated.textContent = "Actualizado " + new Intl.DateTimeFormat("es-MX", { timeStyle: "short" }).format(new Date());
+  } catch (error) {
+    flowEvents = []; selectedFlowRunId = ""; renderAccountantFlows();
+    const diagram = root!.querySelector<HTMLDivElement>("#accountant-flow-diagram");
+    if (diagram) diagram.textContent = errorMessage(error);
+  }
+  if (flowRefreshTimer !== undefined) window.clearInterval(flowRefreshTimer);
+  flowRefreshTimer = window.setInterval(() => {
+    if (document.visibilityState === "visible" && panel && !panel.hidden) void loadAccountantFlows();
+  }, 15000);
+}
+function renderAccountantFlows(): void {
+  const groups = groupedAccountantFlows();
+  const count = root!.querySelector<HTMLSpanElement>("#accountant-flow-count");
+  if (count) count.textContent = flowEvents.length + " etapas · " + groups.length + " recorridos";
+  const runList = root!.querySelector<HTMLDivElement>("#accountant-flow-runs");
+  if (runList) {
+    runList.innerHTML = groups.map(group => {
+      const last = group.events.at(-1)!;
+      return '<button type="button" class="flow-accountant-run ' + (group.flowRunId === selectedFlowRunId ? "is-selected" : "") +
+        '" data-flow-run="' + escapeFlowHtml(group.flowRunId) + '" aria-pressed="' + (group.flowRunId === selectedFlowRunId ? "true" : "false") + '">' +
+        '<strong>' + escapeFlowHtml(accountantFlowLabel(group.flowKey)) + '</strong>' +
+        '<small>' + group.events.length + ' etapas · ' + escapeFlowHtml(new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(new Date(last.occurredAt))) + '</small></button>';
+    }).join("") || '<div class="empty-state">Todavía no hay etapas de Accountant para este ámbito.</div>';
+  }
+  const diagram = root!.querySelector<HTMLDivElement>("#accountant-flow-diagram");
+  if (!diagram) return;
+  const selected = groups.find(group => group.flowRunId === selectedFlowRunId);
+  if (!selected) {
+    diagram.innerHTML = '<div class="empty-state">Cuando una operación genere eventos auditables, aparecerá aquí su recorrido.</div>';
+    const inspector = root!.querySelector<HTMLDivElement>("#accountant-flow-inspector");
+    if (inspector) inspector.textContent = "No hay una etapa seleccionada.";
+    return;
+  }
+  diagram.innerHTML = '<div class="flow-accountant-track">' + selected.events.map((event,index) => {
+    const stateClass = event.outcome === "succeeded" ? "success" : event.outcome === "waiting" ? "waiting" : event.outcome === "review_required" ? "review" : "error";
+    return (index ? '<span class="flow-accountant-connector" aria-hidden="true">→</span>' : "") +
+      '<button type="button" class="flow-accountant-stage ' + stateClass + '" data-flow-event="' + escapeFlowHtml(event.eventId) + '">' +
+      '<small>' + String(index+1).padStart(2,"0") + ' / ' + escapeFlowHtml(event.sourceSystem.toUpperCase()) + '</small>' +
+      '<strong>' + escapeFlowHtml(accountantFlowLabel(event.stageKey)) + '</strong>' +
+      '<em>' + escapeFlowHtml(event.outcome.replace(/_/g," ")) + '</em></button>';
+  }).join("") + '</div>';
+  renderAccountantFlowInspector(selected.events.at(-1)!.eventId);
+}
+function renderAccountantFlowInspector(eventId: string): void {
+  const event = flowEvents.find(item => item.eventId === eventId);
+  const inspector = root!.querySelector<HTMLDivElement>("#accountant-flow-inspector");
+  if (!inspector || !event) return;
+  inspector.innerHTML = '<span class="eyebrow">INSPECTOR DE ETAPA</span><strong>' +
+    escapeFlowHtml(accountantFlowLabel(event.stageKey)) + '</strong><p>Resultado observado: ' +
+    escapeFlowHtml(event.outcome.replace(/_/g," ")) + '</p><small>' +
+    escapeFlowHtml(new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(new Date(event.occurredAt))) +
+    ' · etapa ' + event.sequence + '</small>';
 }
 
 async function loadOrganizations(): Promise<void> {

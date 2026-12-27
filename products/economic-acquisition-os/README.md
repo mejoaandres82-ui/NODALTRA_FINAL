@@ -58,3 +58,10 @@ All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`.
 5. Website enrichment, deduplication and matching.
 6. Consent-aware demo, affiliation and follow-up workflows.
 7. Campaign analytics and controlled expansion beyond Querétaro.
+
+
+## Trazabilidad de procesos
+
+El feed de procesos persiste etapas de descubrimiento, alta y cualificación de productores, proveedores y aliados; evaluación de IA con revisión humana; y tareas operativas. El segmento de restaurantes no genera etapas en este mapa. Las referencias y los datos de contacto no se incluyen en el feed.
+
+Para instalaciones nuevas, la creación de `sql/schema.sql` incluye la tabla y sus triggers. Para una base ya existente, aplicar una sola vez `sql/migrations/001_flow_observability.sql` con el rol de migración autorizado. El endpoint requiere el mismo `ADMIN_TOKEN` que el resto del workspace. No atribuye acciones a una persona: el runtime actual usa una credencial compartida, no identidad multiusuario.

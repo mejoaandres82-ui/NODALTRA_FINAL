@@ -1,0 +1,8 @@
+{
+  "name":"@nodaltra/flow-contract",
+  "version":"1.0.0",
+  "private":true,
+  "type":"module",
+  "exports":{".":"./src/index.mjs","./schema":"./flow-event.schema.json"},
+  "scripts":{"test":"node --test"}
+}

@@ -1,507 +1,210 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ReactFlow,
-  Background,
-  Controls,
-  MiniMap,
-  Handle,
-  Position,
-  MarkerType
-} from "@xyflow/react";
+import React,{useCallback,useEffect,useMemo,useState} from "react";
+import {ReactFlow,Background,Controls,MiniMap,Handle,Position,MarkerType} from "@xyflow/react";
 import * as dagre from "@dagrejs/dagre";
 import "@xyflow/react/dist/style.css";
 import "./flow-explorer.css";
 
-const statusMeta = {
-  done: { label: "Completado", tone: "done" },
-  waiting: { label: "En espera", tone: "waiting" },
-  active: { label: "En proceso", tone: "active" },
-  active: { label: "En proceso", tone: "active" },
-  warning: { label: "Reintento", tone: "warning" },
-  error: { label: "Atención requerida", tone: "error" },
-  skipped: { label: "Ruta no tomada", tone: "skipped" },
-  muted: { label: "Sin registro", tone: "muted" }
+const outcomes={
+  succeeded:{label:"Completado",tone:"done"},
+  waiting:{label:"En espera",tone:"waiting"},
+  review_required:{label:"Revisión humana",tone:"warning"},
+  rejected:{label:"Rechazado",tone:"error"},
+  failed:{label:"Fallido",tone:"error"},
+  blocked:{label:"Bloqueado",tone:"error"},
+  skipped:{label:"No aplicable",tone:"skipped"}
 };
-
-const deliveryMeta = {
-  published: { label: "Publicado", tone: "done" },
-  pending: { label: "En cola", tone: "waiting" },
-  delivering: { label: "En proceso de entrega", tone: "active" },
-  delivering: { label: "En proceso de entrega", tone: "active" },
-  retry_scheduled: { label: "Reintento programado", tone: "warning" },
-  dead_lettered: { label: "En dead letter", tone: "error" },
-  no_outbox: { label: "Sin registro Outbox", tone: "muted" }
+const sourceNames={
+  "nodaltra-core":"NODALTRA Core",
+  "nodaltra-agro":"Agro y pecuario",
+  "nodaltra-economic-network":"Red económica",
+  accountant:"Accountant OS",
+  "economic-acquisition":"Economic Acquisition"
 };
+const formatDate=v=>v?new Intl.DateTimeFormat("es-MX",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v)):"Sin fecha";
+const titleFor=e=>String(e.stageKey||e.eventType||"Etapa").replace(/[._-]+/g," ").replace(/\b\w/g,c=>c.toUpperCase());
 
-const formatDate = value => value
-  ? new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
-  : "Sin registro";
-
-function FlowNode({ data, selected }) {
-  const status = statusMeta[data.status] || statusMeta.muted;
-  return (
-    <div className={"flow-node flow-node--" + status.tone + (selected ? " is-selected" : "")}
-      aria-label={data.label + ". Estado: " + status.label}>
-      <Handle type="target" position={Position.Left} isConnectable={false} />
-      <div className="flow-node__top">
-        <span>{data.overline}</span>
-        <i aria-hidden="true" />
-      </div>
-      <strong>{data.label}</strong>
-      <p>{data.subtitle}</p>
-      <small>{status.label}</small>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
-    </div>
-  );
+function FlowNode({data,selected}){
+  const meta=outcomes[data.outcome]||outcomes.waiting;
+  return <div className={"flow-node flow-node--"+meta.tone+(selected?" is-selected":"")} aria-label={data.title+". "+meta.label}>
+    <Handle type="target" position={Position.Left} isConnectable={false}/>
+    <div className="flow-node__top"><span>{data.overline}</span><i/></div>
+    <strong>{data.title}</strong><p>{data.subtitle}</p><small>{meta.label}</small>
+    <Handle type="source" position={Position.Right} isConnectable={false}/>
+  </div>;
 }
+const nodeTypes={flow:FlowNode};
 
-const nodeTypes = { flow: FlowNode };
-
-function buildGraph(event) {
-  const deliveryStatus = event.deliveryStatus;
-  const branchState = {
-    published: deliveryStatus === "published" ? "done" : "skipped",
-    retry: deliveryStatus === "retry_scheduled" ? "warning" : "skipped",
-    delivering: deliveryStatus === "delivering" ? "active" : "skipped",
-    dead: deliveryStatus === "dead_lettered" ? "error" : "skipped",
-    pending: deliveryStatus === "pending" ? "waiting" : "skipped",
-    untracked: deliveryStatus === "no_outbox" ? "muted" : "skipped"
-  };
-  const hasReceipt = Number(event.consumerAcknowledgements || 0) > 0;
-  const nodes = [
-    {
-      id: "command", width: 226, height: 104, position: { x: 0, y: 0 },
-      data: {
-        overline: "01 / ENTRADA", label: "Comando aceptado",
-        subtitle: event.eventType + " · " + event.aggregateType,
-        status: "done",
-        description: "El backend aceptó el comando y aplicó su operación de dominio. Las solicitudes rechazadas que no generaron un evento no aparecen en esta vista."
-      }
-    },
-    {
-      id: "ledger", width: 226, height: 104, position: { x: 0, y: 0 },
-      data: {
-        overline: "02 / TRAZABILIDAD", label: "Ledger de eventos",
-        subtitle: "Versión " + event.aggregateVersion + " · registro append-only",
-        status: "done",
-        description: "El evento quedó guardado en nodaltra_domain_events. La tabla es inmutable y está protegida por Row-Level Security."
-      }
-    },
-    {
-      id: "outbox", width: 226, height: 104, position: { x: 0, y: 0 },
-      data: {
-        overline: "03 / ENTREGA", label: "Outbox transaccional",
-        subtitle: deliveryMeta[deliveryStatus].label + " · " + event.attempts + " intentos",
-        status: deliveryStatus === "no_outbox" ? "muted" : (deliveryStatus === "delivering" ? "active" : "done"),
-        description: "El Outbox desacopla el guardado del evento de su entrega. La cola mantiene el trabajo pendiente hasta confirmar la publicación o alcanzar la política de reintentos."
-      }
-    },
-    {
-      id: "decision", width: 242, height: 106, position: { x: 0, y: 0 },
-      data: {
-        overline: "04 / CONDICIÓN", label: "Evaluar estado de entrega",
-        subtitle: deliveryMeta[deliveryStatus].label,
-        status: "done",
-        description: "La rama se determina a partir de published_at, locked_until, available_at, attempts y dead_lettered_at del registro real del Outbox. No se infiere a partir de una animación."
-      }
-    },
-    {
-      id: "published", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA A", label: "Publicado",
-        subtitle: event.publishedAt ? formatDate(event.publishedAt) : "Sin fecha",
-        status: branchState.published,
-        description: "El adaptador de entrega confirmó el evento y el Outbox registró published_at."
-      }
-    },
-    {
-      id: "retry", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA B", label: "Reintento programado",
-        subtitle: event.attempts + " intentos registrados",
-        status: branchState.retry,
-        description: "La entrega falló y se programó un nuevo intento con backoff exponencial acotado. El evento permanece durable en la cola."
-      }
-    },
-    {
-      id: "delivering", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA B", label: "En proceso de entrega",
-        subtitle: event.lockedUntil ? "Lease hasta " + formatDate(event.lockedUntil) : "Lease activo",
-        status: branchState.delivering,
-        description: "El worker reclamó el evento y mantiene un lease activo. No debe confundirse con un reintento futuro."
-      }
-    },
-    {
-      id: "dead", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA C", label: "Dead letter",
-        subtitle: event.deadLetteredAt ? formatDate(event.deadLetteredAt) : "No aplica",
-        status: branchState.dead,
-        description: "Se alcanzó el máximo configurado de intentos. Requiere una acción operativa; este visor no reintenta ni modifica el evento."
-      }
-    },
-    {
-      id: "pending", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA D", label: "En cola",
-        subtitle: "Esperando al dispatcher",
-        status: branchState.pending,
-        description: "El evento existe y todavía no está publicado ni tiene un reintento en curso."
-      }
-    },
-    {
-      id: "untracked", width: 190, height: 88, position: { x: 0, y: 0 },
-      data: {
-        overline: "RUTA E", label: "Sin registro Outbox",
-        subtitle: "No se muestra una entrega",
-        status: branchState.untracked,
-        description: "No se encontró un Outbox asociado a este evento. Se muestra como dato no observado, no como un error de entrega confirmado."
-      }
-    },
-    {
-      id: "consumer", width: 226, height: 104, position: { x: 0, y: 0 },
-      data: {
-        overline: "05 / CONSUMIDOR", label: "Acuse en Consumer Inbox",
-        subtitle: hasReceipt
-          ? event.consumerAcknowledgements + " acuse(s) registrado(s)"
-          : "Sin acuse registrado",
-        status: hasReceipt ? "done" : ((deliveryStatus === "published" || deliveryStatus === "delivering") ? "waiting" : "skipped"),
-        description: hasReceipt
-          ? "El consumidor registró la recepción del eventId en nodaltra_consumer_inbox."
-          : "No hay un acuse de Consumer Inbox asociado. La ausencia de acuse se muestra como pendiente de observación, no como prueba de pérdida."
-      }
+function buildGraph(events){
+  const sorted=[...events].sort((a,b)=>Number(a.sequence)-Number(b.sequence)||String(a.occurredAt).localeCompare(String(b.occurredAt)));
+  const nodes=sorted.map((event,index)=>({
+    id:event.eventId,type:"flow",width:216,height:102,
+    data:{
+      overline:String(index+1).padStart(2,"0")+" / "+String(event.sourceSystem||"").toUpperCase(),
+      title:titleFor(event),
+      subtitle:formatDate(event.occurredAt),
+      outcome:event.outcome,
+      description:"Origen: "+(sourceNames[event.sourceSystem]||event.sourceSystem)+".\nFamilia: "+event.flowKey+".\nEtapa: "+event.stageKey+".\nResultado: "+(outcomes[event.outcome]?.label||event.outcome)+"."+(event.deliveryStatus?"\nEntrega: "+event.deliveryStatus+". Intentos: "+Number(event.attempts||0)+".":"") ,
+      event,
+      deliveryStatus:event.deliveryStatus||null,
+      attempts:Number(event.attempts||0)
     }
-  ];
-
-  const edges = [
-    ["command", "ledger", "operación aplicada", true],
-    ["ledger", "outbox", "evento y entrega", true],
-    ["outbox", "decision", "evaluar condición", true],
-    ["decision", "published", "published_at", deliveryStatus === "published"],
-    ["decision", "retry", "available_at > now", deliveryStatus === "retry_scheduled"],
-    ["decision", "delivering", "locked_until > now", deliveryStatus === "delivering"],
-    ["decision", "dead", "dead_lettered_at", deliveryStatus === "dead_lettered"],
-    ["decision", "pending", "sin publicar", deliveryStatus === "pending"],
-    ["decision", "untracked", "sin registro", deliveryStatus === "no_outbox"],
-    ["published", "consumer", "acuse", deliveryStatus === "published"]
-  ];
-
-  const graph = new dagre.graphlib.Graph();
-  graph.setDefaultEdgeLabel(() => ({}));
-  graph.setGraph({ rankdir: "LR", ranksep: 68, nodesep: 34, edgesep: 18, marginx: 22, marginy: 24 });
-  nodes.forEach(node => graph.setNode(node.id, { width: node.width, height: node.height }));
-  edges.forEach(([source, target]) => graph.setEdge(source, target));
-  dagre.layout(graph);
-
-  const laidOutNodes = nodes.map(node => {
-    const point = graph.node(node.id);
-    return {
-      id: node.id,
-      type: "flow",
-      position: { x: point.x - node.width / 2, y: point.y - node.height / 2 },
-      data: node.data,
-      ariaLabel: node.data.label + ". " + (statusMeta[node.data.status] || statusMeta.muted).label,
-      draggable: false,
-      selectable: true,
-      focusable: true
-    };
-  });
-
-  const laidOutEdges = edges.map(([source, target, label, active], index) => ({
-    id: "edge-" + index,
-    source,
-    target,
-    type: "smoothstep",
-    label,
-    animated: Boolean(active && (deliveryStatus === "pending" || deliveryStatus === "retry_scheduled" || deliveryStatus === "delivering")),
-    markerEnd: { type: MarkerType.ArrowClosed, color: active ? "#c69a86" : "#514844" },
-    style: {
-      stroke: active ? "#c69a86" : "#514844",
-      strokeWidth: active ? 2 : 1,
-      opacity: active ? 1 : 0.38
-    },
-    labelStyle: { fill: "#b8aaa2", fontSize: 10 },
-    labelBgStyle: { fill: "#11100f", fillOpacity: 0.92 }
   }));
-
-  return { nodes: laidOutNodes, edges: laidOutEdges };
-}
-
-function FlowExplorer({ loadEvents }) {
-  const [view, setView] = useState("mine");
-  const [eventType, setEventType] = useState("");
-  const [events, setEvents] = useState([]);
-  const [selectedEventId, setSelectedEventId] = useState("");
-  const [selectedNode, setSelectedNode] = useState(null);
-  const [simulation, setSimulation] = useState("actual");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const result = await loadEvents({ view, limit: 80, eventType: "" });
-      const nextEvents = Array.isArray(result?.events) ? result.events : [];
-      setEvents(nextEvents);
-      setSelectedEventId(current =>
-        nextEvents.some(item => item.eventId === current) ? current : (nextEvents[0]?.eventId || "")
-      );
-      setLastUpdated(new Date());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo leer la trazabilidad.");
-    } finally {
-      setLoading(false);
-    }
-  }, [loadEvents, view]);
-
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  const visibleEvents = useMemo(() => eventType ? events.filter(item => item.eventType === eventType) : events, [events, eventType]);
-  const selectedEvent = visibleEvents.find(item => item.eventId === selectedEventId) || null;
-  const effectiveEvent = useMemo(() => {
-    if (!selectedEvent || simulation === "actual") return selectedEvent;
-    const simulated = { ...selectedEvent, deliveryStatus: simulation };
-    if (simulation === "retry_scheduled" || simulation === "dead_lettered") {
-      simulated.attempts = Math.max(2, Number(selectedEvent.attempts || 0));
-      simulated.publishedAt = null;
-      simulated.deadLetteredAt = simulation === "dead_lettered"
-        ? new Date().toISOString()
-        : null;
-      simulated.consumerAcknowledgements = 0;
-    } else if (simulation === "published") {
-      simulated.publishedAt = new Date().toISOString();
-      simulated.deadLetteredAt = null;
-      simulated.consumerAcknowledgements = 1;
-    } else if (simulation === "pending") {
-      simulated.publishedAt = null;
-      simulated.deadLetteredAt = null;
-      simulated.consumerAcknowledgements = 0;
-    }
-    return simulated;
-  }, [selectedEvent, simulation]);
-
-  const graph = useMemo(() => effectiveEvent ? buildGraph(effectiveEvent) : { nodes: [], edges: [] }, [effectiveEvent]);
-  const summary = useMemo(() => visibleEvents.reduce((result, item) => {
-    result.total += 1;
-    result[item.deliveryStatus] = (result[item.deliveryStatus] || 0) + 1;
-    return result;
-  }, { total: 0 }), [visibleEvents]);
-
-  const onNodeClick = useCallback((_, node) => setSelectedNode(node.data), []);
-  const onPaneClick = useCallback(() => setSelectedNode(null), []);
-  const eventTypes = useMemo(
-    () => [...new Set(events.map(item => item.eventType))].sort(),
-    [events]
-  );
-
-  function changeView(nextView) {
-    setSimulation("actual");
-    setSelectedNode(null);
-    setView(nextView);
+  const edges=sorted.slice(1).map((event,index)=>({
+    id:"edge-"+index,source:sorted[index].eventId,target:event.eventId,type:"smoothstep",
+    label:"siguiente etapa",markerEnd:{type:MarkerType.ArrowClosed,color:"#c69a86"},
+    style:{stroke:"#c69a86",strokeWidth:1.8},labelStyle:{fill:"#b8aaa2",fontSize:9},
+    labelBgStyle:{fill:"#11100f",fillOpacity:.92}
+  }));
+  const lastEvent=sorted.at(-1);
+  const deliveryStates={
+    published:{label:"Publicado",outcome:"succeeded"},
+    pending:{label:"En cola",outcome:"waiting"},
+    delivering:{label:"En proceso de entrega",outcome:"waiting"},
+    retry_scheduled:{label:"Reintento programado",outcome:"review_required"},
+    dead_lettered:{label:"Dead letter",outcome:"failed"},
+    no_outbox:{label:"Sin registro Outbox",outcome:"skipped"}
+  };
+  if(lastEvent?.deliveryStatus){
+    const meta=deliveryStates[lastEvent.deliveryStatus]||deliveryStates.no_outbox;
+    const transportId="delivery-"+lastEvent.eventId;
+    nodes.push({
+      id:transportId,type:"flow",width:216,height:102,
+      data:{
+        overline:"TRANSPORTE / OUTBOX",
+        title:meta.label,
+        subtitle:Number(lastEvent.attempts||0)+" intento(s) · "+Number(lastEvent.consumerAcknowledgements||0)+" acuse(s)",
+        outcome:meta.outcome,
+        deliveryStatus:lastEvent.deliveryStatus,
+        attempts:Number(lastEvent.attempts||0),
+        consumerAcknowledgements:Number(lastEvent.consumerAcknowledgements||0),
+        description:"Estado real de entrega derivado de la fila Outbox. Publicar no equivale a recibir: Consumer Inbox registra los acuses por separado."
+      }
+    });
+    edges.push({
+      id:"edge-transport-"+lastEvent.eventId,
+      source:lastEvent.eventId,target:transportId,type:"smoothstep",
+      label:"entrega del evento",markerEnd:{type:MarkerType.ArrowClosed,color:"#c69a86"},
+      style:{stroke:"#c69a86",strokeWidth:1.8},labelStyle:{fill:"#b8aaa2",fontSize:9},
+      labelBgStyle:{fill:"#11100f",fillOpacity:.92}
+    });
   }
-
-  return (
-    <section className="flow-explorer" aria-label="Explorador de flujos de datos">
-      <div className="flow-toolbar">
-        <div className="flow-toolbar__copy">
-          <span className="flow-eyebrow">OBSERVABILIDAD / LEDGER</span>
-          <h2>Mapa de flujo de datos</h2>
-          <p>Entrada, evento durable, entrega y acuse del consumidor. Datos reales del ámbito autorizado.</p>
-        </div>
-        <div className="flow-toolbar__actions">
-          <div className="flow-segment" role="group" aria-label="Ámbito de trazabilidad">
-            <button type="button" className={view === "mine" ? "is-active" : ""}
-              aria-pressed={view === "mine"} onClick={() => changeView("mine")}>Mi actividad</button>
-            <button type="button" className={view === "location" ? "is-active" : ""}
-              aria-pressed={view === "location"} onClick={() => changeView("location")}>Toda la sucursal</button>
-          </div>
-          <button type="button" className="flow-refresh" onClick={() => void refresh()} disabled={loading}>
-            <span aria-hidden="true">↻</span> {loading ? "Actualizando…" : "Actualizar"}
-          </button>
-        </div>
-      </div>
-
-      <div className="flow-filter-row">
-        <label>
-          <span>TIPO DE EVENTO</span>
-          <select value={eventType} onChange={event => setEventType(event.target.value)}>
-            <option value="">Todos los eventos</option>
-            {eventTypes.map(type => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>ESCENARIO VISUAL</span>
-          <select value={simulation} onChange={event => setSimulation(event.target.value)} disabled={!selectedEvent}>
-            <option value="actual">Estado real</option>
-            <option value="pending">Simular cola pendiente</option>
-            <option value="published">Simular publicación y acuse</option>
-            <option value="retry_scheduled">Simular reintento</option>
-            <option value="dead_lettered">Simular dead letter</option>
-          </select>
-        </label>
-        <div className="flow-last-updated">
-          <i aria-hidden="true" />
-          {lastUpdated ? "Sincronizado " + formatDate(lastUpdated) : "Sin sincronizar"}
-        </div>
-      </div>
-
-      {simulation !== "actual" && (
-        <div className="flow-simulation" role="status">
-          <strong>SIMULACIÓN LOCAL</strong>
-          <span>El escenario modifica únicamente este diagrama. No escribe en PostgreSQL ni ejecuta comandos.</span>
-          <button type="button" onClick={() => setSimulation("actual")}>Volver a datos reales</button>
-        </div>
-      )}
-
-      <div className="flow-metrics" aria-label="Resumen de eventos cargados">
-        <div><span>EVENTOS EN VISTA</span><strong>{summary.total}</strong></div>
-        <div><span>EN COLA</span><strong>{summary.pending || 0}</strong></div>
-        <div><span>EN PROCESO</span><strong>{summary.delivering || 0}</strong></div>
-        <div><span>REINTENTOS</span><strong>{summary.retry_scheduled || 0}</strong></div>
-        <div><span>DEAD LETTER</span><strong>{summary.dead_lettered || 0}</strong></div>
-      </div>
-
-      {error && <div className="flow-error" role="alert">
-        <strong>No se pudo actualizar la trazabilidad.</strong>
-        <span>{error}</span>
-        <button type="button" onClick={() => void refresh()}>Reintentar</button>
-      </div>}
-
-      <div className="flow-workbench">
-        <aside className="flow-event-rail" aria-label="Eventos recientes">
-          <div className="flow-event-rail__head">
-            <div><span className="flow-eyebrow">TRAZAS RECIENTES</span><strong>Actividad</strong></div>
-            <span>{visibleEvents.length}</span>
-          </div>
-          {loading && visibleEvents.length === 0
-            ? <div className="flow-empty">Leyendo eventos del ámbito actual…</div>
-            : visibleEvents.length === 0
-              ? <div className="flow-empty">
-                  <span aria-hidden="true">⌁</span>
-                  <strong>{events.length ? "No hay eventos con este filtro" : "No hay eventos en esta vista"}</strong>
-                  <p>{events.length ? "Selecciona otro tipo de evento para ampliar la vista." : "Prueba “Toda la sucursal” o vuelve cuando el usuario haya ejecutado una operación compatible con el ledger."}</p>
-                </div>
-              : <div className="flow-event-list">
-                  {visibleEvents.map(item => {
-                    const status = deliveryMeta[item.deliveryStatus] || deliveryMeta.no_outbox;
-                    return (
-                      <button key={item.eventId} type="button"
-                        className={"flow-event-item" + (item.eventId === selectedEventId ? " is-selected" : "")}
-                        aria-pressed={item.eventId === selectedEventId}
-                        onClick={() => { setSelectedEventId(item.eventId); setSelectedNode(null); setSimulation("actual"); }}>
-                        <span className="flow-event-item__top">
-                          <strong>{item.eventType}</strong><i className={"flow-status-dot is-" + status.tone} />
-                        </span>
-                        <span className="flow-event-item__meta">{item.aggregateType} · v{item.aggregateVersion}</span>
-                        <span className="flow-event-item__foot">
-                          <small>{formatDate(item.occurredAt)}</small>
-                          <em className={"flow-status is-" + status.tone}>{status.label}</em>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-          }
-          <div className="flow-rail-note">La vista carga hasta 80 eventos recientes. No muestra contenido del evento ni datos de identidad.</div>
-        </aside>
-
-        <div className="flow-main">
-          {selectedEvent && effectiveEvent
-            ? <>
-                <div className="flow-selected-head">
-                  <div>
-                    <span className="flow-eyebrow">TRAZA SELECCIONADA</span>
-                    <strong>{selectedEvent.eventType}</strong>
-                    <small>{selectedEvent.aggregateType} · versión {selectedEvent.aggregateVersion} · {formatDate(selectedEvent.occurredAt)}</small>
-                  </div>
-                  <span className={"flow-status is-" + (simulation === "actual"
-                    ? (deliveryMeta[selectedEvent.deliveryStatus] || deliveryMeta.no_outbox).tone
-                    : "simulation")}>
-                    {simulation === "actual"
-                      ? (deliveryMeta[selectedEvent.deliveryStatus] || deliveryMeta.no_outbox).label
-                      : "Escenario simulado"}
-                  </span>
-                </div>
-                <div className="flow-canvas">
-                  <ReactFlow
-                    key={selectedEvent.eventId + ":" + simulation}
-                    nodes={graph.nodes}
-                    edges={graph.edges}
-                    nodeTypes={nodeTypes}
-                    onNodeClick={onNodeClick}
-                    onPaneClick={onPaneClick}
-                    nodesDraggable={false}
-                    nodesConnectable={false}
-                    elementsSelectable
-                    nodesFocusable
-                    edgesFocusable
-                    fitView
-                    fitViewOptions={{ padding: 0.18 }}
-                    minZoom={0.35}
-                    maxZoom={1.65}
-                    zoomOnDoubleClick={false}
-                    deleteKeyCode={null}
-                    aria-label="Diagrama condicional de la entrega del evento"
-                  >
-                    <Background variant="dots" gap={20} size={1} color="#39312d" />
-                    <MiniMap pannable zoomable nodeColor={node => {
-                      const status = statusMeta[node.data?.status]?.tone;
-                      return status === "done" ? "#70b89a"
-                        : status === "active" ? "#75c1c4"
-                        : status === "warning" ? "#d6a16f"
-                        : status === "error" ? "#c96e6e"
-                        : status === "waiting" ? "#c4aa81" : "#635b56";
-                    }} maskColor="rgba(0,0,0,.68)" />
-                    <Controls showInteractive={false} />
-                  </ReactFlow>
-                  <div className="flow-canvas-legend">
-                    <span><i className="is-done" /> Completado</span>
-                    <span><i className="is-active" /> En proceso</span>
-                    <span><i className="is-waiting" /> En espera</span>
-                    <span><i className="is-warning" /> Reintento</span>
-                    <span><i className="is-error" /> Atención</span>
-                  </div>
-                </div>
-                <div className="flow-inspector">
-                  <div className="flow-inspector__heading">
-                    <div><span className="flow-eyebrow">INSPECTOR</span><strong>{selectedNode?.label || "Selecciona un nodo"}</strong></div>
-                    {selectedNode && <span className={"flow-status is-" + (statusMeta[selectedNode.status]?.tone || "muted")}>
-                      {(statusMeta[selectedNode.status] || statusMeta.muted).label}
-                    </span>}
-                  </div>
-                  <p>{selectedNode?.description || "Selecciona una etapa del diagrama para consultar qué dato la respalda y qué condición determina su estado."}</p>
-                  <div className="flow-inspector__facts">
-                    <span>Intentos de entrega <strong>{effectiveEvent.attempts}</strong></span>
-                    <span>Acuses de consumidor <strong>{effectiveEvent.consumerAcknowledgements}</strong></span>
-                    <span>Disponible <strong>{formatDate(effectiveEvent.availableAt)}</strong></span>
-                    <span>Lease hasta <strong>{formatDate(effectiveEvent.lockedUntil)}</strong></span>
-                    <span>Publicado <strong>{formatDate(effectiveEvent.publishedAt)}</strong></span>
-                    <span>Dead letter <strong>{formatDate(effectiveEvent.deadLetteredAt)}</strong></span>
-                  </div>
-                </div>
-              </>
-            : <div className="flow-empty flow-empty--main">
-                <span aria-hidden="true">⌁</span>
-                <strong>El mapa aparecerá al recibir un evento</strong>
-                <p>El lienzo se construye a partir de registros reales del ledger, Outbox y Consumer Inbox. No se precargan operaciones ficticias.</p>
-              </div>
-          }
-        </div>
-      </div>
-      <p className="flow-footnote">
-        Alcance actual: eventos de comandos aceptados que ya escriben en el ledger central. Esta vista no equivale todavía a una auditoría completa de Agro, Red Económica, Economic Acquisition o Accountant; esas verticales deberán emitir sus propias etapas con el mismo contrato de observabilidad.
-      </p>
-    </section>
-  );
+  const graph=new dagre.graphlib.Graph();graph.setDefaultEdgeLabel(()=>({}));
+  graph.setGraph({rankdir:"LR",ranksep:72,nodesep:38,edgesep:18,marginx:24,marginy:26});
+  nodes.forEach(n=>graph.setNode(n.id,{width:n.width,height:n.height}));
+  edges.forEach(e=>graph.setEdge(e.source,e.target));
+  dagre.layout(graph);
+  return {
+    nodes:nodes.map(n=>{const p=graph.node(n.id);return {...n,position:{x:p.x-n.width/2,y:p.y-n.height/2},draggable:false,selectable:true,focusable:true};}),
+    edges
+  };
 }
 
-export default FlowExplorer;
+export default function FlowExplorer({loadEvents}){
+  const [view,setView]=useState("mine");
+  const [sourceSystem,setSourceSystem]=useState("");
+  const [flowKey,setFlowKey]=useState("");
+  const [events,setEvents]=useState([]);
+  const [selectedFlowRunId,setSelectedFlowRunId]=useState("");
+  const [selectedNode,setSelectedNode]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const [updatedAt,setUpdatedAt]=useState(null);
+
+  const refresh=useCallback(async()=>{
+    setLoading(true);setError("");
+    try{
+      const result=await loadEvents({view,limit:200,sourceSystem,flowKey});
+      const next=Array.isArray(result?.events)?result.events:[];
+      setEvents(next);
+      const runs=[...new Set(next.map(e=>e.flowRunId))];
+      setSelectedFlowRunId(current=>runs.includes(current)?current:(runs[0]||""));
+      setUpdatedAt(new Date());
+    }catch(e){setError(e instanceof Error?e.message:"No se pudo leer la trazabilidad.");}
+    finally{setLoading(false);}
+  },[loadEvents,view,sourceSystem,flowKey]);
+
+  useEffect(()=>{
+    void refresh();
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void refresh();},15000);
+    return ()=>window.clearInterval(timer);
+  },[refresh]);
+
+  const flows=useMemo(()=>{
+    const map=new Map();
+    for(const event of events){
+      const prior=map.get(event.flowRunId);
+      if(prior){prior.events.push(event);continue;}
+      map.set(event.flowRunId,{flowRunId:event.flowRunId,sourceSystem:event.sourceSystem,flowKey:event.flowKey,events:[event]});
+    }
+    return [...map.values()].map(flow=>({...flow,events:flow.events.sort((a,b)=>a.sequence-b.sequence)}))
+      .sort((a,b)=>String(b.events.at(-1)?.occurredAt||"").localeCompare(String(a.events.at(-1)?.occurredAt||"")));
+  },[events]);
+  const selectedFlow=flows.find(f=>f.flowRunId===selectedFlowRunId)||null;
+  const graph=useMemo(()=>selectedFlow?buildGraph(selectedFlow.events):{nodes:[],edges:[]},[selectedFlow]);
+  const summary=useMemo(()=>events.reduce((s,e)=>{s.total++;s[e.outcome]=(s[e.outcome]||0)+1;s[e.sourceSystem]=(s[e.sourceSystem]||0)+1;return s;},{total:0}),[events]);
+  const sources=useMemo(()=>[...new Set(events.map(e=>e.sourceSystem))].sort(),[events]);
+  const flowKeys=useMemo(()=>[...new Set(events.map(e=>e.flowKey))].sort(),[events]);
+  const onNodeClick=useCallback((_,node)=>setSelectedNode(node.data),[]);
+  const onPaneClick=useCallback(()=>setSelectedNode(null),[]);
+  function changeView(next){setSelectedNode(null);setView(next);}
+
+  return <section className="flow-explorer" aria-label="Explorador unificado de flujos">
+    <div className="flow-toolbar">
+      <div className="flow-toolbar__copy"><span className="flow-eyebrow">OBSERVABILIDAD / VERTICALES</span><h2>Recorridos de datos</h2>
+        <p>Etapas confirmadas de Agro, Red Económica y Core. Cada ejecución conserva su ámbito y fuente de verdad.</p></div>
+      <div className="flow-toolbar__actions">
+        <div className="flow-segment" role="group" aria-label="Ámbito">
+          <button type="button" className={view==="mine"?"is-active":""} aria-pressed={view==="mine"} onClick={()=>changeView("mine")}>Mi actividad</button>
+          <button type="button" className={view==="location"?"is-active":""} aria-pressed={view==="location"} onClick={()=>changeView("location")}>Toda la sucursal</button>
+        </div>
+        <button className="flow-refresh" onClick={()=>void refresh()} disabled={loading}>↻ {loading?"Actualizando…":"Actualizar"}</button>
+      </div>
+    </div>
+    <div className="flow-filter-row">
+      <label><span>SISTEMA</span><select value={sourceSystem} onChange={e=>setSourceSystem(e.target.value)}><option value="">Todos los sistemas</option>{sources.map(s=><option key={s} value={s}>{sourceNames[s]||s}</option>)}</select></label>
+      <label><span>TIPO DE PROCESO</span><select value={flowKey} onChange={e=>setFlowKey(e.target.value)}><option value="">Todos los procesos</option>{flowKeys.map(k=><option key={k} value={k}>{k.replace(/[._-]+/g," ")}</option>)}</select></label>
+      <div className="flow-last-updated"><i/>{updatedAt?"Sincronizado "+formatDate(updatedAt):"Sin sincronizar"}</div>
+    </div>
+    <div className="flow-metrics">
+      <div><span>ETAPAS OBSERVADAS</span><strong>{summary.total||0}</strong></div>
+      <div><span>FLUJOS INDEPENDIENTES</span><strong>{flows.length}</strong></div>
+      <div><span>REQUIEREN REVISIÓN</span><strong>{summary.review_required||0}</strong></div>
+      <div><span>FALLAS / BLOQUEOS</span><strong>{(summary.failed||0)+(summary.blocked||0)}</strong></div>
+    </div>
+    {error&&<div className="flow-error" role="alert"><strong>No se pudo actualizar la trazabilidad.</strong><span>{error}</span><button onClick={()=>void refresh()}>Reintentar</button></div>}
+    <div className="flow-workbench">
+      <aside className="flow-event-rail" aria-label="Flujos recientes">
+        <div className="flow-event-rail__head"><div><span className="flow-eyebrow">RECORRIDOS RECIENTES</span><strong>Actividad</strong></div><span>{flows.length}</span></div>
+        {loading&&!flows.length?<div className="flow-empty">Leyendo etapas del ámbito autorizado…</div>:!flows.length?
+          <div className="flow-empty"><span>⌁</span><strong>No hay recorridos en esta vista</strong><p>Las etapas aparecerán al registrar operaciones en los módulos instrumentados.</p></div>:
+          <div className="flow-event-list">{flows.map(flow=>{
+            const last=flow.events.at(-1),outcome=outcomes[last?.outcome]||outcomes.waiting;
+            return <button key={flow.flowRunId} className={"flow-event-item"+(flow.flowRunId===selectedFlowRunId?" is-selected":"")} aria-pressed={flow.flowRunId===selectedFlowRunId}
+              onClick={()=>{setSelectedFlowRunId(flow.flowRunId);setSelectedNode(null);}}>
+              <span className="flow-event-item__top"><strong>{flow.flowKey.replace(/[._-]+/g," ")}</strong><i className={"flow-status-dot is-"+outcome.tone}/></span>
+              <span className="flow-event-item__meta">{sourceNames[flow.sourceSystem]||flow.sourceSystem} · {flow.events.length} etapas</span>
+              <span className="flow-event-item__foot"><small>{formatDate(last?.occurredAt)}</small><em className={"flow-status is-"+outcome.tone}>{outcome.label}</em></span>
+            </button>;
+          })}</div>}
+        <div className="flow-rail-note">Los identificadores visibles son referencias pseudónimas. No se muestran datos de documentos ni payloads empresariales.</div>
+      </aside>
+      <div className="flow-main">
+        {selectedFlow?<><div className="flow-selected-head"><div><span className="flow-eyebrow">RECORRIDO SELECCIONADO</span><strong>{selectedFlow.flowKey.replace(/[._-]+/g," ")}</strong>
+          <small>{sourceNames[selectedFlow.sourceSystem]||selectedFlow.sourceSystem} · {selectedFlow.events.length} etapas</small></div></div>
+          <div className="flow-canvas"><ReactFlow key={selectedFlow.flowRunId} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes}
+            onNodeClick={onNodeClick} onPaneClick={onPaneClick} nodesDraggable={false} nodesConnectable={false}
+            elementsSelectable nodesFocusable fitView fitViewOptions={{padding:.18}} minZoom={.35} maxZoom={1.65} zoomOnDoubleClick={false} deleteKeyCode={null}>
+            <Background variant="dots" gap={20} size={1} color="#39312d"/>
+            <MiniMap pannable zoomable nodeColor={n=>({done:"#70b89a",waiting:"#c4aa81",warning:"#d6a16f",error:"#c96e6e",skipped:"#635b56"}[outcomes[n.data?.outcome]?.tone]||"#635b56")} maskColor="rgba(0,0,0,.68)"/>
+            <Controls showInteractive={false}/>
+          </ReactFlow></div>
+          <div className="flow-inspector"><div className="flow-inspector__heading"><div><span className="flow-eyebrow">INSPECTOR DE ETAPA</span><strong>{selectedNode?.title||"Selecciona una etapa"}</strong></div>
+            {selectedNode&&<span className={"flow-status is-"+(outcomes[selectedNode.outcome]?.tone||"muted")}>{outcomes[selectedNode.outcome]?.label||selectedNode.outcome}</span>}</div>
+            <p>{selectedNode?.description||"Selecciona un nodo para consultar la etapa, el sistema de origen y la condición registrada."}</p>
+          </div>
+        </>:<div className="flow-empty flow-empty--main"><span>⌁</span><strong>Selecciona un recorrido</strong><p>El diagrama se construye con eventos persistidos, no con pasos ficticios.</p></div>}
+      </div>
+    </div>
+    <p className="flow-footnote">El contrato es común; las bases de Core, Accountant y Economic Acquisition siguen separadas. La federación de fuentes remotas requiere conexiones de servicio independientes.</p>
+  </section>;
+}

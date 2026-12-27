@@ -8,7 +8,7 @@ import { readKitchenOverview } from "./kitchen.mjs";
 import economicNetworkApi from "./economic-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
-import { normalizeFlowEventRow } from "./flow-observability.mjs";
+import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
 import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
 import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
 import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
@@ -909,16 +909,17 @@ app.get("/api/ops/flow-events", async context => {
   if (view !== "mine" && view !== "location") {
     throw new HttpInputError("INVALID_FLOW_VIEW", "La vista debe ser mine o location.", 422);
   }
-
-  const rawLimit = context.req.query("limit") || "50";
-  const limit = Number(rawLimit);
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-    throw new HttpInputError("INVALID_FLOW_LIMIT", "El límite debe ser un entero entre 1 y 100.", 422);
+  const limit = Number(context.req.query("limit") || "80");
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+    throw new HttpInputError("INVALID_FLOW_LIMIT", "El límite debe ser un entero entre 1 y 200.", 422);
   }
-
-  const eventType = context.req.query("eventType") || "";
-  if (eventType && !/^[a-z][a-z0-9_.-]{1,79}$/.test(eventType)) {
-    throw new HttpInputError("INVALID_FLOW_EVENT_TYPE", "El tipo de evento no tiene un formato válido.", 422);
+  const sourceSystem = context.req.query("sourceSystem") || "";
+  if (sourceSystem && !["nodaltra-core","nodaltra-agro","nodaltra-economic-network"].includes(sourceSystem)) {
+    throw new HttpInputError("INVALID_FLOW_SOURCE", "El sistema de origen no está disponible en este runtime.", 422);
+  }
+  const flowKey = context.req.query("flowKey") || "";
+  if (flowKey && !/^[a-z][a-z0-9_.-]{1,79}$/.test(flowKey)) {
+    throw new HttpInputError("INVALID_FLOW_KEY", "La familia del flujo no es válida.", 422);
   }
 
   const events = await withAuthorizedScope(
@@ -933,41 +934,64 @@ app.get("/api/ops/flow-events", async context => {
         values.push(user.userId);
         predicates.push("e.actor_id=$" + values.length);
       }
-      if (eventType) {
-        values.push(eventType);
-        predicates.push("e.event_type=$" + values.length);
+      if (sourceSystem) {
+        values.push(sourceSystem);
+        predicates.push("e.source_system=$" + values.length);
+      }
+      if (flowKey) {
+        values.push(flowKey);
+        predicates.push("e.flow_key=$" + values.length);
       }
       values.push(limit);
       const limitParameter = values.length;
       const predicateSql = predicates.length ? " AND " + predicates.join(" AND ") : "";
-
       const result = await client.query(
-        "SELECT e.event_id AS event_id,e.event_type AS event_type,e.aggregate_type AS aggregate_type," +
-        "e.aggregate_version AS aggregate_version,e.occurred_at AS occurred_at," +
+        "SELECT e.event_id,e.flow_run_id,e.source_system,e.flow_key,e.stage_key,e.outcome,e.sequence," +
+        "e.occurred_at,e.source_event_id," +
         "(o.event_id IS NOT NULL) AS outbox_exists,o.attempts AS delivery_attempts," +
-        "o.available_at AS available_at,o.locked_until AS locked_until," +
-        "o.published_at AS published_at,o.dead_lettered_at AS dead_lettered_at," +
+        "o.available_at,o.locked_until,o.published_at,o.dead_lettered_at," +
         "COALESCE(consumer.acknowledgements,0)::integer AS consumer_acknowledgements " +
-        "FROM nodaltra_domain_events e " +
-        "LEFT JOIN nodaltra_outbox o ON o.event_id=e.event_id AND o.tenant_id=e.tenant_id AND o.location_id=e.location_id " +
-        "LEFT JOIN LATERAL (" +
-        "SELECT count(*)::integer AS acknowledgements FROM nodaltra_consumer_inbox i " +
-        "WHERE i.tenant_id=e.tenant_id AND i.location_id=e.location_id AND i.event_id=e.event_id" +
-        ") consumer ON TRUE " +
+        "FROM nodaltra_flow_events e " +
+        "LEFT JOIN nodaltra_outbox o ON o.event_id=e.source_event_id AND o.tenant_id=e.tenant_id AND o.location_id=e.location_id " +
+        "LEFT JOIN LATERAL (SELECT count(*)::integer AS acknowledgements FROM nodaltra_consumer_inbox i " +
+        "WHERE i.tenant_id=e.tenant_id AND i.location_id=e.location_id AND i.event_id=e.source_event_id) consumer ON TRUE " +
         "WHERE e.tenant_id=$1 AND e.location_id=$2" + predicateSql +
-        " ORDER BY e.occurred_at DESC,e.event_id DESC LIMIT $" + limitParameter,
+        " ORDER BY e.occurred_at DESC,e.sequence DESC,e.event_id DESC LIMIT $" + limitParameter,
         values
       );
-      return result.rows.map(normalizeFlowEventRow);
+      return result.rows.map(row => normalizeFlowEvent({
+        schemaVersion: 1,
+        eventId: row.event_id,
+        flowRunId: row.flow_run_id,
+        sourceSystem: row.source_system,
+        flowKey: row.flow_key,
+        stageKey: row.stage_key,
+        eventType: row.stage_key,
+        outcome: row.outcome,
+        sequence: Number(row.sequence),
+        occurredAt: row.occurred_at,
+        ...(row.outbox_exists ? {
+          deliveryStatus: normalizeFlowEventRow({
+            event_id: row.source_event_id,
+            event_type: row.stage_key,
+            aggregate_type: row.flow_key,
+            aggregate_version: row.sequence,
+            occurred_at: row.occurred_at,
+            outbox_exists: row.outbox_exists,
+            delivery_attempts: row.delivery_attempts,
+            available_at: row.available_at,
+            locked_until: row.locked_until,
+            published_at: row.published_at,
+            dead_lettered_at: row.dead_lettered_at,
+            consumer_acknowledgements: row.consumer_acknowledgements
+          }).deliveryStatus,
+          attempts: Number(row.delivery_attempts ?? 0),
+          consumerAcknowledgements: Number(row.consumer_acknowledgements ?? 0)
+        } : {})
+      }));
     }
   );
-
-  return context.json({
-    view,
-    limit,
-    observedAt: new Date().toISOString(),
-    events
-  });
+  return context.json({ view, sourceSystem: sourceSystem || null, flowKey: flowKey || null, limit, observedAt: new Date().toISOString(), events });
 });
 
 app.get("/api/devices", async context => {

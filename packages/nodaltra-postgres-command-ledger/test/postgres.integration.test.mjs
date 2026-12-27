@@ -64,6 +64,19 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       loss_insert: true, loss_update: false,
       trace_insert: true, trace_update: false
     }, 'Agro loss and traceability event tables remain append-only for the runtime role');
+    const flowPrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_events','SELECT') AS flow_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_events','INSERT') AS flow_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_events','UPDATE') AS flow_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_run_refs','SELECT') AS refs_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_run_refs','INSERT') AS refs_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_flow_run_refs','UPDATE') AS refs_update
+    `);
+    assert.deepEqual(flowPrivileges.rows[0], {
+      flow_read:true,flow_insert:true,flow_update:false,
+      refs_read:true,refs_insert:true,refs_update:false
+    }, 'flow projections and random identifier mappings are tenant-isolated append-only runtime tables');
     const publicViews = await admin.query(`
       SELECT c.relname, COALESCE(array_to_string(c.reloptions, ','), '') AS options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -134,7 +147,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'restaurant','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -201,6 +214,54 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.deepEqual(visibleDevices.rows.map(row => row.device_id), ['device-a']);
       const visibleSync = await client.query('SELECT tenant_id FROM nodaltra_catalog_sync_state');
       assert.deepEqual(visibleSync.rows.map(row => row.tenant_id), ['tenant-a']);
+      const sourceEventId='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const sourceAggregateId='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      await client.query(
+        "INSERT INTO nodaltra_domain_events(event_id,tenant_id,location_id,aggregate_type,aggregate_id,aggregate_version,event_type,actor_id,request_id,payload) VALUES($1,'tenant-a','location-a','document',$2,1,'document.received',$3,$4,$5::jsonb)",
+        [sourceEventId,sourceAggregateId,userA,'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',JSON.stringify({filename:"PRIVATE-FILE-NAME"})]
+      );
+      const projectedFlow=await client.query(
+        "SELECT event_id,flow_run_id,source_system,flow_key,stage_key,outcome,source_event_id FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_event_id=$1",
+        [sourceEventId]
+      );
+      assert.equal(projectedFlow.rowCount,1,'a committed command-ledger event is projected into flow observability');
+      assert.notEqual(projectedFlow.rows[0].event_id,sourceEventId,'client-visible event reference is random, not the source event ID');
+      assert.notEqual(projectedFlow.rows[0].flow_run_id,sourceAggregateId,'flow run reference is random, not the source aggregate ID');
+      assert.equal(projectedFlow.rows[0].source_system,'nodaltra-core');
+      assert.equal(projectedFlow.rows[0].flow_key,'document');
+      assert.equal(projectedFlow.rows[0].stage_key,'document.received');
+      assert.equal(projectedFlow.rows[0].outcome,'succeeded');
+      await client.query("SAVEPOINT flow_append_only_update_probe");
+      await assert.rejects(
+        () => client.query("UPDATE nodaltra_flow_events SET outcome='failed' WHERE event_id=$1",[projectedFlow.rows[0].event_id]),
+        error => error.code==='42501'
+      ,'the tenant runtime role has no UPDATE privilege on append-only flow event projections');
+      await client.query("ROLLBACK TO SAVEPOINT flow_append_only_update_probe");
+      await client.query("RELEASE SAVEPOINT flow_append_only_update_probe");
+      const demandId='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1';
+      await client.query(
+        "INSERT INTO nodaltra_agro_demand_requests(buyer_tenant_id,buyer_location_id,demand_id,product_category,product_name,quantity_requested,quantity_unit,destination_state_code,created_by) VALUES('tenant-a','location-a',$1,'vegetables','Tomate',10,'kg','MX-QRO',$2)",
+        [demandId,userA]
+      );
+      const demandFlow=await client.query(
+        "SELECT source_system,flow_key,stage_key,outcome FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_key='demand_request' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-agro' AND flow_key='demand_request' AND source_ref=$1)",
+        [demandId]
+      );
+      assert.equal(demandFlow.rowCount,1,'Agro demand request creation is projected into an independently scoped process');
+      assert.deepEqual(demandFlow.rows[0],{source_system:'nodaltra-agro',flow_key:'demand_request',stage_key:'demand_created',outcome:'waiting'});
+
+      const routeId='aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2';
+      await client.query(
+        "INSERT INTO nodaltra_logistics_routes(tenant_id,location_id,route_id,route_code,status,created_by) VALUES('tenant-a','location-a',$1,'ROUTE-FLOW-CI','planned',$2)",
+        [routeId,userA]
+      );
+      const routeFlow=await client.query(
+        "SELECT source_system,flow_key,stage_key,outcome FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_key='logistics_route' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-economic-network' AND flow_key='logistics_route' AND source_ref=$1)",
+        [routeId]
+      );
+      assert.equal(routeFlow.rowCount,1,'logistics route creation is projected into an independently scoped process');
+      assert.deepEqual(routeFlow.rows[0],{source_system:'nodaltra-economic-network',flow_key:'logistics_route',stage_key:'route_created',outcome:'waiting'});
+
       const visibleInventory = await client.query('SELECT ingredient_id FROM nodaltra_inventory_items ORDER BY ingredient_id');
       assert.deepEqual(visibleInventory.rows.map(row => row.ingredient_id), ['beans'], 'inventory RLS exposes only the active tenant/location');
       const visibleBalance = await client.query('SELECT quantity::text FROM nodaltra_inventory_balances WHERE ingredient_id=\'beans\'');
