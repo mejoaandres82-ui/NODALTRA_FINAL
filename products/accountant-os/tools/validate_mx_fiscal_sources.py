@@ -109,15 +109,13 @@ def main() -> int:
             lock = json.loads((ARCHIVE / "snapshots.lock.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             fail(f"Cannot read source snapshot lock for API binding verification: {exc}")
-        latest: dict[str, dict] = {}
-        for entry in lock.get("snapshots", []):
-            latest[entry.get("sourceId")] = entry
+        archive_records = lock.get("snapshots", [])
         for source in sources:
             if not source.get("apiBindingRequired", True):
                 continue
             source_id = source["id"]
-            snapshot = latest.get(source_id)
-            if snapshot is None:
+            source_records = [entry for entry in archive_records if entry.get("sourceId") == source_id]
+            if not source_records:
                 fail(f"No archived snapshot is available for API source {source_id}.")
             binding_pattern = re.compile(
                 r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
@@ -129,9 +127,17 @@ def main() -> int:
             if len(matches) != 1:
                 fail(f"TypeScript source snapshot binding is missing or ambiguous for {source_id}.")
             bound_url, digest, snapshot_path, retrieved_at = matches[0]
-            if bound_url != snapshot.get("sourceUrl") or digest != snapshot.get("sha256") \
-                    or snapshot_path != snapshot.get("snapshotPath") or retrieved_at != snapshot.get("retrievedAtUtc"):
-                fail(f"TypeScript source snapshot binding differs from SHA-256 lock for {source_id}.")
+            # The API deliberately pins an immutable archived version. A newer raw-byte
+            # snapshot must not silently change a legally reviewed source binding.
+            pinned_version_exists = any(
+                bound_url == entry.get("sourceUrl")
+                and digest == entry.get("sha256")
+                and snapshot_path == entry.get("snapshotPath")
+                and retrieved_at == entry.get("retrievedAtUtc")
+                for entry in source_records
+            )
+            if not pinned_version_exists:
+                fail(f"TypeScript source binding is not pinned to an archived SHA-256 version for {source_id}.")
         print("API_SOURCE_BINDINGS=PASS (" + str(sum(1 for source in sources if source.get("apiBindingRequired", True))) + " sources)")
 
     print("RESULT=PASS_STATIC_ONLY")
