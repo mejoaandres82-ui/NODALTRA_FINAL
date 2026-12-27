@@ -52,11 +52,13 @@ CREATE POLICY nodaltra_scope ON public.nodaltra_business_model_profile_revisions
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true));
 
 CREATE OR REPLACE FUNCTION public.nodaltra_reject_business_model_revision_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql AS $profile_mutation$
 BEGIN
   RAISE EXCEPTION 'nodaltra_business_model_profile_revisions is append-only'
     USING ERRCODE = '55000';
-END; $;
+  RETURN OLD;
+END;
+$profile_mutation$;
 DROP TRIGGER IF EXISTS nodaltra_business_model_profile_revisions_immutable
   ON public.nodaltra_business_model_profile_revisions;
 CREATE TRIGGER nodaltra_business_model_profile_revisions_immutable
