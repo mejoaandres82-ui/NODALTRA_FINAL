@@ -297,6 +297,45 @@ export const MX_AGAPES_RFA_2026_CANDIDATES: readonly FiscalRuleCandidate[] = [
     systemControls: ["track stimulus source, period and tax application", "prevent duplicate crediting", "include credited stimulus in cumulative income when required"],
     automationBoundary: "Do not calculate the underlying LIF stimulus from this rule alone; separate official LIF, commodity and fuel data validation is required.",
     status: "candidate_requires_professional_validation",
+  },
+  {
+    id: "MX_RFA_2026_1_14_FUEL_STIMULUS_NOTICE",
+    sourceId: "DOF_RFA_2026",
+    provision: "RFA 2026, rule 1.14",
+    title: "Notice after first application of qualifying fuel stimulus",
+    domain: "tax_credit_notice",
+    conciseEffect: "Taxpayers applying the fuel/diesel stimulus under the specified LIF article 20 provisions must submit the first-use notice within 15 days after filing the first provisional, definitive or annual return in which the stimulus is applied, as applicable.",
+    potentialBeneficiaries: ["qualifying_primary_sector_taxpayer_applying_fuel_stimulus"],
+    requiredFactsToVerify: ["exact_LIF_article_20_stimulus_used", "first_return_with_stimulus", "return_filing_receipt", "notice_filing_receipt", "stimulus_first_use_date"],
+    systemControls: ["derive the notice deadline from the SAT filing receipt", "store the first-use notice and its receipt", "prevent duplicate first-use notices", "distinguish LIF article 20 stimulus from other diesel credits"],
+    automationBoundary: "Do not create a fixed annual deadline; the 15-day clock starts after the first return in which the qualifying stimulus is applied.",
+    status: "candidate_requires_professional_validation",
+  },
+  {
+    id: "MX_RFA_2026_1_15_AGAPES_MEMBER_NOTICE_RELIEF",
+    sourceId: "DOF_RFA_2026",
+    provision: "RFA 2026, rule 1.15",
+    title: "Relief from routine RFC notice of members for qualifying AGAPES entities",
+    domain: "taxpayer_registry",
+    conciseEffect: "Certain exclusively primary-sector legal entities complying under LISR article 74 are relieved from the ordinary RFC notice identifying partners, shareholders, associates and other persons in their governing structure, except when the tax authority specifically requests it.",
+    potentialBeneficiaries: ["qualifying_art74_primary_sector_legal_entity"],
+    requiredFactsToVerify: ["legal_entity_status", "exclusive_primary_sector_activity", "article_74_status", "members_register", "authority_request_status"],
+    systemControls: ["retain the current internal member register and supporting corporate documents", "monitor official SAT requests", "open a deadline-controlled task if the authority requests the information"],
+    automationBoundary: "This relief does not mean the entity may omit its internal beneficial-owner/member records or ignore a specific authority request.",
+    status: "candidate_requires_professional_validation",
+  },
+  {
+    id: "MX_RFA_2026_1_16_FISHING_FORESTRY_COOPERATIVE_EXEMPTION",
+    sourceId: "DOF_RFA_2026",
+    provision: "RFA 2026, rule 1.16",
+    title: "MXN 900,000 primary-sector exemption for qualifying fishing/forestry cooperative members",
+    domain: "member_level_isr_exemption",
+    conciseEffect: "Individual members of qualifying production cooperatives dedicated exclusively to fishing or forestry, holding a federal concession or permit, may opt through the cooperative for the LISR article 113-E ninth-paragraph exemption up to MXN 900,000 per member, based on that member's total income from the qualifying activities effectively collected during the fiscal year. The option requires all members to elect it, members to be individuals, and the cooperative not to apply the LISR article 74 eleventh-paragraph exemption.",
+    potentialBeneficiaries: ["eligible_fishing_production_cooperative", "eligible_forestry_production_cooperative", "individual_cooperative_member"],
+    requiredFactsToVerify: ["exclusive_fishing_or_forestry_activity", "valid_federal_concession_or_permit", "all_members_are_individuals", "unanimous_member_election", "no_article_74_eleventh_paragraph_exemption", "member_by_member_income_effectively_collected", "updated_member_list_filed_by_2026_07_01", "monthly_cumulative_member_income_reports", "distributions_and_advances_over_member_exemption"],
+    systemControls: ["keep a member-level income ledger and individual election evidence", "record and verify the member list filed by 2026-07-01", "reconcile monthly cumulative reports due by the 17th of the following month", "segregate each member's MXN 900,000 ceiling", "route earnings/advances above the ceiling to article 94/96 payroll/tax review"],
+    automationBoundary: "Do not apply the cooperative route to all AGAPES entities or non-cooperative producers. Do not calculate tax on excess distributions without the applicable payroll facts and professional approval.",
+    status: "candidate_requires_professional_validation",
   }
 ] as const;
 
@@ -370,7 +409,7 @@ export const MX_CFF_CONTROL_CANDIDATES_2026: readonly FiscalRuleCandidate[] = [
 
 export const MX_FISCAL_2026_RULEPACK = {
   packId: "MX-FISCAL-2026-AGAPES-BASELINE",
-  version: "1.0.0",
+  version: "1.1.0",
   asOfDate: "2026-12-26",
   jurisdiction: "MX-FED",
   status: "informational_candidates_only",
@@ -394,6 +433,18 @@ export const MX_FISCAL_2026_RULEPACK = {
       dueOn: "2027-02-15",
       sourceId: "DOF_RFA_2026",
       scope: "Only qualifying taxpayers that elected the 4% option for temporary field workers in fiscal year 2026; individualized notice plus corresponding payroll CFDI/complement."
+    },
+    {
+      id: "AGAPES_RFA_1_14_FUEL_STIMULUS_NOTICE",
+      deadlineRule: "Within 15 days after filing the first return in which the qualifying fuel stimulus is applied",
+      sourceId: "DOF_RFA_2026",
+      scope: "Only if the cooperative/taxpayer applies the exact LIF article 20 stimulus covered by RFA 1.14; calculate from the actual filing receipt."
+    },
+    {
+      id: "AGAPES_RFA_1_16_MEMBER_LIST_2026",
+      dueOn: "2026-07-01",
+      sourceId: "DOF_RFA_2026",
+      scope: "Only qualifying fishing/forestry production cooperatives that elect the member exemption route under RFA 1.16."
     },
     {
       id: "AGAPES_RFA_2026_END",
