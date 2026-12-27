@@ -134,6 +134,10 @@ No guardar e.firma/CSD privados, contraseñas ni tokens de SAT. No solicitar cre
 
 
 
+## Archivo de fuentes originales
+
+El procedimiento para capturar bytes originales de SAT/DOF/INEGI, calcular SHA-256 y conservar versiones inmutables está descrito en [MEXICO_FISCAL_SOURCE_ARCHIVE.md](MEXICO_FISCAL_SOURCE_ARCHIVE.md). El archivado técnico no equivale a validación jurídica ni activa obligaciones. El PR automatizado que contiene los bytes debe revisarse antes de integrarse.
+
 ## Transición al siguiente ejercicio
 
 La legislación publicada en noviembre de 2026 con efectos desde 2027 se documenta por separado para no mezclar facilidades temporales de 2026 con el nuevo ejercicio: [Transición fiscal México 2027](MEXICO_FISCAL_BASELINE_2027.md).
