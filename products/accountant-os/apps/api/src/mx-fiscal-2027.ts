@@ -268,7 +268,6 @@ export interface Lif2027VatOptionInput {
   firstPaymentReceivedDate: string;
   optionNoticeFiledDate: string | null;
   taxRegime: "PF_RESICO_113E" | "PM_RESICO_206";
-  annualIncomeEffectivelyReceivedCents: number;
   annualTangibleImportValueCents: number;
   taxableAmountsCollectedCents: number;
   ordinaryVatNetPayableAfterOrdinaryCreditsCents: number;
@@ -308,6 +307,9 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
     throw new TypeError("Professional eligibility, valid election and full-calendar-month conditions must be confirmed.");
   }
   const firstPayment = parseIsoDate(input.firstPaymentReceivedDate, "firstPaymentReceivedDate");
+  if (firstPayment.getUTCFullYear() !== 2027) {
+    throw new TypeError("firstPaymentReceivedDate must fall within fiscal year 2027.");
+  }
   const noticeDeadline = lif2027VatOptionNoticeDeadline(input.firstPaymentReceivedDate);
   const noticeFiled = input.optionNoticeFiledDate === null
     ? null
@@ -331,23 +333,21 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       filingPerformed: false
     } as const;
   }
-  const annualIncome = safeCents(input.annualIncomeEffectivelyReceivedCents, "annualIncomeEffectivelyReceivedCents");
   const imports = safeCents(input.annualTangibleImportValueCents, "annualTangibleImportValueCents");
   const collected = safeCents(input.taxableAmountsCollectedCents, "taxableAmountsCollectedCents");
   const ordinaryVat = safeCents(input.ordinaryVatNetPayableAfterOrdinaryCreditsCents, "ordinaryVatNetPayableAfterOrdinaryCreditsCents");
   const inputVat = safeCents(input.inputVatPaidOrTransferredCents, "inputVatPaidOrTransferredCents");
   const withheld = safeCents(input.vatWithheldDuringMonthCents, "vatWithheldDuringMonthCents");
   const regimeCap = input.taxRegime === "PF_RESICO_113E" ? 500_000_000 : 5_000_000_000;
-  const regimeCapLabel = input.taxRegime === "PF_RESICO_113E" ? "MXN 5,000,000 (LISR article 113-E)" : "MXN 50,000,000 (LISR article 206)";
-  if (annualIncome > regimeCap || imports > regimeCap) {
+  const regimeCapLabel = input.taxRegime === "PF_RESICO_113E" ? "MXN 5,000,000 import limit by reference to LISR article 113-E" : "MXN 50,000,000 import limit by reference to LISR article 206";
+  if (imports > regimeCap) {
     return {
       currencyCode: "MXN",
       fiscalYear: 2027,
       calculationMode: "eligibility_screen_only",
       potentiallyEligible: false,
-      regimeIncomeCapCents: regimeCap,
-      regimeIncomeCapLabel: regimeCapLabel,
-      annualIncomeEffectivelyReceivedCents: annualIncome,
+      annualTangibleImportLimitCents: regimeCap,
+      annualTangibleImportLimitLabel: regimeCapLabel,
       annualTangibleImportValueCents: imports,
       firstPaymentReceivedDate: input.firstPaymentReceivedDate,
       optionNoticeFiledDate: input.optionNoticeFiledDate,
@@ -372,9 +372,8 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
       fiscalYear: 2027,
       calculationMode: "professional_review_required",
       potentiallyEligible: true,
-      regimeIncomeCapCents: regimeCap,
-      regimeIncomeCapLabel: regimeCapLabel,
-      annualIncomeEffectivelyReceivedCents: annualIncome,
+      annualTangibleImportLimitCents: regimeCap,
+      annualTangibleImportLimitLabel: regimeCapLabel,
       annualTangibleImportValueCents: imports,
       firstPaymentReceivedDate: input.firstPaymentReceivedDate,
       optionNoticeFiledDate: input.optionNoticeFiledDate,
@@ -400,9 +399,8 @@ export function previewLif2027VatOption(input: Lif2027VatOptionInput) {
     fiscalYear: 2027,
     calculationMode: "comparison_preview_only",
     potentiallyEligible: true,
-    regimeIncomeCapCents: regimeCap,
-    regimeIncomeCapLabel: regimeCapLabel,
-    annualIncomeEffectivelyReceivedCents: annualIncome,
+    annualTangibleImportLimitCents: regimeCap,
+    annualTangibleImportLimitLabel: regimeCapLabel,
     annualTangibleImportValueCents: imports,
     firstPaymentReceivedDate: input.firstPaymentReceivedDate,
     optionNoticeFiledDate: input.optionNoticeFiledDate,
