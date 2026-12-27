@@ -79,6 +79,28 @@
       "sourceUrl": "https://www.inegi.org.mx/temas/uma/",
       "format": "html",
       "maxBytes": 5000000
+    },
+    {
+      "id": "DOF_LIF_2026",
+      "authority": "Presidencia de la República / Congreso General",
+      "officialReference": "Decreto por el que se expide la Ley de Ingresos de la Federación para el Ejercicio Fiscal de 2026, DOF 2025-11-07",
+      "publicationDate": "2025-11-07",
+      "effectiveFrom": "2026-01-01",
+      "sourceUrl": "https://dof.gob.mx/nota_detalle.php?codigo=5772357&fecha=07/11/2025",
+      "format": "html",
+      "maxBytes": 5000000,
+      "apiBindingRequired": false
+    },
+    {
+      "id": "INEGI_UMA_2025",
+      "authority": "Instituto Nacional de Estadística y Geografía",
+      "officialReference": "Unidad de Medida y Actualización 2025, comunicado de prensa 1/25, 2025-01-09",
+      "publicationDate": "2025-01-09",
+      "effectiveFrom": "2025-02-01",
+      "sourceUrl": "https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2025/UMA/UMA2025.pdf",
+      "format": "pdf",
+      "maxBytes": 5000000,
+      "apiBindingRequired": false
     }
   ]
 }

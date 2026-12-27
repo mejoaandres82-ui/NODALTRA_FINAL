@@ -28,6 +28,8 @@ EXPECTED_SOURCE_IDS = {
     "DOF_LISR_REFORM_2027",
     "DOF_LIF_2027",
     "INEGI_UMA_2026",
+    "DOF_LIF_2026",
+    "INEGI_UMA_2025",
 }
 
 
@@ -76,15 +78,31 @@ def main() -> int:
         url_pattern = re.compile(
             r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
         )
-        url_matches = url_pattern.findall(code)
-        if len(url_matches) != 1 or url_matches[0] != url:
-            fail(f"TypeScript source record URL does not match manifest for {source_id}.")
+        if source.get("apiBindingRequired", True):
+            url_matches = url_pattern.findall(code)
+            if len(url_matches) != 1 or url_matches[0] != url:
+                fail(f"TypeScript source record URL does not match manifest for {source_id}.")
+        elif source_id in code:
+            fail(f"Source {source_id} is marked as pending API binding but is already present in the API code.")
 
     if args.verify_snapshots or args.verify_api_bindings:
         from archive_mx_fiscal_sources import load_sources, verify_archive
-        summary = verify_archive(ARCHIVE, load_sources(MANIFEST), require_complete=True)
+        summary = verify_archive(ARCHIVE, load_sources(MANIFEST), require_complete=False)
+        missing = set(summary["missingSourceIds"])
+        required_missing = [
+            source["id"] for source in sources
+            if source.get("apiBindingRequired", True) and source["id"] in missing
+        ]
+        if required_missing:
+            fail("Required API source snapshots are missing: " + ", ".join(required_missing))
+        pending_missing = [
+            source["id"] for source in sources
+            if not source.get("apiBindingRequired", True) and source["id"] in missing
+        ]
         print("SNAPSHOT_VERIFICATION=PASS")
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+        if pending_missing:
+            print("PENDING_ARCHIVE_SOURCE_IDS=" + ",".join(sorted(pending_missing)))
 
     if args.verify_api_bindings:
         try:
@@ -95,6 +113,8 @@ def main() -> int:
         for entry in lock.get("snapshots", []):
             latest[entry.get("sourceId")] = entry
         for source in sources:
+            if not source.get("apiBindingRequired", True):
+                continue
             source_id = source["id"]
             snapshot = latest.get(source_id)
             if snapshot is None:
@@ -112,10 +132,11 @@ def main() -> int:
             if bound_url != snapshot.get("sourceUrl") or digest != snapshot.get("sha256") \
                     or snapshot_path != snapshot.get("snapshotPath") or retrieved_at != snapshot.get("retrievedAtUtc"):
                 fail(f"TypeScript source snapshot binding differs from SHA-256 lock for {source_id}.")
-        print("API_SOURCE_BINDINGS=PASS")
+        print("API_SOURCE_BINDINGS=PASS (" + str(sum(1 for source in sources if source.get("apiBindingRequired", True))) + " sources)")
 
     print("RESULT=PASS_STATIC_ONLY")
     print(f"OFFICIAL_SOURCE_MANIFESTS={len(sources)}")
+    print("API_SOURCE_MANIFEST_BINDINGS=" + str(sum(1 for source in sources if source.get("apiBindingRequired", True))))
     print("ARCHIVE_BYTES_CAPTURED=" + ("VERIFIED" if (args.verify_snapshots or args.verify_api_bindings) else "NOT_CHECKED"))
     print("LEGAL_REVIEW=STILL_REQUIRED")
     return 0

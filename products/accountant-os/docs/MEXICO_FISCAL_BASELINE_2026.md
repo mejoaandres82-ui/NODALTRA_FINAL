@@ -16,6 +16,8 @@ No reemplaza la lectura del DOF ni la interpretación de un contador público/ab
 | Índice oficial SAT RMF/RGCE/RFA 2026 | Actualizado al 26-12-2026 | Lista la RMF original y 5 modificaciones de 2026; también modificaciones a anexos y RGCE | Control de versiones y detección de cambios posteriores |
 | Quinta modificación RMF 2026 | 17-12-2026 | Vigente desde 18-12-2026 | Calendario SAT, RFC/RESICO por oficina virtual y datos semanales de diésel |
 | RFA 2026, Título 1 Sector Primario | DOF 17-02-2026 | En vigor 18-02 al 31-12-2026; las facilidades aplican al ejercicio fiscal completo 2026 | Reglas 1.1 a 1.16 para AGAPES |
+| LIF 2026, artículo 20, apartado A | DOF 07-11-2025 | Vigente para ejercicio fiscal 2026 | Acreditamiento y devolución de estímulos por adquisición/importación de diésel/biodiésel; límites, fórmulas y controles de consumo |
+| UMA 2025, comunicado INEGI 1/25 | INEGI 09-01-2025; DOF 10-01-2025 | Desde 01-02-2025 | Valor anual $41,273.52 usado para umbrales de la devolución de combustible LIF 2026 con UMA 2025 |
 | Reforma CFF | DOF 07-11-2025 | La fecha efectiva debe verificarse por artículo/transitorio | Controles CSD, CFDI, procedimientos de revisión y expediente de autoridad |
 | Segunda modificación Anexo 29 RMF 2026 | 06-11-2026 | Confirmar vigencia puntual en el propio instrumento | Versionado de validaciones CFDI, consultas LCO/LRFC/L_CNE y complementos |
 
@@ -24,6 +26,8 @@ Fuentes directas:
 - [SAT — Normatividad RMF, RGCE y RFA 2026](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/normatividad_rmf_rgce2026.html)
 - [SAT — Quinta modificación RMF 2026 (PDF)](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/5aRM_RMF2026_DOF-17122026.pdf)
 - [DOF — Resolución de Facilidades Administrativas 2026](https://dof.gob.mx/nota_detalle.php?codigo=5780249&fecha=17/02/2026)
+- [DOF — LIF 2026, artículo 20, estímulos de diésel/biodiésel](https://dof.gob.mx/nota_detalle.php?codigo=5772357&fecha=07/11/2025)
+- [INEGI — UMA 2025, comunicado 1/25 (PDF)](https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2025/UMA/UMA2025.pdf)
 - [DOF — Reforma al Código Fiscal de la Federación, 07-11-2025](https://www.dof.gob.mx/nota_detalle.php?codigo=5772358&fecha=07/11/2025)
 - [SAT — Segunda modificación Anexo 29 RMF 2026 (PDF)](https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/anexos/SegundaModificacion_Anexo29_DOF-06112026.pdf)
 
@@ -47,8 +51,9 @@ La API publica dieciséis candidatos de regla. Cada candidato documenta el efect
 | 1.10 | IVA y liquidaciones por cuenta de integrantes | Submayor por integrante, CFDI de retenciones/información de pagos, Complemento de Liquidación y conciliación global |
 | 1.11 | Reducción del 30% para entidades elegibles | Integrantes personas físicas, umbrales de 423 UMA por integrante y 4,230 UMA globales |
 | 1.12 | Información de proveedores de IVA | Alinear calendario con opción semestral y tratamiento global cuando aplique |
-| 1.13 | Estímulo acreditable de combustible | Ingresos anuales ISR menores a $60 millones, fuente LIF, conciliación de acreditamientos y exclusión si se solicita devolución referida |
-| 1.14 | Aviso de aplicación del estímulo de combustible | Derivar 15 días desde el primer acuse de declaración donde se aplicó el estímulo LIF cubierto; no usar una fecha anual fija |
+| 1.13 | Acreditamiento de estímulo de diésel | Actividad primaria exclusiva y artículo 74 LISR; ingresos ISR anuales menores a $60 millones; fórmula LIF 20(A)(II)(2): factor 0.355 sobre valor en aduana o precio CFDI (incluido IVA), excluyendo IEPS art. 2-A; registrar ingreso acumulable cuando se acredita, no duplicar el crédito en pagos provisionales/anual; si cruza $60 millones se pierde desde inicio del ejercicio con complementarias, actualización y recargos. Excluye la ruta de devolución LIF 20(A)(III). |
+| 1.14 | Aviso de aplicación del estímulo de diésel | Aplica a LIF 20(A)(I) y 20(A)(II)(2): 15 días después de presentar la primera declaración (provisional, definitiva o anual) en que se aplica por primera vez; conservar acuse de declaración y aviso/ficha 3/LIF. |
+| LIF 2026 20(A)(III) | Devolución especial para ciertas personas morales AGAPES | No se mezcla con el acreditamiento RFA 1.13: ingreso del ejercicio previo ≤20 UMA 2025 por integrante, máximo 200 UMA total; topes mensuales $1,495.39 por integrante/$14,947.81 total; solicitudes trimestrales y control mensual de litros. UMA 2025 anual: $41,273.52.
 | 1.15 | Relevo de aviso ordinario de integrantes ante RFC | Mantener padrón interno y atender solicitudes expresas de la autoridad; no confundir alivio de aviso con eliminación de registros internos |
 | 1.16 | Opción de exención por integrante en cooperativas pesqueras/silvícolas | Hasta $900,000 por integrante con requisitos de concesión/permiso federal, unanimidad, lista al 01-07-2026 y reporte mensual por integrante al día 17 siguiente; excesos pasan a revisión de ISR |
 
