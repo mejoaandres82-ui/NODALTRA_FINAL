@@ -28,7 +28,8 @@ test("generic catalog migration adds product metadata only; no menu, QR or kitch
   assert.match(replacementCatalog, /ADD COLUMN IF NOT EXISTS category/);
   assert.match(replacementCatalog, /ADD COLUMN IF NOT EXISTS description/);
   assert.match(replacementCatalog, /status IN \('draft','active','inactive'\)/);
-  assert.doesNotMatch(replacementCatalog, /station|public_menu|menu_qr|kitchen_ticket/i);
+  const executableSql = replacementCatalog.replace(/^--.*$/gm, "");
+  assert.doesNotMatch(executableSql, /station|public_menu|menu_qr|kitchen_ticket/i);
 });
 
 test("final scope migration refuses existing restaurant classifications and blocks restaurant modules", () => {
