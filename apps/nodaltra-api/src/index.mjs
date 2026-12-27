@@ -149,6 +149,7 @@ for (const path of [
   "/api/commands", "/api/commands/*",
   "/api/orders/*",
   "/api/kitchen/*",
+  "/api/inventory/*",
   "/api/public/menus", "/api/public/menus/*",
   "/api/catalog/public-access", "/api/catalog/public-access/*",
   "/api/catalog/import-menu"
