@@ -48,6 +48,7 @@ def load_manifest() -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify-snapshots", action="store_true")
+    parser.add_argument("--verify-api-bindings", action="store_true")
     args = parser.parse_args()
 
     manifest = load_manifest()
@@ -59,7 +60,7 @@ def main() -> int:
         fail("Official source ids differ: " + ", ".join(sorted(set(ids) ^ EXPECTED_SOURCE_IDS)))
 
     modules = [path.read_text(encoding="utf-8") for path in MODULES]
-    code = "\n".join(modules)
+    code = "\\n".join(modules)
     for source in sources:
         source_id = source["id"]
         url = source["sourceUrl"]
@@ -69,28 +70,55 @@ def main() -> int:
             port = parsed.port
         except ValueError:
             fail(f"Invalid port in source URL for {source_id}.")
-        if parsed.scheme != "https" or host not in ALLOWED_HOSTS or port is not None \
+        if parsed.scheme != "https" or host not in ALLOWED_HOSTS or port is not None \\
                 or parsed.username is not None or parsed.password is not None or parsed.fragment:
             fail(f"Non-official, non-HTTPS or unsafe URL for {source_id}.")
-        pattern = re.compile(
-            r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
+        url_pattern = re.compile(
+            r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
         )
-        matches = pattern.findall(code)
-        if len(matches) != 1 or matches[0] != url:
+        url_matches = url_pattern.findall(code)
+        if len(url_matches) != 1 or url_matches[0] != url:
             fail(f"TypeScript source record URL does not match manifest for {source_id}.")
 
-    if args.verify_snapshots:
+    if args.verify_snapshots or args.verify_api_bindings:
         from archive_mx_fiscal_sources import load_sources, verify_archive
         summary = verify_archive(ARCHIVE, load_sources(MANIFEST), require_complete=True)
         print("SNAPSHOT_VERIFICATION=PASS")
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
 
+    if args.verify_api_bindings:
+        try:
+            lock = json.loads((ARCHIVE / "snapshots.lock.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            fail(f"Cannot read source snapshot lock for API binding verification: {exc}")
+        latest: dict[str, dict] = {}
+        for entry in lock.get("snapshots", []):
+            latest[entry.get("sourceId")] = entry
+        for source in sources:
+            source_id = source["id"]
+            snapshot = latest.get(source_id)
+            if snapshot is None:
+                fail(f"No archived snapshot is available for API source {source_id}.")
+            binding_pattern = re.compile(
+                r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
+                r'[\\s\\S]{0,600}?snapshotSha256:\\s*"([a-f0-9]{64})"'
+                r'[\\s\\S]{0,240}?snapshotPath:\\s*"([^"]+)"'
+                r'[\\s\\S]{0,240}?snapshotRetrievedAtUtc:\\s*"([^"]+)"'
+            )
+            matches = binding_pattern.findall(code)
+            if len(matches) != 1:
+                fail(f"TypeScript source snapshot binding is missing or ambiguous for {source_id}.")
+            bound_url, digest, snapshot_path, retrieved_at = matches[0]
+            if bound_url != snapshot.get("sourceUrl") or digest != snapshot.get("sha256") \\
+                    or snapshot_path != snapshot.get("snapshotPath") or retrieved_at != snapshot.get("retrievedAtUtc"):
+                fail(f"TypeScript source snapshot binding differs from SHA-256 lock for {source_id}.")
+        print("API_SOURCE_BINDINGS=PASS")
+
     print("RESULT=PASS_STATIC_ONLY")
     print(f"OFFICIAL_SOURCE_MANIFESTS={len(sources)}")
-    print("ARCHIVE_BYTES_CAPTURED=" + ("VERIFIED" if args.verify_snapshots else "NOT_CHECKED"))
+    print("ARCHIVE_BYTES_CAPTURED=" + ("VERIFIED" if (args.verify_snapshots or args.verify_api_bindings) else "NOT_CHECKED"))
     print("LEGAL_REVIEW=STILL_REQUIRED")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
