@@ -2,7 +2,7 @@ import "./styles.css";
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",toastTimer:null,pollTimer:null};
+const state={user:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -63,16 +63,19 @@ function chooseScope(){
 }
 
 function renderShell(){
+ if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const enabled=new Set(state.enabledModules||[]);
  const groups=[
   {label:"DASHBOARDS",items:[["overview","◫","Analytics"]]},
   {label:"TEAMS & INSIGHTS",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Agro intelligence"]]:[]),...(enabled.has("orders_basic")?[["orders","▤","Orders"]]:[]),...(enabled.has("kitchen_kds")?[["kitchen","⌁","Kitchen"]]:[]),...(enabled.has("catalog_basic")?[["catalog","▦","Catalog"]]:[]),...(enabled.has("inventory_ingredient_ledger")?[["inventory","◈","Inventory"]]:[]),...(enabled.has("identity_access")?[["devices","⌘","Terminals"]]:[])]},
+  {label:"PROCESS INTELLIGENCE",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"SETTINGS",items:[...(state.scope?.permissions?.includes("team.manage")&&enabled.has("identity_access")?[["team","♙","People & culture"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organization"]]:[])]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
  const tabs=[["overview","Overview"]];
+ if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(enabled.has("orders_basic"))tabs.push(["orders","Orders"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["agro","Agro"]);
  if(enabled.has("inventory_ingredient_ledger")||enabled.has("catalog_basic"))tabs.push([enabled.has("inventory_ingredient_ledger")?"inventory":"catalog","Performance"]);
@@ -204,10 +207,24 @@ function renderOperationsDashboard(data){
 }
 
 async function loadTab(){
+ if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
  try{
-  if(!state.businessProfile&&state.tab!=="organization"){
+  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
+   return;
+  }
+  if(state.tab==="flows"){
+   page.innerHTML=heading("OBSERVABILIDAD / LEDGER","Flujos de datos","Sigue cada operación desde el comando aceptado hasta su entrega y acuse.")+'<div id="flow-explorer-root"></div>';
+   const {mountFlowExplorer}=await import("./flow-explorer/mount.jsx");
+   const mountPoint=$("#flow-explorer-root");
+   if(!mountPoint)return;
+   state.flowUnmount=mountFlowExplorer(mountPoint,({view,limit,eventType})=>{
+    const query=new URLSearchParams({view,limit:String(limit)});
+    if(eventType)query.set("eventType",eventType);
+    return api("/api/ops/flow-events?"+query.toString());
+   });
+   $("#updated-at").textContent="Trazabilidad · actualización cada 15 s";
    return;
   }
   if(state.tab==="overview"&&!state.enabledModules.includes("kitchen_kds")){
@@ -412,6 +429,7 @@ async function transitionTicket(button){
 }
 
 async function logout(){
+ if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  if(state.pollTimer)clearInterval(state.pollTimer);
  try{await api("/api/auth/logout",{method:"POST"},false);}catch{}
  state.user=null;state.scopes=[];state.scope=null;state.inviteUrl="";localStorage.removeItem("nodaltra-active-scope");showLogin();
@@ -617,6 +635,7 @@ async function enterWorkspace(preferredTab=null){
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
   if(state.tab==="team"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
+  if(state.tab==="flows"&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
    if(state.tab==="agro"&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
  }
  renderShell();
