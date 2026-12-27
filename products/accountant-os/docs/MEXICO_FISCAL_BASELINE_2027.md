@@ -122,6 +122,10 @@ Esta estructura permite que la empresa vea no solo cuánto facturó, sino cuánt
 
 Al corte 26-12-2026, el índice normativo del SAT consultado lista la RMF 2026 y sus cinco modificaciones; no aparece una ficha RMF 2027 en ese índice. El paquete debe mantenerse atento a la publicación oficial y actualizarse antes de convertir obligaciones procedimentales en tareas.
 
+## Archivo de fuentes originales
+
+La LISR, LIF y valores UMA referenciados en este documento se incluyen en el [flujo de archivo oficial de fuentes](MEXICO_FISCAL_SOURCE_ARCHIVE.md). Los bytes descargados tendrán una ruta content-addressed y SHA-256 verificable; la revisión jurídica y la aprobación profesional siguen siendo separadas.
+
 ## Estado técnico
 
 - Catálogo 2027 de seis candidatos más fuentes LISR, LIF e INEGI.
