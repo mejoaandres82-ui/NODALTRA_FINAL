@@ -103,6 +103,18 @@ require('MX_FISCAL_2027_TRANSITION_PACK' in index and '/api/v1/fiscal/mx/2027/tr
         "Authenticated read-only fiscal 2027 transition-pack route is missing.")
 require('getMexicoFiscal2026RulePack' in openapi and 'getMexicoFiscal2027TransitionPack' in openapi,
         "Mexico fiscal 2026/2027 OpenAPI operations are missing.")
+require(openapi.count("components:") == 1,
+        "Mexico fiscal OpenAPI must contain exactly one components section.")
+require(openapi.count("official_source_snapshot_archived_legal_review_pending") >= 2
+        and "official_reference_located_snapshot_pending" not in openapi,
+        "OpenAPI source statuses must require archived snapshot hashes and pending legal review.")
+require(openapi.count("snapshotSha256:") >= 2
+        and openapi.count("snapshotPath:") >= 2
+        and openapi.count("snapshotRetrievedAtUtc:") >= 2,
+        "OpenAPI must expose SHA-256, content-addressed path and retrieval timestamp for 2026/2027 sources.")
+require(openapi.count("archiveManifestPath:") >= 2 and openapi.count("const: false") == 0,
+        "Both API packs must document the verified SHA-256 manifest without false verification flags.")
+
 require('previewRfa2026Rule12' in tests and 'previewRfa2026Rule14' in tests
         and 'checkRfa2026Rule18' in tests and 'checkRfa2026Rule19' in tests,
         "One or more AGAPES arithmetic/control test suites are missing.")
