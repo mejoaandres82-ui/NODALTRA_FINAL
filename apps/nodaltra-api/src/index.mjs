@@ -8,6 +8,7 @@ import { readKitchenOverview } from "./kitchen.mjs";
 import economicNetworkApi from "./economic-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
+import { normalizeFlowEventRow } from "./flow-observability.mjs";
 import { executeCommandIngress } from "../../../apps/koffein-control/command-ingress.mjs";
 import { createOrderSubmitHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-submit.mjs";
 import { createOrderAcceptHandler } from "../../../packages/nodaltra-postgres-command-ledger/src/order-accept.mjs";
@@ -900,6 +901,73 @@ app.get("/api/orders/recent", async context => {
     return result.rows;
   }, "orders_basic");
   return context.json({ orders });
+});
+
+app.get("/api/ops/flow-events", async context => {
+  const user = await requireUser(context, context.env || {});
+  const view = context.req.query("view") || "mine";
+  if (view !== "mine" && view !== "location") {
+    throw new HttpInputError("INVALID_FLOW_VIEW", "La vista debe ser mine o location.", 422);
+  }
+
+  const rawLimit = context.req.query("limit") || "50";
+  const limit = Number(rawLimit);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new HttpInputError("INVALID_FLOW_LIMIT", "El límite debe ser un entero entre 1 y 100.", 422);
+  }
+
+  const eventType = context.req.query("eventType") || "";
+  if (eventType && !/^[a-z][a-z0-9_.-]{1,79}$/.test(eventType)) {
+    throw new HttpInputError("INVALID_FLOW_EVENT_TYPE", "El tipo de evento no tiene un formato válido.", 422);
+  }
+
+  const events = await withAuthorizedScope(
+    context.env || {},
+    user,
+    scopeHeaders(context),
+    "operations.read",
+    async (client, authorization) => {
+      const values = [authorization.tenantId, authorization.locationId];
+      const predicates = [];
+      if (view === "mine") {
+        values.push(user.userId);
+        predicates.push("e.actor_id=$" + values.length);
+      }
+      if (eventType) {
+        values.push(eventType);
+        predicates.push("e.event_type=$" + values.length);
+      }
+      values.push(limit);
+      const limitParameter = values.length;
+      const predicateSql = predicates.length ? " AND " + predicates.join(" AND ") : "";
+
+      const result = await client.query(
+        "SELECT e.event_id AS event_id,e.event_type AS event_type,e.aggregate_type AS aggregate_type," +
+        "e.aggregate_version AS aggregate_version,e.occurred_at AS occurred_at," +
+        "(o.event_id IS NOT NULL) AS outbox_exists,o.attempts AS delivery_attempts," +
+        "o.available_at AS available_at,o.locked_until AS locked_until," +
+        "o.published_at AS published_at,o.dead_lettered_at AS dead_lettered_at," +
+        "COALESCE(consumer.acknowledgements,0)::integer AS consumer_acknowledgements " +
+        "FROM nodaltra_domain_events e " +
+        "LEFT JOIN nodaltra_outbox o ON o.event_id=e.event_id AND o.tenant_id=e.tenant_id AND o.location_id=e.location_id " +
+        "LEFT JOIN LATERAL (" +
+        "SELECT count(*)::integer AS acknowledgements FROM nodaltra_consumer_inbox i " +
+        "WHERE i.tenant_id=e.tenant_id AND i.location_id=e.location_id AND i.event_id=e.event_id" +
+        ") consumer ON TRUE " +
+        "WHERE e.tenant_id=$1 AND e.location_id=$2" + predicateSql +
+        " ORDER BY e.occurred_at DESC,e.event_id DESC LIMIT $" + limitParameter,
+        values
+      );
+      return result.rows.map(normalizeFlowEventRow);
+    }
+  );
+
+  return context.json({
+    view,
+    limit,
+    observedAt: new Date().toISOString(),
+    events
+  });
 });
 
 app.get("/api/devices", async context => {
