@@ -79,6 +79,7 @@ La API expone el catálogo informativo mediante `GET /api/v1/fiscal/mx/2026/rule
 
 - [Base fiscal México 2026: RFA AGAPES, CFF, RMF y CFDI](docs/MEXICO_FISCAL_BASELINE_2026.md)
 - [Transición fiscal México 2027: RESICO, AGAPES, IVA 7%, plataformas y UMA](docs/MEXICO_FISCAL_BASELINE_2027.md)
+- [Archivo oficial de fuentes fiscales: snapshots SHA-256, integridad y revisión profesional](docs/MEXICO_FISCAL_SOURCE_ARCHIVE.md)
 - API informativa autenticada: `GET /api/v1/fiscal/mx/2026/rule-pack` y `GET /api/v1/fiscal/mx/2027/transition-pack`.
 
 Los paquetes contienen candidatos y comparadores, no obligaciones activas. Las fuentes están localizadas, pero sus snapshots y SHA-256 aún están pendientes. El endpoint no requiere membresía de organización y no consulta datos de clientes.
