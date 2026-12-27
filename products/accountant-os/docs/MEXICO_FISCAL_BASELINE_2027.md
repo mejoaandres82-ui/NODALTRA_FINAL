@@ -133,10 +133,10 @@ La LISR, LIF y valores UMA referenciados en este documento se incluyen en el [fl
 - Endpoint de lectura autenticado: `GET /api/v1/fiscal/mx/2027/transition-pack`.
 - Comparador de IVA 7% solo informativo y con confirmación profesional.
 - Screening de umbral AGAPES persona física solo informativo.
-- Las fuentes están localizadas, pero sus bytes PDF/HTML no se han archivado como snapshots ni se han verificado hashes SHA-256.
+- Los bytes originales de las tres fuentes 2027/UMA están incluidos en el archivo content-addressed y sus SHA-256 se verifican contra `snapshots.lock.json`. Sigue pendiente la revisión humana del texto, transitorios y aplicación fiscal.
 - Ninguna regla se ha creado/aprobado en el catálogo tenant-scoped de migración 0014.
 - Las fuentes INEGI se admiten en el motor de citaciones mediante allowlist de host exacto; no se permiten dominios engañosos, puertos, usuarios ni fragmentos.
 
 ## Puerta de activación
 
-Antes de hacer operativa una regla: archivar bytes oficiales, calcular SHA-256, registrar fuente y transitorios, verificar de forma independiente, aprobar por un tercer profesional, probar escenarios fiscales y conservar una versión inmutable por ejercicio/jurisdicción/régimen. Un valor faltante queda en `unknown`, no se supone. Ninguna automatización presenta impuestos ni modifica el régimen del contribuyente.
+Antes de hacer operativa una regla: conservar el snapshot oficial ya archivado y su SHA-256, registrar fuente y transitorios, verificar de forma independiente el criterio jurídico, aprobar por un tercer profesional, probar escenarios fiscales y conservar una versión inmutable por ejercicio/jurisdicción/régimen. Un valor faltante queda en `unknown`, no se supone. Ninguna automatización presenta impuestos ni modifica el régimen del contribuyente.

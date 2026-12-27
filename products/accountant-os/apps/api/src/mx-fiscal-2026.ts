@@ -18,7 +18,10 @@ export interface OfficialSource {
   effectiveTo: string | null;
   applicableFiscalPeriod: { from: string; to: string } | null;
   url: string;
-  sourceStatus: "official_reference_located_snapshot_pending";
+  snapshotSha256: string;
+  snapshotPath: string;
+  snapshotRetrievedAtUtc: string;
+  sourceStatus: "official_source_snapshot_archived_legal_review_pending";
   notes: string[];
 }
 
@@ -49,7 +52,10 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveTo: null,
     applicableFiscalPeriod: null,
     url: "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/normatividad_rmf_rgce2026.html",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "f3f152e3c6f9e25d34067d4890a67ad74f2d53732b63f0971d8ce90a15101d39",
+    snapshotPath: "snapshots/SAT_RMF_2026_INDEX/f3f152e3c6f9e25d34067d4890a67ad74f2d53732b63f0971d8ce90a15101d39.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:14Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "The SAT index lists the 2026 RMF and its five modifications, with publication dates 2025-12-28, 2026-07-09, 2026-10-01, 2026-10-02, 2026-10-30 and 2026-12-17.",
       "The index also lists later modifications to several annexes and RGCE; they must be ingested separately when relevant.",
@@ -66,7 +72,10 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveTo: null,
     applicableFiscalPeriod: null,
     url: "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/5aRM_RMF2026_DOF-17122026.pdf",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "6c204c7513613a0aea01db13599dd22333621fe5a6c1ea2a545e3eaccd3d2474",
+    snapshotPath: "snapshots/SAT_RMF_5TH_2026/6c204c7513613a0aea01db13599dd22333621fe5a6c1ea2a545e3eaccd3d2474.pdf",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:14Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "The resolution changes RMF rules 2.4.10 and 3.13.1, adds rule 2.1.6 IV and adds weekly diesel-base values to rule 11.7.3.",
       "The second general SAT vacation period runs from 2026-12-18 through 2027-01-04; filings and requests in that period are treated as received on 2027-01-05 under the rule and the SAT Buzón notice."
@@ -82,7 +91,10 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveTo: "2026-12-31",
     applicableFiscalPeriod: { from: "2026-01-01", to: "2026-12-31" },
     url: "https://dof.gob.mx/nota_detalle.php?codigo=5780249&fecha=17/02/2026",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "ac1be26be43ab34e49e36aa8facc64ebd606937987368fbfa4dd563795810a81",
+    snapshotPath: "snapshots/DOF_RFA_2026/ac1be26be43ab34e49e36aa8facc64ebd606937987368fbfa4dd563795810a81.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:14Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "Transitorio Primero: effective the day after publication and in force through 2026-12-31; the facilities apply to the entire 2026 fiscal year.",
       "This source includes Sector Primario rules 1.1 through 1.16. It also includes unrelated transport-sector provisions not included in this AGAPES pack.",
@@ -99,7 +111,10 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveTo: null,
     applicableFiscalPeriod: null,
     url: "https://dof.gob.mx/nota_detalle.php?codigo=5772358&fecha=07/11/2025",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "62327a9cac28481fe633d253c42421c1cc1b752aed433a8b334541a1ae46dc1a",
+    snapshotPath: "snapshots/DOF_CFF_REFORM_2025/62327a9cac28481fe633d253c42421c1cc1b752aed433a8b334541a1ae46dc1a.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:15Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "The decree amends/adds multiple provisions, including 17-H, 17-H Bis, 29-A, 29-A Bis, 30-B, 42, 49 Bis, 59, 81-84, 103-105, 113 Bis, 115 Ter and 141.",
       "Do not assign one blanket effective date: article-level transitory provisions must be checked before any deadline, workflow or penalty is activated.",
@@ -116,7 +131,10 @@ export const MX_FISCAL_2026_SOURCES: readonly OfficialSource[] = [
     effectiveTo: null,
     applicableFiscalPeriod: null,
     url: "https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/anexos/SegundaModificacion_Anexo29_DOF-06112026.pdf",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "d263ec1461d3ff71e0d02bd141091cce4c4313b6a127def8d4cfc9c30d100acd",
+    snapshotPath: "snapshots/SAT_ANEXO_29_2ND_MOD_2026/d263ec1461d3ff71e0d02bd141091cce4c4313b6a127def8d4cfc9c30d100acd.pdf",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:15Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "The amendment addresses procedures for consulting/downloading LCO, LRFC and L_CNE and adds validations to Annex 20 and electronic invoice complements.",
       "Effective-date and exact validation mapping must be transcribed from the document before changing production CFDI acceptance."
@@ -415,7 +433,8 @@ export const MX_FISCAL_2026_RULEPACK = {
   status: "informational_candidates_only",
   sourceSnapshots: {
     archiveRequired: true,
-    sha256Verified: false,
+    sha256Verified: true,
+    archiveManifestPath: "specification/source-archive/mexico/snapshots.lock.json",
     independentHumanSourceVerificationRequired: true,
     professionalApprovalRequired: true
   },

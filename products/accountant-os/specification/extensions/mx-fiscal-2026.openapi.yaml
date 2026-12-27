@@ -79,11 +79,30 @@ paths:
                       status:
                         type: string
                         const: informational_candidates_only
+                      sourceSnapshots:
+                        type: object
+                        required: [archiveRequired, sha256Verified, archiveManifestPath, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+                        properties:
+                          archiveRequired:
+                            type: boolean
+                            const: true
+                          sha256Verified:
+                            type: boolean
+                            const: true
+                          archiveManifestPath:
+                            type: string
+                            const: specification/source-archive/mexico/snapshots.lock.json
+                          independentHumanSourceVerificationRequired:
+                            type: boolean
+                            const: true
+                          professionalApprovalRequired:
+                            type: boolean
+                            const: true
                       sources:
                         type: array
                         items:
                           type: object
-                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, sourceStatus, notes]
+                          required: [id, authority, instrument, officialReference, publicationDate, effectiveFrom, url, snapshotSha256, snapshotPath, snapshotRetrievedAtUtc, sourceStatus, notes]
                           properties:
                             id:
                               type: string
@@ -96,9 +115,17 @@ paths:
                             url:
                               type: string
                               format: uri
+                            snapshotSha256:
+                              type: string
+                              pattern: '^[a-f0-9]{64}$'
+                            snapshotPath:
+                              type: string
+                            snapshotRetrievedAtUtc:
+                              type: string
+                              format: date-time
                             sourceStatus:
                               type: string
-                              const: official_reference_located_snapshot_pending
+                              const: official_source_snapshot_archived_legal_review_pending
                       rules:
                         type: array
                         items:
@@ -151,14 +178,17 @@ components:
               const: informational_candidates_only
             sourceSnapshots:
               type: object
-              required: [archiveRequired, sha256Verified, independentHumanSourceVerificationRequired, professionalApprovalRequired]
+              required: [archiveRequired, sha256Verified, archiveManifestPath, independentHumanSourceVerificationRequired, professionalApprovalRequired]
               properties:
                 archiveRequired:
                   type: boolean
                   const: true
                 sha256Verified:
                   type: boolean
-                  const: false
+                  const: true
+                archiveManifestPath:
+                  type: string
+                  const: specification/source-archive/mexico/snapshots.lock.json
                 independentHumanSourceVerificationRequired:
                   type: boolean
                   const: true
@@ -169,7 +199,7 @@ components:
               type: array
               items:
                 type: object
-                required: [id, authority, instrument, officialReference, url, sourceStatus, notes]
+                required: [id, authority, instrument, officialReference, url, snapshotSha256, snapshotPath, snapshotRetrievedAtUtc, sourceStatus, notes]
                 properties:
                   id:
                     type: string
@@ -194,9 +224,17 @@ components:
                   url:
                     type: string
                     format: uri
+                  snapshotSha256:
+                    type: string
+                    pattern: '^[a-f0-9]{64}$'
+                  snapshotPath:
+                    type: string
+                  snapshotRetrievedAtUtc:
+                    type: string
+                    format: date-time
                   sourceStatus:
                     type: string
-                    const: official_reference_located_snapshot_pending
+                    const: official_source_snapshot_archived_legal_review_pending
             rules:
               type: array
               items:

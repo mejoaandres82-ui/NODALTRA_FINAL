@@ -14,7 +14,10 @@ export interface Mexico2027OfficialSource {
   publicationDate: string;
   effectiveFrom: string;
   url: string;
-  sourceStatus: "official_reference_located_snapshot_pending";
+  snapshotSha256: string;
+  snapshotPath: string;
+  snapshotRetrievedAtUtc: string;
+  sourceStatus: "official_source_snapshot_archived_legal_review_pending";
   notes: string[];
 }
 
@@ -40,7 +43,10 @@ export const MX_FISCAL_2027_SOURCES: readonly Mexico2027OfficialSource[] = [
     publicationDate: "2026-11-13",
     effectiveFrom: "2027-01-01",
     url: "https://dof.gob.mx/nota_detalle.php?codigo=5803758&fecha=13/11/2026",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "eb4d7ab124f9f77e4f32dc8516b781ead5d5566d44ad4bb4bd1312059226f6cc",
+    snapshotPath: "snapshots/DOF_LISR_REFORM_2027/eb4d7ab124f9f77e4f32dc8516b781ead5d5566d44ad4bb4bd1312059226f6cc.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:15Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "The decree takes effect on 2027-01-01 under its first transitory article.",
       "Article 113-E raises the general annual RESICO individual income ceiling to MXN 5,000,000 and updates monthly/annual rates and tables.",
@@ -57,7 +63,10 @@ export const MX_FISCAL_2027_SOURCES: readonly Mexico2027OfficialSource[] = [
     publicationDate: "2026-11-13",
     effectiveFrom: "2027-01-01",
     url: "https://dof.gob.mx/nota_detalle.php?codigo=5803757&fecha=13/11/2026",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "f076a312b706a5f8efee1c70a2b8944e5e5ce1f8b32b49fac8e3a1d0bf44bc35",
+    snapshotPath: "snapshots/DOF_LIF_2027/f076a312b706a5f8efee1c70a2b8944e5e5ce1f8b32b49fac8e3a1d0bf44bc35.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:16Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "Article 25, section XVIII introduces an optional 7% VAT payment method for persons under the specified RESICO individual or legal-entity chapters, subject to conditions.",
       "The option is based on taxable amounts actually collected, requires monthly definitive payments, does not allow crediting VAT transferred/paid on purchases or imports, and allows credit only for VAT withheld during the month.",
@@ -73,7 +82,10 @@ export const MX_FISCAL_2027_SOURCES: readonly Mexico2027OfficialSource[] = [
     publicationDate: "2026-01-08",
     effectiveFrom: "2026-02-01",
     url: "https://www.inegi.org.mx/temas/uma/",
-    sourceStatus: "official_reference_located_snapshot_pending",
+    snapshotSha256: "abd4902070624ffae9813fddeb06749c1e79db73956489583adca44298e0ef07",
+    snapshotPath: "snapshots/INEGI_UMA_2026/abd4902070624ffae9813fddeb06749c1e79db73956489583adca44298e0ef07.html",
+    snapshotRetrievedAtUtc: "2026-12-27T00:49:16Z",
+    sourceStatus: "official_source_snapshot_archived_legal_review_pending",
     notes: [
       "INEGI reported daily UMA MXN 117.31, monthly MXN 3,566.22 and annual MXN 42,794.64 for 2026, applicable from 2026-02-01.",
       "UMA amounts must be stored by effective date and fiscal year; do not apply the 2026 value to another year."
@@ -182,7 +194,8 @@ export const MX_FISCAL_2027_TRANSITION_PACK = {
   status: "informational_candidates_only",
   sourceSnapshots: {
     archiveRequired: true,
-    sha256Verified: false,
+    sha256Verified: true,
+    archiveManifestPath: "specification/source-archive/mexico/snapshots.lock.json",
     independentHumanSourceVerificationRequired: true,
     professionalApprovalRequired: true
   },

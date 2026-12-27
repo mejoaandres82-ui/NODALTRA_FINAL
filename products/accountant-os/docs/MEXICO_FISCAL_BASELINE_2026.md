@@ -1,7 +1,7 @@
 # Paquete fiscal mexicano 2026 — NODALTRA Accountant OS
 
 **Corte documental:** 26 de diciembre de 2026.  
-**Estado:** catálogo de candidatos informativos; ninguna regla queda activa para calcular, declarar o modificar obligaciones de una empresa. Los snapshots binarios oficiales aún no están archivados y sus hashes SHA-256 no están verificados; la URL por sí sola no demuestra el contenido ni la vigencia.
+**Estado:** catálogo de candidatos informativos; ninguna regla queda activa para calcular, declarar o modificar obligaciones de una empresa. Los ocho documentos oficiales se archivaron como bytes originales con SHA-256, rutas content-addressed y verificación automática de integridad (captura 2026-12-27 UTC). Esto confirma que los bytes no cambiaron respecto del lock; no sustituye la revisión jurídica independiente ni acredita vigencia para un contribuyente.
 
 ## Objetivo
 
@@ -110,8 +110,8 @@ No guardar e.firma/CSD privados, contraseñas ni tokens de SAT. No solicitar cre
 
 ### Siguiente etapa obligatoria antes de activar reglas
 
-1. Archivar PDFs/imágenes oficiales originales y calcular SHA-256 de los bytes guardados.
-2. Confirmar texto, transitorios, publicación, vigencia y ejercicio aplicable con una segunda persona.
+1. **Completado:** archivar bytes originales de las ocho fuentes y verificar SHA-256 contra `snapshots.lock.json`.
+2. **Pendiente:** confirmar texto, transitorios, publicación, vigencia y ejercicio aplicable con una persona profesional independiente.
 3. Reconciliar perfiles y campos obligatorios con documentos reales de SAT/RFC y evidencia de actividad, sin inferir un régimen.
 4. Crear reglas tenant-scoped mediante el motor 0014. Tres personas distintas: autora, verificadora de fuente y aprobadora.
 5. Ejecutar escenarios dorados por tipo de contribuyente y por año fiscal; revisión de contador independiente.

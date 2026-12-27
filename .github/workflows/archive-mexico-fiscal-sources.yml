@@ -36,7 +36,7 @@ jobs:
         run: python tools/archive_mx_fiscal_sources.py
       - name: Re-verify all archived bytes and the append-only lock
         run: python tools/validate_mx_fiscal_sources.py --verify-snapshots
-      - name: Create a reviewable PR containing source bytes and SHA-256 lock
+      - name: Publish a reviewable branch containing source bytes and SHA-256 lock
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: .
@@ -53,8 +53,5 @@ jobs:
           git add products/accountant-os/specification/source-archive/mexico/
           git commit -m "chore(accountant): archive official Mexico fiscal source snapshots"
           git push --set-upstream origin "$branch"
-          gh pr create \
-            --base main \
-            --head "$branch" \
-            --title "chore(accountant): archive official Mexico fiscal sources" \
-            --body "Automated append-only capture of official SAT, DOF and INEGI source bytes. The PR includes content-addressed snapshots and a SHA-256 lock. Hash integrity does not constitute legal interpretation or professional approval; all fiscal candidates remain non-operative pending independent human review."
+          echo "SOURCE_ARCHIVE_BRANCH=$branch"
+          echo "::notice title=Official fiscal source snapshots ready::Review branch $branch and open its comparison against main."
