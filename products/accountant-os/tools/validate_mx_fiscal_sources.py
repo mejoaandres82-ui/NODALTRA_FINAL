@@ -73,7 +73,7 @@ def main() -> int:
                 or parsed.username is not None or parsed.password is not None or parsed.fragment:
             fail(f"Non-official, non-HTTPS or unsafe URL for {source_id}.")
         pattern = re.compile(
-            r'id:\\s*"' + re.escape(source_id) + r'"[\\s\\S]{0,2400}?url:\\s*"([^"]+)"'
+            r'id:\s*"' + re.escape(source_id) + r'"[\s\S]{0,2400}?url:\s*"([^"]+)"'
         )
         matches = pattern.findall(code)
         if len(matches) != 1 or matches[0] != url:
