@@ -16,6 +16,7 @@ encrypted="$OUT_DIR/$filename"
 
 # Validate connection syntax before libpq can fall back to a local Unix socket.
 python3 - "$SUPABASE_BACKUP_DATABASE_URL" <<'PY'
+import os
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -42,10 +43,12 @@ direct_production_host = host == f"db.{project_ref}.supabase.co"
 production_pooler_user = (host.endswith(".pooler.supabase.com")
                           and (parsed.username or "") == f"postgres.{project_ref}")
 production_endpoint = direct_production_host or production_pooler_user
+allow_test_endpoint = os.environ.get("NODALTRA_BACKUP_ALLOW_TEST_DATABASE") == "1"
+test_endpoint = allow_test_endpoint and valid_endpoint and valid_user and (valid_tls or valid_local_test)
 valid_port = port == 5432
 valid_database = parsed.path == "/postgres"
 if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and
-        production_endpoint and valid_port and valid_database and not has_placeholder):
+        (production_endpoint or test_endpoint) and valid_port and valid_database and not has_placeholder):
     raise SystemExit(
         "Backup stopped before pg_dump: SUPABASE_BACKUP_DATABASE_URL must be a complete "
         "production Supabase URI for project upjnqzfwujoebzwekpiw (direct db.<project>.supabase.co "
