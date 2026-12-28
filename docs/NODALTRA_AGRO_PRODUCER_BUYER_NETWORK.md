@@ -77,4 +77,4 @@ Las invariantes centrales son:
 
 ## Validación antes de producción
 
-CI debe ejecutar PostgreSQL 16 real, las migraciones, las pruebas de permisos/RLS, el ciclo reserva → cancelar → liberar → completar → vender y el test de sobreventa. Producción solo puede recibir la migración 027 después de aplicar secuencialmente 015–026, crear y verificar un backup cifrado, y ejecutar el workflow protegido de promoción.
+La CI ya ejecutó PostgreSQL 16 aislado, las migraciones del repo, las pruebas de permisos/RLS, el ciclo reserva → cancelar → liberar → completar → vender, el puente de fulfillment y la protección contra sobreventa. La integración agrega las migraciones 036–039 después de las 001–035. Antes de producción deben aplicarse primero en staging, verificarse con dos tenants y backup/restore real, revisar índices, RLS/FORCE RLS, funciones SECURITY DEFINER, triggers y recuperación de datos. El Worker productivo requiere un release separado y autorizado.
