@@ -25,11 +25,12 @@ test("fallback distingue logística, producción y solicitud de ayuda", () => {
   assert.equal(fallbackFieldAssistant("Necesito flete para mover forraje").suggestedFlow,"transport_request");
   assert.equal(fallbackFieldAssistant("Quiero registrar mi producción").suggestedFlow,"production_record");
   assert.equal(fallbackFieldAssistant("No entiendo cómo usar esto").suggestedFlow,"support_request");
+  assert.equal(fallbackFieldAssistant("No encuentro comprador para mi maíz").suggestedFlow,"problem_report");
 });
 
 test("expone únicamente herramientas de dominio declaradas", () => {
   const names=FIELD_AGENT_TOOLS.map(tool=>tool.function.name);
-  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_my_field_requests","suggest_field_flow"]);
+  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_my_field_requests","suggest_field_flow"]);
   assert.equal(names.includes("execute_sql"),false);
   assert.equal(names.includes("publish_product"),false);
   assert.equal(names.includes("create_payment"),false);
