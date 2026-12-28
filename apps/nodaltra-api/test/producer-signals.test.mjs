@@ -92,6 +92,7 @@ test("stores the producer report using the authenticated tenant and location and
     tenantId: "tenant-from-session",
     locationId: "location-from-session",
     userId: "9e0a8c18-e5b8-4f86-b6f8-a2e5bcb4b151",
+    contactEmail: "Producer@Example.com",
     request
   });
   assert.equal(saved.duplicate, false);
@@ -99,6 +100,20 @@ test("stores the producer report using the authenticated tenant and location and
   assert.equal(calls[0].params[0], "tenant-from-session");
   assert.equal(calls[0].params[1], "location-from-session");
   assert.equal(calls[0].params[3], "9e0a8c18-e5b8-4f86-b6f8-a2e5bcb4b151");
+  assert.equal(calls[0].params[4], "producer@example.com");
+});
+
+test("does not store a contact email unless the producer explicitly opts in", async () => {
+  const input = valid();
+  input.signal.consent.contactForFollowUp = false;
+  const request = normalizeProducerSignalRequest(input);
+  let params;
+  const client = { query: async (_sql, values) => {
+    params = values;
+    return { rowCount: 1, rows: [{ signalId, issueCode: "buyer_unavailable", privacyMode: "tenant_only", safetySensitive: false }] };
+  }};
+  await storeProducerSignal(client, {tenantId:"t",locationId:"l",userId:"u",contactEmail:"producer@example.com",request});
+  assert.equal(params[4], null);
 });
 
 test("same signal ID and same payload is idempotent", async () => {
@@ -112,16 +127,16 @@ test("same signal ID and same payload is idempotent", async () => {
   // Use the production canonical hash by taking the value inserted into the first statement.
   const firstClient = { query: async (sql, params) => {
     calls += 1;
-    if (calls === 1) { firstClient.hash = params[24]; return { rowCount: 1, rows: [{signalId,issueCode:"buyer_unavailable",privacyMode:"tenant_only",safetySensitive:false,createdAt:"2026-12-28T16:30:00.000Z"}] }; }
+    if (calls === 1) { firstClient.hash = params[25]; return { rowCount: 1, rows: [{signalId,issueCode:"buyer_unavailable",privacyMode:"tenant_only",safetySensitive:false,createdAt:"2026-12-28T16:30:00.000Z"}] }; }
     return { rowCount: 0, rows: [] };
   }};
-  const first = await storeProducerSignal(firstClient, {tenantId:"t",locationId:"l",userId:"u",request});
+  const first = await storeProducerSignal(firstClient, {tenantId:"t",locationId:"l",userId:"u",contactEmail:"producer@example.com",request});
   assert.equal(first.duplicate, false);
   const replayClient = { query: async (sql, params) => sql.startsWith("INSERT")
     ? { rowCount: 0, rows: [] }
     : { rowCount: 1, rows: [{signalId,issueCode:"buyer_unavailable",privacyMode:"tenant_only",safetySensitive:false,requestHash:firstClient.hash,createdAt:"2026-12-28T16:30:00.000Z"}] }
   };
-  const replay = await storeProducerSignal(replayClient, {tenantId:"t",locationId:"l",userId:"u",request});
+  const replay = await storeProducerSignal(replayClient, {tenantId:"t",locationId:"l",userId:"u",contactEmail:"producer@example.com",request});
   assert.equal(replay.duplicate, true);
 });
 
