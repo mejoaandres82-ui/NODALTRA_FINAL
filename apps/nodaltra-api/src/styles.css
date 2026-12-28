@@ -95,3 +95,32 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 button:not(:disabled){cursor:pointer;touch-action:manipulation;transition:filter .14s ease,transform .14s ease,border-color .14s ease}
 button:not(:disabled):hover{filter:brightness(1.12)}
 button:not(:disabled):active{transform:translateY(1px)}
+
+
+/* Agro network: compact lot, herd, order and fulfillment cards */
+.list-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 14px;border:1px solid #302a26;border-radius:10px;background:linear-gradient(140deg,#171412,#100e0d);color:#eee8e3;min-width:0}
+.list-card>div{flex:1;min-width:180px}
+.list-card strong,.list-card small{display:block}
+.list-card strong{font-size:11px;color:#f0e9e3}
+.list-card small{font-size:9px;color:#a69a91;line-height:1.55;margin-top:3px}
+.list-card>b{font-size:11px;color:#c5a08d;white-space:nowrap}
+.match-results{display:grid;gap:8px;width:100%;padding:7px 0 2px}
+.match-results .list-card{background:#191512;border-color:#3c312b}
+.agro-lot-panel,.agro-herd-panel,.agro-order-panel{background:linear-gradient(145deg,#171310,#100e0d);border-color:#39302b}
+.agro-lot-panel>header,.agro-herd-panel>header,.agro-order-panel>header{border-bottom-color:#302722}
+.agro-lot-panel .columns{padding:12px;gap:10px}
+.agro-lot-panel .device-form,.agro-herd-panel .device-form,.agro-order-panel .device-form{min-width:0;border:1px solid #37302b;border-radius:10px;background:#100e0d;margin:0}
+.agro-lot-panel h3,.agro-herd-panel h3,.agro-order-panel h4{font-size:11px;color:#d7c9c0;margin:0 0 10px}
+.agro-order-panel{padding-bottom:13px;margin-bottom:8px}
+.agro-order-panel>header{padding:15px 16px}
+.agro-order-panel .device-form{margin:12px;padding:14px}
+.agro-order-panel .device-actions{padding:0 12px 8px}
+.agro-network .panel-list{gap:10px}
+.agro-loss-form button,.agro-quality-form button,.agro-herd-event-form button,.agro-animal-form button{width:100%;margin-top:8px}
+.device-form .muted{color:#a69a91}
+@media(max-width:760px){
+ .list-card{align-items:flex-start}
+ .list-card>div{min-width:100%}
+ .agro-lot-panel .columns{grid-template-columns:1fr;padding:10px}
+ .agro-order-panel .device-actions .button{flex:1}
+}
