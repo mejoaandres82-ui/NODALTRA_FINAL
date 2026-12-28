@@ -746,7 +746,7 @@ app.post("/api/platform/bootstrap", async context => {
   const bindingId = randomUUID();
   const roles = [
     { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "field.sensitive.read", "agro.reference.read", "agro.public_demand.read", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
+    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "agro.reference.read", "agro.public_demand.read", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
     { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
     { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
   ];
