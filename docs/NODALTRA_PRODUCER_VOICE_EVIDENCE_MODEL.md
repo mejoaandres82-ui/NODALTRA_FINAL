@@ -166,8 +166,20 @@ La base de investigación no debe exponerse como un buscador de productores, com
 
 Una señal puede originar un caso de resolución solo después de revisión y consentimiento/autoridad apropiados. No convertir automáticamente un testimonio en una tarea, reclamación legal o intervención.
 
-## 11. Limitación actual
+## 11. Estado de implementación y límites actuales
 
-En esta fase se agrega un contrato puro de validación para señales y evidencia. No se añade aún persistencia, endpoints ni ingesta automática. El API existente de Acompaña y el Problem Resolution Core del PR #111 deben reconciliarse contra la secuencia y permisos actuales antes de integrarlos.
+La rama de integración Agro conecta el contrato `Producer Signal v1` con persistencia y API privadas:
 
-La evidencia del estudio periodístico ya reunida no se importará masivamente como hechos verificados. Cada registro debe conservar URL original, fechas, atribución, estado y revisión humana.
+- `POST /api/field/signals`: guarda el reporte dentro del tenant/sucursal autenticados y exige consentimiento explícito.
+- `GET /api/field/my-signals`: permite al productor consultar sus propios reportes y respuestas.
+- `GET /api/field/signals`: muestra al equipo solo reportes dentro del alcance autorizado por RLS.
+- `POST /api/field/signals/:signalId/events`: añade eventos de revisión, canalización o cierre con mensajes para el productor.
+- Migration 043: RLS/FORCE RLS, aislamiento tenant/location, restricción especial de seguridad y triggers append-only.
+- El correo de contacto no forma parte del relato ni del objeto normalizado. Se guarda en una columna separada únicamente cuando la persona autoriza contacto, y solo se expone a responsables autorizados. No se envían correos automáticamente.
+- Los modos de almacenamiento actuales son `tenant_only` y `restricted`. Los incidentes de seguridad se fuerzan a `restricted` tanto en el validador como en PostgreSQL.
+
+**No está implementado todavía:** ingesta automática de fuentes, un corpus público de investigación, cálculo/publicación de agregados anónimos ni envío automático de comunicaciones. El consentimiento para análisis o para considerar un resumen anónimo se registra, pero no publica ni comparte el reporte por sí mismo. Un resumen futuro requerirá una proyección separada, umbral de agregación, prueba contra reidentificación y revisión humana.
+
+El vínculo de una señal con un Problem Case continúa siendo una decisión posterior de un responsable autorizado; no se convierte automáticamente en una tarea, reclamación legal ni intervención.
+
+Las migraciones 040–043 están versionadas en la rama de integración y aún no se aplican a staging o producción. La evidencia periodística existente tampoco se importará masivamente como hechos verificados: cada registro deberá conservar URL original, fechas, atribución, estatus y revisión humana.
