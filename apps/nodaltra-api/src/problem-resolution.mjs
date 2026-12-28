@@ -281,10 +281,15 @@ api.post("/interventions/:interventionId/transitions",async ctx => {
     if(to==="completed"){
       if(!completionObservationId) fail("OUTCOME_OBSERVATION_REQUIRED","Una intervención sólo puede completarse con una observación de resultado.",422);
       const outcome=await client.query(
-        "SELECT variable_code AS \"variableCode\" FROM public.nodaltra_problem_observations WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND observation_id=$4",
+        "SELECT variable_code AS \"variableCode\",observed_at AS \"observedAt\" FROM public.nodaltra_problem_observations WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND observation_id=$4",
         [auth.tenantId,auth.locationId,row.problemCaseId,completionObservationId]
       );
       if(!outcome.rowCount || outcome.rows[0].variableCode!==row.expectedEffect.variableCode) fail("INVALID_OUTCOME_OBSERVATION","La observación de resultado debe medir la variable esperada de esta intervención.",422);
+      const started=await client.query(
+        "SELECT occurred_at FROM public.nodaltra_problem_intervention_events WHERE tenant_id=$1 AND location_id=$2 AND intervention_id=$3 AND event_type='started' ORDER BY event_sequence LIMIT 1",
+        [auth.tenantId,auth.locationId,interventionId]
+      );
+      if(!started.rowCount || Date.parse(outcome.rows[0].observedAt)<Date.parse(started.rows[0].occurred_at)) fail("OUTCOME_BEFORE_INTERVENTION","La observación de resultado debe ser posterior al inicio documentado de la intervención.",422);
     }
     const approvedBy=to==="approved"?user.userId:null;
     await client.query(
@@ -319,7 +324,6 @@ api.post("/cases/:caseId/evaluations",async ctx => {
   const summary=string(body.summary,"summary",2000);
   const result=await withScope(ctx,"operations.manage",async(client,auth,user)=>{
     const problemCase=await requireCase(client,auth,caseId,true);
-    const active=await getActiveModel(client,auth,problemCase);
     const obs=await client.query(
       "SELECT observation_id AS \"observationId\",model_version_id AS \"modelVersionId\",variable_code AS \"variableCode\",numeric_value::text AS value,unit,observed_at AS \"observedAt\" FROM public.nodaltra_problem_observations WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND observation_id=ANY($4::uuid[])",
       [auth.tenantId,auth.locationId,caseId,[baselineObservationId,currentObservationId]]
@@ -329,7 +333,13 @@ api.post("/cases/:caseId/evaluations",async ctx => {
     const current=obs.rows.find(item=>item.observationId===currentObservationId);
     if(baseline.variableCode!==current.variableCode||baseline.unit!==current.unit||baseline.modelVersionId!==current.modelVersionId) fail("INCOMPATIBLE_OBSERVATIONS","Las mediciones deben ser de la misma variable, unidad y versión causal.",422);
     if(Date.parse(current.observedAt)<=Date.parse(baseline.observedAt)) fail("INVALID_OBSERVATION_ORDER","La medición actual debe ser posterior a la línea base.",422);
-    const variable=modelVariable(active.model,baseline.variableCode);
+    const modelVersion=await client.query(
+      "SELECT model_json AS model FROM public.nodaltra_problem_model_versions WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND model_version_id=$4",
+      [auth.tenantId,auth.locationId,caseId,baseline.modelVersionId]
+    );
+    if(!modelVersion.rowCount) fail("CAUSAL_MODEL_VERSION_NOT_FOUND","No encontramos la versión causal que originó estas mediciones.",409);
+    const model=parseModel(modelVersion.rows[0].model);
+    const variable=modelVariable(model,baseline.variableCode);
     const observed=evaluateMetricChange({
       baseline:{value:baseline.value,unit:baseline.unit},
       current:{value:current.value,unit:current.unit},
@@ -348,13 +358,13 @@ api.post("/cases/:caseId/evaluations",async ctx => {
     }
     let loop=null;
     if(feedbackLoopCode){
-      loop=active.model.feedbackLoops.find(item=>item.code===feedbackLoopCode);
+      loop=model.feedbackLoops.find(item=>item.code===feedbackLoopCode);
       if(!loop) fail("UNKNOWN_FEEDBACK_LOOP","El ciclo de retroalimentación no existe en la versión activa.",422);
     }
     const assessmentId=randomUUID();
     await client.query(
       "INSERT INTO public.nodaltra_problem_evolution_assessments(tenant_id,location_id,problem_case_id,assessment_id,model_version_id,baseline_observation_id,current_observation_id,intervention_id,variable_code,observed_direction,delta,percent_change,unit,feedback_loop_code,feedback_dynamics,feedback_valence,feedback_evidence_status,intervention_effect_signal,causal_attribution,confidence,assessment_summary,assessment_json,assessed_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'not_established',$19,$20,$21::jsonb,$22)",
-      [auth.tenantId,auth.locationId,caseId,assessmentId,active.modelVersionId,baselineObservationId,currentObservationId,interventionId,baseline.variableCode,observed.status,observed.delta,observed.percentChange,observed.unit,loop?.code||null,loop?.dynamics||"unknown",loop?.valence||"unknown",loop?.evidenceStatus||"hypothesis",effectSignal,confidence,summary,JSON.stringify({baseline,current,observed,feedbackLoop:loop?{code:loop.code,dynamics:loop.dynamics,valence:loop.valence,evidenceStatus:loop.evidenceStatus,confidence:loop.confidence}:null}),user.userId]
+      [auth.tenantId,auth.locationId,caseId,assessmentId,baseline.modelVersionId,baselineObservationId,currentObservationId,interventionId,baseline.variableCode,observed.status,observed.delta,observed.percentChange,observed.unit,loop?.code||null,loop?.dynamics||"unknown",loop?.valence||"unknown",loop?.evidenceStatus||"hypothesis",effectSignal,confidence,summary,JSON.stringify({baseline,current,observed,feedbackLoop:loop?{code:loop.code,dynamics:loop.dynamics,valence:loop.valence,evidenceStatus:loop.evidenceStatus,confidence:loop.confidence}:null}),user.userId]
     );
     const event=await appendCaseEvent(client,auth,user.userId,caseId,"evolution_assessed","succeeded","Se evaluó la evolución de "+variable.name+".",{assessmentId,variableCode:baseline.variableCode,observedDirection:observed.status,interventionEffectSignal:effectSignal,causalAttribution:"not_established"});
     return {assessmentId,variableCode:baseline.variableCode,observed,effectSignal,causalAttribution:"not_established",feedbackLoop:loop?{code:loop.code,dynamics:loop.dynamics,valence:loop.valence,evidenceStatus:loop.evidenceStatus}:null,event};
