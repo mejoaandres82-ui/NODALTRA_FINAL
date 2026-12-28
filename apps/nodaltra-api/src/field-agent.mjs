@@ -113,13 +113,13 @@ export function fallbackFieldAssistant(message) {
   const text = String(message || "").toLocaleLowerCase("es-MX");
   let suggestedFlow = null;
   let reply = "Puedo ayudarte a preparar una solicitud, registrar información de producción o consultar referencias agropecuarias. ¿Qué necesitas resolver primero?";
-  if (/(vender|comprador|venta|comercializar|cosecha|colocar mi producto)/.test(text)) {
+  if (/(pérdida|merma|no me pagan|pago retrasado|precio bajo|no encuentro comprador|me rechazaron|no recibieron|inseguridad|extorsión|falta de agua|falta de forraje|insumos caros|problema con seguro|reporte|denunciar una dificultad)/.test(text)) {
+    suggestedFlow = "problem_report";
+    reply = "Puedo ayudarte a dejar un reporte privado sobre lo que está ocurriendo. Tú decides qué compartir y el equipo autorizado lo revisará; no se publicará automáticamente.";
+  } else if (/(vender|comprador|venta|comercializar|cosecha|colocar mi producto)/.test(text)) {
     suggestedFlow = "sale_request";
     reply = "Puedo ayudarte a preparar una solicitud para vender tu producción. El equipo revisará la información contigo; todavía no hay una venta ni un comprador confirmado.";
-  } else if (/(transporte|camion|camión|flete|traslad|mover mi producto)/.test(text)) {
-    suggestedFlow = "transport_request";
-    reply = "Puedo ayudarte a preparar una solicitud de transporte. Enviar la solicitud no contrata un viaje ni confirma disponibilidad.";
-  } else if (/(pérdida|merma|no me pagan|pago retrasado|precio bajo|no encuentro comprador|me rechazaron|no recibieron|inseguridad|extorsión|falta de agua|falta de forraje|insumos caros|problema con seguro|reporte|denunciar una dificultad)/.test(text)) {
+
     suggestedFlow = "problem_report";
     reply = "Puedo ayudarte a dejar un reporte privado sobre lo que está ocurriendo. Tú decides qué compartir y el equipo autorizado lo revisará; no se publicará automáticamente.";
   } else if (/(produc|cosech|siembra|sembr|ganado|animal|registro)/.test(text)) {
