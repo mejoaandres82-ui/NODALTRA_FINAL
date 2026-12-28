@@ -1,4 +1,4 @@
-import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
+import { bindings, defineConfig, defineWorker } from "cf/config";
 
 const hyperdriveId = process.env.CLOUDFLARE_HYPERDRIVE_ID;
 
@@ -43,7 +43,6 @@ export default defineConfig({
         namespace: "1206101002",
         simple: { limit: 60, period: 60 }
       })
-    },
-    triggers: [triggers.scheduled({ schedule: "* * * * *" })]
+    }
   })
 });

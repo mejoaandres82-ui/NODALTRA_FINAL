@@ -16,6 +16,7 @@ encrypted="$OUT_DIR/$filename"
 
 # Validate connection syntax before libpq can fall back to a local Unix socket.
 python3 - "$SUPABASE_BACKUP_DATABASE_URL" <<'PY'
+import os
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -37,12 +38,25 @@ local_host = host in ("localhost", "127.0.0.1", "::1")
 valid_tls = sslmode in ("require", "verify-ca", "verify-full")
 valid_local_test = local_host and sslmode == "disable"
 has_placeholder = any(token in raw for token in placeholders)
-if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and not has_placeholder):
+project_ref = "upjnqzfwujoebzwekpiw"
+direct_production_host = host == f"db.{project_ref}.supabase.co"
+production_pooler_user = (host.endswith(".pooler.supabase.com")
+                          and (parsed.username or "") == f"postgres.{project_ref}")
+production_endpoint = direct_production_host or production_pooler_user
+allow_test_endpoint = os.environ.get("NODALTRA_BACKUP_ALLOW_TEST_DATABASE") == "1"
+test_endpoint = allow_test_endpoint and local_host and valid_endpoint and valid_user and valid_local_test
+valid_port = port == 5432
+test_database = (allow_test_endpoint and local_host
+                 and parsed.path.strip("/").startswith("nodaltra_backup_"))
+valid_database = parsed.path == "/postgres" or test_database
+if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and
+        (production_endpoint or test_endpoint) and valid_port and valid_database and not has_placeholder):
     raise SystemExit(
         "Backup stopped before pg_dump: SUPABASE_BACKUP_DATABASE_URL must be a complete "
-        "postgresql:// URI with username, remote host, database path and TLS "
-        "(sslmode=require/verify-ca/verify-full). sslmode=disable is allowed only for "
-        "localhost/127.0.0.1/::1 test databases. Update the GitHub Secret; never paste it into logs or chat."
+        "production Supabase URI for project upjnqzfwujoebzwekpiw (direct db.<project>.supabase.co "
+        "with user postgres, or pooler with user postgres.<project-ref>), port 5432, database postgres, "
+        "and TLS. This blocks accidental backups of staging/other projects. Update the GitHub Secret; "
+        "never paste it into logs or chat."
     )
 PY
 

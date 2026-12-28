@@ -7,16 +7,18 @@ on:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
       - "packages/nodaltra-business-models/**"
+      - "packages/nodaltra-flow-contract/**"
       - "apps/koffein-control/command-ingress.mjs"
       - "docs/NODALTRA_FREE_STACK_AND_PERFORMANCE.md"
       - "docs/**"
       - ".github/workflows/nodaltra-cloudflare-api.yml"
   push:
-    branches: [feat/nodaltra-cloudflare-edge-runtime]
+    branches: [feat/nodaltra-cloudflare-edge-runtime, main]
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
       - "packages/nodaltra-business-models/**"
+      - "packages/nodaltra-flow-contract/**"
       - "apps/koffein-control/command-ingress.mjs"
       - "docs/NODALTRA_FREE_STACK_AND_PERFORMANCE.md"
       - "docs/**"
@@ -87,8 +89,8 @@ jobs:
 
   deploy:
     name: Deploy and verify production Worker
-    needs: verify
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/nodaltra-cloudflare-edge-runtime'
+    needs: [verify, backup]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.backup.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
@@ -179,8 +181,11 @@ jobs:
 
   backup:
     name: Encrypted PostgreSQL backup (zero-cost path)
+    needs: verify
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    outputs:
+      enabled: ${{ steps.preflight.outputs.enabled }}
     timeout-minutes: 30
     env:
       SUPABASE_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_BACKUP_DATABASE_URL }}
@@ -193,7 +198,11 @@ jobs:
         run: |
           if [[ -z "$SUPABASE_BACKUP_DATABASE_URL" || -z "$NODALTRA_BACKUP_AGE_RECIPIENT" ]]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Backup not executed: configure SUPABASE_BACKUP_DATABASE_URL (GitHub Secret) and NODALTRA_BACKUP_AGE_RECIPIENT (GitHub Variable)."
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::Production deployment blocked: encrypted backup credentials are not configured. Add SUPABASE_BACKUP_DATABASE_URL and NODALTRA_BACKUP_AGE_RECIPIENT, then rerun from main."
+              exit 1
+            fi
+            echo "::notice::Scheduled backup skipped: encrypted backup credentials are not configured."
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi

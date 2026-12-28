@@ -143,8 +143,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     await admin.query("INSERT INTO nodaltra_tenants(tenant_id,name) VALUES ('tenant-a','Tenant A'),('tenant-b','Tenant B'),('tenant-c','Tenant C')");
-    const modelProfile = { schemaVersion:1, industryCode:"restaurant", organizationStructure:"single_location", enabledModules:["identity_access","catalog_basic","orders_basic","kitchen_kds","inventory_ingredient_ledger"], settings:{ currencyCode:"MXN", timeZone:"America/Mexico_City", channels:["counter","pickup"], inventoryMode:"ingredients" } };
-    await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'restaurant','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
+    const modelProfile = { schemaVersion:1, industryCode:"producer_manufacturer", organizationStructure:"single_location", enabledModules:["identity_access","catalog_basic"], settings:{ currencyCode:"MXN", timeZone:"America/Mexico_City", channels:["wholesale"], inventoryMode:"none" } };
+    await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
     const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs'];
@@ -173,16 +173,12 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "INSERT INTO nodaltra_b2b_listings(tenant_id,location_id,listing_id,title,description,category,unit,price_minor,currency,minimum_quantity,available_quantity,region,status,published,created_by) VALUES ('tenant-b','location-b','99999999-9999-4999-8999-999999999999','Coffee beans wholesale','Green coffee','Coffee','kg',2000,'MXN',1,100,'Queretaro','active',true,$1)",
       [userB]
     );
-    const migration015 = await readFile(new URL("../migrations/015_business_model_profiles.sql", import.meta.url), "utf8");
+    const migration015 = await readFile(new URL("../migrations/015_nodaltra_agro_business_profiles.sql", import.meta.url), "utf8");
     await admin.query(migration015);
-    const backfilledProfile = await admin.query("SELECT industry_code,organization_structure,revision,profile_json->'enabledModules' AS modules FROM nodaltra_business_model_profiles WHERE tenant_id='tenant-b'");
-    assert.equal(backfilledProfile.rowCount,1,'migration 015 backfills an existing tenant with an active membership');
-    assert.equal(backfilledProfile.rows[0].industry_code,'restaurant');
-    assert.equal(backfilledProfile.rows[0].organization_structure,'single_location');
-    assert.equal(backfilledProfile.rows[0].revision,'1');
-    assert.deepEqual(backfilledProfile.rows[0].modules,["identity_access","catalog_basic","orders_basic","kitchen_kds","inventory_ingredient_ledger"]);
-    const backfillHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b' ORDER BY revision");
-    assert.deepEqual(backfillHistory.rows.map(row=>row.revision),['1'],'backfill writes the initial immutable history snapshot');
+    const unclassifiedProfile = await admin.query("SELECT tenant_id FROM nodaltra_business_model_profiles WHERE tenant_id='tenant-b'");
+    assert.equal(unclassifiedProfile.rowCount,0,'profile migration must not silently classify an existing tenant');
+    const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
+    assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
@@ -269,7 +265,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       const visibleInvitations = await client.query('SELECT email FROM nodaltra_invitations');
       assert.deepEqual(visibleInvitations.rows.map(row => row.email), ['new@example.com'], 'invitation RLS exposes only the active tenant');
       const visibleModelProfile = await client.query('SELECT industry_code,revision FROM nodaltra_business_model_profiles');
-      assert.deepEqual(visibleModelProfile.rows.map(row => ({industry_code:row.industry_code,revision:row.revision})),[{industry_code:'restaurant',revision:'1'}],'business model configuration is tenant scoped');
+      assert.deepEqual(visibleModelProfile.rows.map(row => ({industry_code:row.industry_code,revision:row.revision})),[{industry_code:'producer_manufacturer',revision:'1'}],'business model configuration is tenant scoped');
       const visibleModelRevisions = await client.query('SELECT revision FROM nodaltra_business_model_profile_revisions ORDER BY revision');
       assert.deepEqual(visibleModelRevisions.rows.map(row=>row.revision),['1'],'profile history is tenant scoped');
       // Buyer-side creation is scoped to tenant A and the selected location.
@@ -350,7 +346,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await client.query('ROLLBACK TO SAVEPOINT profile_history_immutable');
       await client.query('SAVEPOINT profile_tenant_violation');
       await assert.rejects(
-        () => client.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-b',1,'restaurant','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']),
+        () => client.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-b',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']),
         error => error.code === '42501'
       );
       await client.query('ROLLBACK TO SAVEPOINT profile_tenant_violation');
@@ -529,63 +525,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(projection.rows[0].version, '1', 'duplicate delivery does not repeat transactional projection side effects');
     await assert.rejects(() => consumeEventOnce(app, { context: inboxContext, consumerName: 'order.projection', eventId: inboxEvent.eventId, event: { ...inboxEvent, data: { orderId: 'tampered' } }, handle: applyInboxProjection }), { code: 'INBOX_EVENT_MISMATCH' });
 
-    // Accepted order -> KDS ticket projection is atomic and deduplicated on real PostgreSQL.
-    await admin.query("INSERT INTO nodaltra_orders(tenant_id,location_id,order_id,status,currency,subtotal_minor,total_minor,catalog_snapshot,created_by,device_id) VALUES ('tenant-a','location-a','order-kitchen','accepted','MXN',150,150,'{}'::jsonb,'user-a','device-a')");
-    await admin.query("INSERT INTO nodaltra_order_lines(tenant_id,location_id,order_id,line_number,item_id,quantity,item_name_snapshot,unit_price_minor,line_total_minor,currency,catalog_version) VALUES ('tenant-a','location-a','order-kitchen',1,'sku-a',2,'Latte snapshot',75,150,'MXN','0001')");
-    const { consumeOrderAcceptedEvent } = await import('../src/kitchen-ticket-consumer.mjs');
-    const kitchenEvent = {
-      eventId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', tenantId: 'tenant-a', locationId: 'location-a',
-      aggregateType: 'order', aggregateId: 'order-kitchen', aggregateVersion: 2,
-      eventType: 'order.accept', actorId: 'user-a', requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-      payload: { orderId: 'order-kitchen', status: 'accepted', acceptedAt: '2026-12-10T12:00:00.000Z' }
-    };
-    const kitchenContext = { tenantId: 'tenant-a', locationId: 'location-a' };
-    const projected = await consumeOrderAcceptedEvent(app, { context: kitchenContext, event: kitchenEvent });
-    const duplicateKitchenEvent = await consumeOrderAcceptedEvent(app, { context: kitchenContext, event: kitchenEvent });
-    assert.equal(projected.duplicate, false);
-    assert.equal(projected.result.status, 'queued');
-    assert.equal(duplicateKitchenEvent.duplicate, true);
-    const kitchenClient = await app.connect();
-    try {
-      await kitchenClient.query('BEGIN');
-      await kitchenClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)");
-      const tickets = await kitchenClient.query("SELECT ticket_id,status FROM nodaltra_kitchen_tickets WHERE source_order_id='order-kitchen'");
-      const ticketLines = await kitchenClient.query("SELECT item_name_snapshot,quantity FROM nodaltra_kitchen_ticket_lines WHERE ticket_id=$1", [kitchenEvent.eventId]);
-      await kitchenClient.query('COMMIT');
-      assert.equal(tickets.rowCount, 1, 'one kitchen ticket per accepted order');
-      assert.equal(tickets.rows[0].status, 'queued');
-      assert.equal(ticketLines.rowCount, 1);
-      assert.equal(ticketLines.rows[0].item_name_snapshot, 'Latte snapshot');
-      assert.equal(ticketLines.rows[0].quantity, 2);
-    } finally { kitchenClient.release(); }
-
-    const { createKitchenTicketLifecycleHandler } = await import('../src/kitchen-ticket-lifecycle.mjs');
-    const lifecycle = createKitchenTicketLifecycleHandler({now:()=>new Date('2026-12-10T12:05:00.000Z')});
-    const lifecycleClient = await app.connect();
-    try {
-      await lifecycleClient.query('BEGIN');
-      await lifecycleClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.actor_id','user-a',true)");
-      const start = await lifecycle(lifecycleClient,{context:{...kitchenContext,userId:'user-a'},envelope:{aggregateId:kitchenEvent.eventId,commandType:'kitchen.ticket.start',payload:{},requestId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'}});
-      assert.equal(start.result.status,'preparing');
-      await lifecycleClient.query('COMMIT');
-    } catch(error) { await lifecycleClient.query('ROLLBACK'); throw error; }
-    finally { lifecycleClient.release(); }
-    const verifyKitchen = await app.connect();
-    try {
-      await verifyKitchen.query('BEGIN');
-      await verifyKitchen.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)");
-      const ticket=await verifyKitchen.query("SELECT status FROM nodaltra_kitchen_tickets WHERE ticket_id=$1",[kitchenEvent.eventId]);
-      const audit=await verifyKitchen.query("SELECT from_status,to_status,actor_id FROM nodaltra_kitchen_ticket_transitions WHERE ticket_id=$1",[kitchenEvent.eventId]);
-      await verifyKitchen.query('COMMIT');
-      assert.equal(ticket.rows[0].status,'preparing');
-      assert.equal(audit.rowCount,1);
-      assert.equal(audit.rows[0].from_status,'queued');
-      assert.equal(audit.rows[0].to_status,'preparing');
-      assert.equal(audit.rows[0].actor_id,'user-a');
-    } finally { verifyKitchen.release(); }
-
-    await assert.rejects(() => admin.query("UPDATE nodaltra_kitchen_ticket_transitions SET to_status='served' WHERE ticket_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'"), error => error.code === '55000');
-    await assert.rejects(() => admin.query("DELETE FROM nodaltra_kitchen_ticket_transitions WHERE ticket_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc'"), error => error.code === '55000');
+    // Restaurant/KDS projection is intentionally not part of the active Agro/B2B release.
+    // Worker tests assert that command, kitchen, ingredient-ledger and public-menu routes fail closed.
     await assert.rejects(() => admin.query("UPDATE nodaltra_domain_events SET event_type='tampered' WHERE event_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"), error => error.code === '55000');
     await assert.rejects(() => admin.query("DELETE FROM nodaltra_domain_events WHERE event_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'"), error => error.code === '55000');
     await assert.rejects(() => admin.query("UPDATE nodaltra_inventory_movements SET quantity_delta=0 WHERE movement_id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'"), error => error.code === '55000');

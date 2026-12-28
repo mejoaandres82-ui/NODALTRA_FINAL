@@ -48,6 +48,7 @@ SQL
 
 age-keygen -o "$TMP/identity.txt" 2>"$TMP/keygen.log"
 RECIPIENT="$(age-keygen -y "$TMP/identity.txt")"
+export NODALTRA_BACKUP_ALLOW_TEST_DATABASE=1
 export SUPABASE_BACKUP_DATABASE_URL="$SOURCE_URL"
 export NODALTRA_BACKUP_AGE_RECIPIENT="$RECIPIENT"
 export NODALTRA_BACKUP_OUTPUT_DIR="$TMP/artifact"

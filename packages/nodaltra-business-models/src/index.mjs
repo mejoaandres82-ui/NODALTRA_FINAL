@@ -27,7 +27,7 @@ const MODULES = Object.freeze({
   inventory_goods_ledger: {
     status: "planned",
     name: "Inventario de mercancía y producto terminado",
-    limitation: "El ledger actual opera sobre ingredientes y recetas; el inventario de mercancía/stock comercial todavía no está implementado."
+    limitation: "El ledger agropecuario para mercancía, lotes, ubicaciones, mermas y existencias comerciales todavía no está implementado."
   },
   inventory_mixed_ledger: {
     status: "planned",
@@ -81,67 +81,43 @@ const MODULES = Object.freeze({
   }
 });
 
-const INDUSTRIES = Object.freeze({
-  cafe: {
-    code: "cafe",
-    name: "Cafetería / tostador",
-    description: "Barra, bebidas, catálogo, pedidos, inventario de ingredientes y flujo de preparación.",
-    defaultModules: ["identity_access", "catalog_basic", "orders_basic", "kitchen_kds", "inventory_ingredient_ledger"],
-    plannedModules: ["inventory_goods_ledger", "inventory_mixed_ledger", "analytics_advanced", "workforce"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["counter","pickup"], inventoryMode: "ingredients" }
-
-  },
-  restaurant: {
-    code: "restaurant",
-    name: "Restaurante",
-    description: "Servicio, catálogo, pedidos, cocina e inventario de ingredientes.",
-    defaultModules: ["identity_access", "catalog_basic", "orders_basic", "kitchen_kds", "inventory_ingredient_ledger"],
-    plannedModules: ["inventory_goods_ledger", "inventory_mixed_ledger", "analytics_advanced", "workforce"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["counter","table_service","pickup","delivery"], inventoryMode: "ingredients" }
-
-  },
-  bakery: {
-    code: "bakery",
-    name: "Panadería / obrador",
-    description: "Venta de producto e inventario de ingredientes; lotes y producción requieren módulos futuros.",
-    defaultModules: ["identity_access", "catalog_basic", "orders_basic", "inventory_ingredient_ledger"],
-    plannedModules: ["inventory_goods_ledger", "production_bom", "analytics_advanced"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["counter","pickup"], inventoryMode: "ingredients" }
-
-  },
-  supplier_distributor: {
-    code: "supplier_distributor",
-    name: "Proveedor / distribuidor",
-    description: "Catálogo comercial y canal mayorista; compras, proveedores y comercio B2B están disponibles como módulos opcionales. Inventario de mercancía y analítica avanzada siguen pendientes.",
-    defaultModules: ["identity_access", "catalog_basic"],
-    plannedModules: ["inventory_goods_ledger", "inventory_mixed_ledger", "analytics_advanced"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["wholesale"], inventoryMode: "none" }
-
-  },
-  producer_manufacturer: {
-    code: "producer_manufacturer",
-    name: "Productor / fabricante",
-    description: "Catálogo e inventario de insumos; producción, producto terminado, calidad y trazabilidad siguen en desarrollo.",
-    defaultModules: ["identity_access", "catalog_basic", "inventory_ingredient_ledger"],
-    plannedModules: ["inventory_goods_ledger", "inventory_mixed_ledger", "production_bom", "analytics_advanced"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["wholesale"], inventoryMode: "ingredients" }
-
-  },
-  hybrid_food_network: {
-    code: "hybrid_food_network",
-    name: "Operación híbrida / red alimentaria",
-    description: "Combina servicio, distribución y producción bajo una organización o grupo.",
-    defaultModules: ["identity_access", "catalog_basic", "orders_basic", "inventory_ingredient_ledger"],
-    plannedModules: ["kitchen_kds", "inventory_goods_ledger", "inventory_mixed_ledger", "production_bom", "analytics_advanced", "workforce"],
-    optionalModules: ["procurement", "carrier_network", "logistics_dispatch", "finance_cash_payments", "b2b_network"],
-    defaultSettings: { currencyCode: "MXN", timeZone: "America/Mexico_City", channels: ["counter","wholesale"], inventoryMode: "ingredients" }
-  }
-});
+const AGRO_OPTIONAL_MODULES = Object.freeze([
+  "procurement","carrier_network","logistics_dispatch",
+  "finance_cash_payments","b2b_network"
+]);
+const AGRO_PLANNED_MODULES = Object.freeze([
+  "inventory_goods_ledger","inventory_mixed_ledger",
+  "production_bom","analytics_advanced","workforce"
+]);
+function agroIndustry(code,name,description,channels=["wholesale"]) {
+  return {
+    code,name,description,
+    defaultModules:["identity_access","catalog_basic"],
+    plannedModules:[...AGRO_PLANNED_MODULES],
+    optionalModules:[...AGRO_OPTIONAL_MODULES],
+    defaultSettings:{
+      currencyCode:"MXN",timeZone:"America/Mexico_City",
+      channels,inventoryMode:"none"
+    }
+  };
+}
+const INDUSTRIES = Object.freeze(Object.fromEntries([
+  ["crop_producer","Productor agrícola","Productores de granos, frutas, hortalizas y cultivos; registro de oferta, disponibilidad y comercialización B2B.",["wholesale","delivery"]],
+  ["livestock_producer","Productor pecuario","Productores de bovinos, porcinos, aves y otras especies; inventario comercial, disponibilidad y trazabilidad pecuaria.",["wholesale","delivery"]],
+  ["mixed_agro_producer","Productor agropecuario mixto","Operaciones agrícolas y pecuarias que necesitan organizar oferta, existencias y compradores en una misma organización.",["wholesale","delivery"]],
+  ["cooperative_aggregator","Cooperativa / acopiadora","Cooperativas, asociaciones y centros de acopio que concentran producción y coordinan entregas de varios productores.",["wholesale","pickup","delivery"]],
+  ["packing_processor","Empaque / acondicionamiento","Centros de selección, clasificación, empaque y acondicionamiento de productos agropecuarios.",["wholesale","delivery"]],
+  ["wholesale_buyer","Comprador mayorista","Compradores que publican requerimientos, comparan disponibilidad y coordinan órdenes B2B con productores y acopiadores.",["wholesale","pickup","delivery"]],
+  ["food_processor","Procesador de alimentos","Empresas que compran materias primas agropecuarias y coordinan aprovisionamiento, recepción y distribución.",["wholesale","delivery"]],
+  ["agro_input_supplier","Proveedor de insumos agropecuarios","Proveedores de semillas, fertilizantes, alimento animal, refacciones y otros insumos del campo.",["wholesale","pickup","delivery"]],
+  ["logistics_operator","Operador logístico","Transportistas, consolidadores y operadores de carga que gestionan rutas, entregas y servicios B2B.",["wholesale","pickup","delivery"]],
+  ["cold_storage_operator","Almacenamiento / cadena fría","Almacenes, refrigeración y centros de conservación que ofrecen servicios logísticos y capacidad disponible.",["wholesale","pickup","delivery"]],
+  ["supplier_distributor","Proveedor / distribuidor","Empresas de suministro y distribución que conectan catálogos, compras, compradores y entregas B2B.",["wholesale","pickup","delivery"]],
+  ["producer_manufacturer","Productor / fabricante","Productores y fabricantes que comercializan bienes e insumos mediante canales de abastecimiento y venta entre empresas.",["wholesale","delivery"]],
+  ["hybrid_food_network","Red agroalimentaria híbrida","Organizaciones que coordinan producción, acopio, transformación, distribución y compraventa entre empresas.",["wholesale","pickup","delivery"]]
+].map(([code,name,description,channels])=>[
+  code,agroIndustry(code,name,description,channels)
+])));
 
 const ORGANIZATION_STRUCTURES = Object.freeze({
   single_location: {
@@ -174,9 +150,15 @@ const ORGANIZATION_STRUCTURES = Object.freeze({
 const DEFAULT_SETTINGS = Object.freeze({
   currencyCode: "MXN",
   timeZone: "America/Mexico_City",
-  channels: ["counter", "pickup"],
-  inventoryMode: "ingredients"
+  channels: ["wholesale"],
+  inventoryMode: "none"
 });
+const DISABLED_MODULES = new Set(["orders_basic","kitchen_kds","inventory_ingredient_ledger"]);
+const disabledVerticalError = () => fail(
+  "VERTICAL_DISABLED",
+  "Los módulos de restaurante, cocina, pedidos de mostrador e inventario de ingredientes están fuera del alcance activo de NODALTRA.",
+  404
+);
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const fail = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
@@ -194,6 +176,7 @@ export function listBusinessModels() {
 }
 
 export function assertBusinessModelModule(profile, moduleCode) {
+  if (DISABLED_MODULES.has(moduleCode)) throw disabledVerticalError();
   if (!isRecord(profile) || !Array.isArray(profile.enabledModules)) {
     throw fail("BUSINESS_MODEL_NOT_CONFIGURED", "El propietario debe configurar el modelo de negocio antes de operar.", 409);
   }
@@ -237,6 +220,9 @@ export function resolveBusinessModel(input) {
   }
   const selected = new Set([...industry.defaultModules, ...requested]);
   for (const code of selected) {
+    if (DISABLED_MODULES.has(code)) {
+      throw fail("VERTICAL_DISABLED", "Los módulos de restaurante, cocina y pedidos están fuera del alcance activo de NODALTRA.", 403);
+    }
     const module = MODULES[code];
     if (!module) throw fail("UNKNOWN_MODULE", "La configuración contiene un módulo desconocido: " + code + ".");
     if (module.status === "planned") {
@@ -279,7 +265,7 @@ function validateSettings(settings, selectedModules) {
   try { new Intl.DateTimeFormat("en", { timeZone }).format(0); }
   catch { throw fail("INVALID_TIME_ZONE", "La zona horaria indicada no existe."); }
 
-  const allowedChannels = new Set(["counter", "table_service", "pickup", "delivery", "wholesale"]);
+  const allowedChannels = new Set(["pickup", "delivery", "wholesale"]);
   const channels = settings.channels ?? DEFAULT_SETTINGS.channels;
   if (!Array.isArray(channels) || channels.length < 1 || channels.length > allowedChannels.size ||
       channels.some(channel => typeof channel !== "string" || !allowedChannels.has(channel)) ||
@@ -288,17 +274,11 @@ function validateSettings(settings, selectedModules) {
   }
 
   const inventoryMode = settings.inventoryMode ?? DEFAULT_SETTINGS.inventoryMode;
-  if (!new Set(["ingredients", "none", "goods", "mixed"]).has(inventoryMode)) {
+  if (!new Set(["none", "goods", "mixed"]).has(inventoryMode)) {
     throw fail("INVALID_INVENTORY_MODE", "El modo de inventario no es válido.");
   }
-  if (inventoryMode === "ingredients" && !selectedModules.has("inventory_ingredient_ledger")) {
-    throw fail("INVENTORY_MODULE_REQUIRED", "El modo de ingredientes requiere habilitar el ledger de insumos.");
-  }
-  if (inventoryMode === "none" && selectedModules.has("inventory_ingredient_ledger")) {
-    throw fail("INVENTORY_MODE_CONFLICT", "Este perfil tiene activo el ledger de ingredientes; no puede declarar inventario desactivado.");
-  }
   if (inventoryMode === "goods" || inventoryMode === "mixed") {
-    throw fail("INVENTORY_MODE_NOT_IMPLEMENTED", "El ledger disponible actualmente controla ingredientes y recetas. Mercancía y operación mixta siguen en desarrollo.", 403);
+    throw fail("INVENTORY_MODE_NOT_IMPLEMENTED", "El ledger Agro de mercancía, lotes y existencias sigue en desarrollo. Mantén inventoryMode en none hasta su liberación.", 403);
   }
 
   return { currencyCode, timeZone, channels: [...channels].sort(), inventoryMode };
