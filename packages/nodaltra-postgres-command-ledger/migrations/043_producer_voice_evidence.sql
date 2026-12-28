@@ -1,7 +1,5 @@
 -- Producer Voice / Evidence: private, consent-aware field reports and append-only review history.
 -- A report is not a verified fact, commercial listing, or Problem Resolution case.
-BEGIN;
-
 INSERT INTO public.nodaltra_role_permissions (tenant_id, role_id, permission_code)
 SELECT r.tenant_id, r.role_id, 'field.sensitive.read'
 FROM public.nodaltra_roles r
@@ -251,4 +249,3 @@ COMMENT ON TABLE public.nodaltra_producer_signals IS
 COMMENT ON TABLE public.nodaltra_producer_signal_events IS
   'Append-only review history for producer reports. Public messages are visible only to the report creator and authorized reviewer.';
 
-COMMIT;
