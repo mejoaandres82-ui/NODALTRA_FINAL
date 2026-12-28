@@ -74,7 +74,7 @@ app.use("*", async (context, next) => {
     .replace(/^\/api\/catalog\/items\/[^/]+$/, "/api/catalog/items/:itemId")
     .replace(/^\/api\/economic\/(suppliers|purchase-orders|routes|shipments|payments|marketplace\/orders)\/[^/]+(?:\/[^/]+)?$/, "/api/economic/:resource/:id")
     .replace(/^\/api\/agro\/network\/(production-units|cycles|lots|offers|demand|herds|fulfillments)\/[^/]+(?:\/[^/]+)?$/, "/api/agro/network/:resource/:id")
-    .replace(/^\/api\/problems\/(cases|interventions)\/[^/]+(?:\/[^/]+)?$/, "/api/problems/:resource/:id");
+    .replace(/^\/api\/problems\/(cases|interventions|tasks)\/[^/]+(?:\/[^/]+)?$/, "/api/problems/:resource/:id");
 
   try {
     // Apply abuse controls independently of Origin: non-browser clients can
@@ -94,7 +94,6 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/catalog/") ||
         path.startsWith("/api/economic/") ||
         path.startsWith("/api/agro/network/") ||
-        path.startsWith("/api/problems/") ||
         path.startsWith("/api/problems/") ||
         path.startsWith("/api/members/invitations") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
