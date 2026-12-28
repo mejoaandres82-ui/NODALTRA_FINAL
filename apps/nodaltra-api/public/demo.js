@@ -1,277 +1,71 @@
-import { calculateDemoScenario, DEMO_BUYERS, normalizeDemoScenario } from "./demo-model.js";
-
-const $ = (selector) => document.querySelector(selector);
-const form = $("#scenario-form");
-const feedback = $("#simulation-feedback");
-const currency = new Intl.NumberFormat("es-MX", {
-  style: "currency",
-  currency: "MXN",
-  maximumFractionDigits: 0
+import {createAgroWorkspaceState,calculateAgroWorkspace,applyAgroWorkspaceAction,DEMO_BUYERS,DEMO_CROPS} from "./demo-model.js";
+const $=s=>document.querySelector(s),app=$("#app"),page=$("#page"),state=createAgroWorkspaceState();
+let currentTab="overview",selectedFlow="production",menuOpen=false;
+const money=v=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(Number(v)||0);
+const number=(v,d=1)=>new Intl.NumberFormat("es-MX",{maximumFractionDigits:d,minimumFractionDigits:d}).format(Number(v)||0);
+const tonnes=v=>number(v,1)+" t",dateLabel=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(v+"T12:00:00Z")):"—";
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const snap=()=>calculateAgroWorkspace(state),cropLabel=id=>DEMO_CROPS[id]?.label||id,today=()=>new Date().toISOString().slice(0,10);
+const pageMeta={overview:["Tu operación, conectada","Lo importante de tu unidad en una sola vista. Abre una tarea y registra lo que ocurre en campo."],farm:["Tu unidad productiva","Organiza parcelas, superficies, ubicación y condiciones productivas."],cycle:["Ciclo y calendario","Planea siembra, desarrollo, riego, labores y ventana de cosecha."],fieldlog:["Bitácora de campo","Registra actividades, mano de obra, superficie, costos y observaciones por parcela."],inputs:["Insumos y costos","Controla existencias, consumos y gastos que cambian el costo de producir."],water:["Agua y clima","Relaciona lluvia, evapotranspiración, humedad y riego para priorizar revisiones."],health:["Sanidad y riesgos","Captura incidencias, severidad, ubicación y acciones correctivas."],livestock:["Operación pecuaria","Visualiza hato, alimentación, agua y eventos de salud."],harvest:["Cosecha y mermas","Registra corte, calidad, peso bruto, pérdidas y volumen comercializable."],lots:["Lotes e inventario","Sigue producto producido, reservado, vendido, perdido y disponible."],market:["Mercado y compradores","Compara variables de venta y prepara borradores de oferta sin publicarlos."],logistics:["Logística y entrega","Calcula viajes, capacidad, costo estimado y avance de una entrega."],economy:["Economía de la unidad","Conecta costos productivos, volumen comercializable y precio objetivo."],trace:["Trazabilidad","Consulta cómo un evento de campo se relaciona con lote, calidad, oferta y entrega."],guide:["Acompáñame","Ayuda sencilla para entender qué registrar, dónde hacerlo y qué significa cada resultado."]};
+function shell(){document.querySelectorAll(".nav-item").forEach(x=>x.classList.toggle("active",x.dataset.tab===currentTab));$("#current-section").textContent=pageMeta[currentTab][0];document.querySelectorAll(".mobile-bottom-nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===currentTab));}
+function heading(tab,kicker="AGRO OPERATIONS"){return '<div class="page-heading"><div><span class="eyebrow">'+kicker+' / '+String(Object.keys(pageMeta).indexOf(tab)+1).padStart(2,"0")+'</span><h1>'+pageMeta[tab][0]+'</h1><p>'+pageMeta[tab][1]+'</p></div><div class="heading-actions"><span class="status-pill ok">● Datos de escenario</span></div></div>';}
+function metric(label,value,note,kind=""){return '<article class="metric '+kind+'"><label>'+label+'</label><strong>'+value+'</strong><small>'+note+'</small></article>';}
+function panel(title,description,content,badge="DEMO"){return '<section class="panel"><div class="panel-head"><div><span class="eyebrow">PANEL OPERATIVO</span><h2>'+title+'</h2><p>'+description+'</p></div><span class="tiny-badge">'+badge+'</span></div>'+content+'</section>';}
+function field(label,id,value,type="number",extra=""){return '<label class="field"><span>'+label+'</span><input id="'+id+'" name="'+id+'" type="'+type+'" value="'+esc(value)+'" '+extra+'></label>';}
+function selectField(label,id,options,value){return '<label class="field"><span>'+label+'</span><select id="'+id+'" name="'+id+'">'+options.map(x=>'<option value="'+esc(x.value)+'" '+(x.value===value?"selected":"")+'>'+esc(x.label)+'</option>').join("")+'</select></label>';}
+function formActions(text="Aplicar cambios"){return '<div class="form-actions"><button class="button primary" type="submit">'+text+' →</button></div>';}
+function taskRows(items){if(!items.length)return '<div class="empty-state">Todavía no hay actividades registradas. Captura la primera tarea de campo.</div>';return '<div class="agenda">'+items.map(x=>'<div class="agenda-item"><span class="agenda-time">'+dateLabel(x.date)+'</span><div><strong>'+esc(x.type)+' · '+esc(x.parcel)+'</strong><small>'+number(x.hectares)+' ha · '+number(x.laborHours)+' h de trabajo · '+money(x.cost)+'</small><small>'+esc(x.note||"Sin observaciones")+'</small></div><span class="status-pill ok">'+esc(x.status)+'</span></div>').join("")+'</div>';}
+function flowMap(){const s=snap();const steps=[{id:"production",title:"Producción",state:"Capturada",value:number(s.expectedTonnes)+" t esperadas"},{id:"field",title:"Campo",state:"En seguimiento",value:state.tasks.length+" actividades"},{id:"harvest",title:"Cosecha",state:"Registrada",value:tonnes(s.harvestedTonnes)},{id:"inventory",title:"Inventario",state:"Disponible",value:tonnes(s.availableTonnes)},{id:"market",title:"Mercado",state:s.compatibleBuyers.length?"Compatible":"Por revisar",value:s.compatibleBuyers.length+" coincidencias",className:s.compatibleBuyers.length?"":"pending"},{id:"delivery",title:"Entrega",state:state.shipment.dispatched?"En tránsito":"Planeación",value:state.shipment.status,className:state.shipment.dispatched?"review":"pending"}];const explanations={production:"El ciclo define superficie, cultivo y volumen que se espera producir.",field:"Cada labor documentada modifica el historial de trabajo y el costo operativo.",harvest:"El peso bruto, la calidad y las mermas convierten la producción en volumen comercializable.",inventory:"Los lotes mantienen separado lo disponible de lo reservado y lo vendido.",market:"El volumen, producto, calidad y ventana de entrega filtran coincidencias comerciales.",delivery:"La planeación de transporte calcula viajes y costos antes de confirmar la entrega."};const current=steps.find(x=>x.id===selectedFlow)||steps[0];return '<div class="flow-track">'+steps.map((x,i)=>'<button type="button" data-flow="'+x.id+'" class="flow-node '+(x.className||"")+' '+(selectedFlow===x.id?"selected":"")+'"><small>ETAPA '+String(i+1).padStart(2,"0")+'</small><strong>'+x.title+'</strong><em>'+x.state+'</em></button>').join("")+'</div><div class="flow-insight"><div><strong>'+current.title+' · '+current.value+'</strong><p>'+explanations[current.id]+'</p></div><span>Flujo conectado · escenario</span></div>';}
+function overview(){const s=snap(),notices=state.issues.filter(x=>!x.closed),topCost=Object.entries(state.costs).sort((a,b)=>b[1]-a[1]).slice(0,5),maxCost=Math.max(...topCost.map(x=>x[1]),1);return heading("overview","CENTRO DE OPERACIÓN")+'<section class="metrics-grid">'+metric("SUPERFICIE ACTIVA",number(state.farm.plantedHectares)+" ha","De "+number(state.farm.hectares)+" ha de la unidad")+metric("PRODUCCIÓN ESPERADA",tonnes(s.expectedTonnes),"Meta: "+number(state.cycle.yieldTarget)+" t/ha")+metric("VOLUMEN DISPONIBLE",tonnes(s.availableTonnes),"En lotes · después de reservas")+metric("COSTO REGISTRADO",money(s.totalCosts),money(s.costPerHectare)+" por ha")+'</section><div class="layout-2">'+panel("De la parcela al comprador","Los estados cambian con tus registros del ciclo, cosecha, lotes y logística.",flowMap(),"RECORRIDO")+panel("Atención de hoy","Alertas de trabajo que requieren revisión en la unidad.",notices.length?'<div class="notice-list">'+notices.slice(0,3).map(x=>'<div class="notice"><span class="notice-icon">!</span><div><strong>'+esc(x.type)+' · '+esc(x.severity)+'</strong><p>'+esc(x.parcel)+' · '+esc(x.action)+'</p></div></div>').join("")+'</div>':'<div class="empty-state">No hay alertas activas en el escenario.</div>')+'</div><div class="layout-2">'+panel("Agenda de campo","Últimas actividades registradas en la bitácora.",taskRows(state.tasks.slice(0,4)),state.tasks.length+" REGISTROS")+panel("¿En qué se va el gasto?","Distribución de costos capturados por categoría.",'<div class="bar-list">'+topCost.map(([k,v])=>'<div class="bar-row"><span>'+({seed:"Semilla",fertilizer:"Fertilizantes",cropProtection:"Sanidad",fuel:"Combustible",labor:"Mano de obra",machinery:"Maquinaria",water:"Agua",other:"Otros"}[k])+'</span><div class="bar"><i style="width:'+Math.round(v/maxCost*100)+'%"></i></div><b>'+money(v)+'</b></div>').join("")+'</div>')+'</div><div class="layout-2">'+panel("Condición hídrica","Balance indicativo con variables capturadas, no un pronóstico meteorológico.",'<div class="split"><div class="mini-stat"><span>Humedad de suelo declarada</span><strong>'+number(state.climate.soilMoisture)+'%</strong></div><div class="mini-stat"><span>Déficit semanal estimado</span><strong>'+number(s.waterDeficit)+' mm</strong></div></div><div class="progress"><i style="width:'+Math.min(100,state.climate.soilMoisture)+'%"></i></div><p class="muted">Lluvia 7 días: '+number(state.climate.rainfall7d)+' mm · ET₀: '+number(state.climate.et0)+' mm/día · Estado: '+(s.waterRisk==="critical"?"Crítico":s.waterRisk==="attention"?"Revisar":"En rango")+'</p><button class="button ghost" data-tab="water">Abrir agua y clima →</button>')+panel("Contexto pecuario","Control básico del hato en el mismo espacio productivo.",'<div class="split"><div class="mini-stat"><span>Animales</span><strong>'+state.livestock.heads+'</strong></div><div class="mini-stat"><span>Alimento / día</span><strong>'+number(s.dailyFeedKg)+' kg</strong></div></div><p class="muted">Costo diario de alimento: '+money(s.dailyFeedCost)+'</p><button class="button ghost" data-tab="livestock">Abrir módulo pecuario →</button>')+'</div>';}
+function farmPage(){return heading("farm","UNIDAD PRODUCTIVA")+'<div class="layout-2">'+panel("Datos de la unidad","La unidad agrupa parcelas, infraestructura y condiciones de producción.",'<form id="farm-form" class="form-grid">'+field("Nombre de la unidad","farmName",state.farm.name,"text",'maxlength="100"')+field("Superficie total (ha)","farmHectares",state.farm.hectares,"number",'min="0.1" max="10000" step="0.1"')+field("Superficie sembrada (ha)","plantedHectares",state.farm.plantedHectares,"number",'min="0.1" max="10000" step="0.1"')+field("Ubicación de referencia","farmRegion",state.farm.region,"text",'maxlength="100"')+selectField("Tipo de suelo","soil",["Franco","Franco arcilloso","Arcilloso","Arenoso","Limoso"].map(x=>({value:x,label:x})),state.farm.soil)+selectField("Sistema de riego","irrigation",["Temporal","Rodado","Aspersión","Goteo","Rodado + riego de apoyo"].map(x=>({value:x,label:x})),state.farm.irrigation)+formActions("Actualizar unidad")+'</form>')+panel("Croquis operativo","Representación esquemática local. No es cartografía ni levantamiento georreferenciado.",'<div class="map-placeholder"><div class="field-grid-map">'+state.farm.parcels.map(x=>'<div class="field-block">'+esc(x.name)+'<br>'+number(x.hectares)+' ha</div>').join("")+'</div><span class="map-label">Croquis orientativo · '+esc(state.farm.region)+'</span></div><div class="kpi-strip"><span class="kpi-chip"><small>Superficie total</small><strong>'+number(state.farm.hectares)+' ha</strong></span><span class="kpi-chip"><small>Activa</small><strong>'+number(state.farm.plantedHectares)+' ha</strong></span><span class="kpi-chip"><small>Sin asignar</small><strong>'+number(Math.max(0,state.farm.hectares-state.farm.plantedHectares))+' ha</strong></span></div>')+'</div>'+panel("Parcelas registradas","Cada parcela puede relacionarse con un cultivo, ciclo y actividad.",'<div class="table-wrap"><table><thead><tr><th>PARCELA</th><th>CULTIVO</th><th>SUPERFICIE</th><th>ESTADO</th></tr></thead><tbody>'+state.farm.parcels.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong><br><small>'+esc(x.id)+'</small></td><td>'+cropLabel(x.crop)+'</td><td>'+number(x.hectares)+' ha</td><td><span class="status-pill ok">'+esc(x.status)+'</span></td></tr>').join("")+'</tbody></table></div>');}
+function cyclePage(){const s=snap();return heading("cycle","PLANEACIÓN AGRONÓMICA")+'<div class="layout-2">'+panel("Variables del ciclo","Modifica cultivo, calendario y rendimiento objetivo; los indicadores económicos se recalculan.",'<form id="cycle-form" class="form-grid">'+selectField("Cultivo principal","cycleCrop",Object.entries(DEMO_CROPS).map(([value,item])=>({value,label:item.label})),state.farm.crop)+field("Variedad / híbrido","variety",state.farm.variety,"text",'maxlength="80"')+field("Fecha de siembra","sowingDate",state.cycle.sowingDate,"date")+field("Fecha estimada de cosecha","expectedHarvest",state.cycle.expectedHarvest,"date")+field("Superficie establecida (ha)","plantedHectares",state.farm.plantedHectares,"number",'min="0.1" max="10000" step="0.1"')+field("Rendimiento esperado (t/ha)","yieldTarget",state.cycle.yieldTarget,"number",'min="0" max="40" step="0.1"')+field("Población objetivo (plantas/ha)","plantPopulation",state.cycle.plantPopulation,"number",'min="0" max="300000" step="1000"')+field("Dosis de semilla (kg/ha)","seedKgPerHa",state.cycle.seedKgPerHa,"number",'min="0" max="500" step="0.1"')+selectField("Etapa actual","cycleStage",["Preparación","Siembra","Emergencia","Desarrollo vegetativo","Floración","Llenado","Maduración","Cosecha","Postcosecha"].map(x=>({value:x,label:x})),state.cycle.stage)+field("Observaciones","cycleNotes",state.cycle.notes,"text",'maxlength="180"')+formActions("Guardar variables del ciclo")+'</form>')+panel("Calendario de campaña","Fechas y etapas de referencia que puedes adaptar al cultivo y parcela.",'<div class="timeline">'+[["Preparación","Análisis de suelo, disponibilidad de semilla y maquinaria."],["Siembra",dateLabel(state.cycle.sowingDate)+" · densidad y profundidad."],["Desarrollo","Monitoreo de humedad, maleza, fertilización y sanidad."],["Floración y llenado","Verificación de agua, nutrición y estrés."],["Cosecha",dateLabel(state.cycle.expectedHarvest)+" · calidad, humedad y pesaje."],["Postcosecha","Clasificación, secado, almacenamiento y venta."]].map(x=>'<div class="timeline-row"><i class="timeline-dot"></i><div><strong>'+x[0]+'</strong><small>'+x[1]+'</small></div></div>').join("")+'</div>')+'</div><div class="metrics-grid">'+metric("PRODUCCIÓN ESPERADA",tonnes(s.expectedTonnes),"Superficie × rendimiento")+metric("COSTO POR HA",money(s.costPerHectare),"Con costos del escenario")+metric("VOLUMEN YA COSECHADO",tonnes(s.harvestedTonnes),"Capturas en este entorno")+metric("AVANCE SOBRE META",number(s.expectedTonnes?s.harvestedTonnes/s.expectedTonnes*100:0)+"%","Volumen cosechado / esperado")+'</div>';}
+function fieldlogPage(){return heading("fieldlog","EVIDENCIA DE TRABAJO")+'<div class="layout-2">'+panel("Registrar labor o actividad","Captura fecha, parcela, superficie, tiempo y gasto estimado. Se añade a la bitácora local.",'<form id="task-form" class="form-grid">'+selectField("Actividad","taskType",["Preparación de terreno","Siembra","Riego","Fertilización","Aplicación fitosanitaria","Monitoreo de cultivo","Control de maleza","Mantenimiento de equipo","Cosecha","Otra actividad"].map(x=>({value:x,label:x})),"Monitoreo de cultivo")+selectField("Parcela","parcel",state.farm.parcels.map(x=>({value:x.name,label:x.name})),state.farm.parcels[0].name)+field("Fecha","taskDate",today(),"date")+field("Superficie atendida (ha)","taskHectares",8,"number",'min="0" max="10000" step="0.1"')+field("Horas de mano de obra","laborHours",4,"number",'min="0" max="500" step="0.5"')+field("Costo asociado (MXN)","taskCost",1200,"number",'min="0" max="10000000" step="50"')+'<label class="field full"><span>¿Qué se hizo o qué observaste?</span><textarea id="taskNote" maxlength="500" placeholder="Ej. Se revisó humedad, se detectó una zona con baja emergencia..."></textarea></label>'+formActions("Registrar actividad")+'</form>')+panel("Trabajo reciente","La bitácora ayuda a explicar qué se hizo, dónde, cuándo y con qué costo.",taskRows(state.tasks),state.tasks.length+" REGISTROS")+'</div><div class="about-panel"><h3>Para qué sirve</h3><p>Una actividad relaciona superficie, uso de recursos, mano de obra y costo. En el entorno conectado debe quedar asociada a unidad, ciclo, usuario responsable y permisos de la organización.</p></div>';}
+function inputsPage(){const costs=Object.entries(state.costs).map(([key,value])=>({key,value,label:{seed:"Semilla",fertilizer:"Fertilizantes",cropProtection:"Protección del cultivo",fuel:"Combustible",labor:"Mano de obra",machinery:"Maquinaria y renta",water:"Agua y riego",other:"Otros"}[key]}));return heading("inputs","ADMINISTRACIÓN DE RECURSOS")+'<div class="metrics-grid">'+metric("COSTOS DIRECTOS",money(snap().totalCosts),"Incluye actividades capturadas")+metric("COSTO POR HECTÁREA",money(snap().costPerHectare),"Superficie activa")+metric("INSUMOS CON EXISTENCIA BAJA",state.inputs.filter(x=>x.stock<=x.reorder).length,"Punto de reposición configurado","warn")+metric("ARTÍCULOS EN CATÁLOGO",state.inputs.length,"Insumos demostrativos")+'</div><div class="layout-2">'+panel("Gasto por categoría","Edita costos acumulados del ciclo. Cambian el costo unitario y la contribución.",'<form id="cost-form" class="form-grid">'+costs.map(x=>field(x.label+" (MXN)","cost_"+x.key,x.value,"number",'min="0" max="100000000" step="100"')).join("")+formActions("Actualizar costos")+'</form>')+panel("Añadir consumo de insumo","Captura un movimiento simple del inventario de suministros de la demo.",'<form id="input-form" class="form-grid">'+field("Nombre del insumo","inputName","","text",'maxlength="100" placeholder="Ej. Fertilizante foliar"')+selectField("Categoría","inputCategory",["Semilla","Fertilizante","Sanidad","Energía","Agua","Otro"].map(x=>({value:x,label:x})),"Fertilizante")+field("Cantidad consumida","inputQuantity",1,"number",'min="0.01" max="100000" step="0.01"')+selectField("Unidad","inputUnit",["kg","L","t","saco","unidad"].map(x=>({value:x,label:x})),"kg")+field("Costo total (MXN)","inputCost",0,"number",'min="0" max="10000000" step="10"')+formActions("Registrar consumo")+'</form>')+'</div>'+panel("Existencias","Un saldo bajo señala que debes revisar la reposición antes de la siguiente labor.",'<div class="table-wrap"><table><thead><tr><th>INSUMO</th><th>CATEGORÍA</th><th>EXISTENCIA</th><th>REORDEN</th><th>COSTO / UNIDAD</th><th>ESTADO</th></tr></thead><tbody>'+state.inputs.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong></td><td>'+esc(x.category)+'</td><td>'+number(x.stock,0)+' '+esc(x.unit)+'</td><td>'+number(x.reorder,0)+' '+esc(x.unit)+'</td><td>'+money(x.price)+'</td><td><span class="status-pill '+(x.stock<=x.reorder?"warn":"ok")+'">'+(x.stock<=x.reorder?"Reponer":"En rango")+'</span></td></tr>').join("")+'</tbody></table></div>');}
+function waterPage(){const s=snap(),risk=s.waterRisk,riskLabel=risk==="critical"?"Crítico":risk==="attention"?"Atención":"En rango";return heading("water","AGUA · CLIMA · RIEGO")+'<div class="metrics-grid">'+metric("LLUVIA 7 DÍAS",number(state.climate.rainfall7d)+" mm","Captura o lectura de escenario")+metric("ET₀ DIARIA",number(state.climate.et0)+" mm","Referencia editable")+metric("HUMEDAD DECLARADA",number(state.climate.soilMoisture)+"%","Dato de parcela")+metric("DÉFICIT SEMANAL",number(s.waterDeficit)+" mm",riskLabel,risk==="critical"?"warn":"")+'</div><div class="layout-2">'+panel("Variables de agua","Ajusta los datos para ver cómo cambia la señal de atención. No es un pronóstico real.",'<form id="water-form" class="form-grid">'+field("Lluvia últimos 7 días (mm)","rainfall7d",state.climate.rainfall7d,"number",'min="0" max="1000" step="0.1"')+field("ET₀ diaria (mm/día)","et0",state.climate.et0,"number",'min="0" max="25" step="0.1"')+field("Humedad de suelo (%)","soilMoisture",state.climate.soilMoisture,"number",'min="0" max="100" step="1"')+field("Riego aplicado (mm)","irrigationMm",state.climate.irrigationMm,"number",'min="0" max="500" step="1"')+field("Temperatura observada (°C)","temperature",state.climate.temperature,"number",'min="-10" max="60" step="0.5"')+field("Viento (km/h)","wind",state.climate.wind,"number",'min="0" max="200" step="1"')+formActions("Actualizar balance hídrico")+'</form>')+panel("Lectura del escenario","Regla transparente para orientar revisión humana, no recomendación agronómica automática.",'<div class="notice-list"><div class="notice"><span class="notice-icon">◌</span><div><strong>Estado: '+riskLabel+'</strong><p>Humedad del suelo: '+number(state.climate.soilMoisture)+'%. Demanda atmosférica semanal de referencia: '+number(s.weeklyWaterDemand)+' mm.</p></div></div></div><div class="kpi-strip"><span class="kpi-chip"><small>Lluvia efectiva simulada</small><strong>'+number(s.effectiveRainfall)+' mm</strong></span><span class="kpi-chip"><small>Demanda semanal ET₀</small><strong>'+number(s.weeklyWaterDemand)+' mm</strong></span></div><p class="muted">La ET₀ no es la necesidad exacta del cultivo. Para programar riego se requieren Kc, etapa fenológica, suelo, profundidad radicular, eficiencia y medición local.</p>')+'</div>'+panel("Registrar riego","La acción actualiza la humedad de este escenario y añade un evento a la trazabilidad.",'<form id="irrigation-form" class="form-grid">'+field("Lámina aplicada (mm)","irrigationAction",12,"number",'min="0" max="200" step="0.5"')+selectField("Parcela atendida","irrigationParcel",state.farm.parcels.map(x=>({value:x.name,label:x.name})),state.farm.parcels[0].name)+formActions("Registrar riego")+'</form>');}
+function healthPage(){const active=state.issues.filter(x=>!x.closed);return heading("health","VIGILANCIA FITOSANITARIA")+'<div class="metrics-grid">'+metric("INCIDENCIAS ABIERTAS",active.length,"Requieren seguimiento",active.length?"warn":"")+metric("PARCELAS VIGILADAS",state.farm.parcels.length,"Parcelas del escenario")+metric("CALIDAD EN COSECHA",number(state.harvest.qualityPercent)+"%","Proporción declarada conforme")+metric("REVISIÓN HUMANA","ACTIVA","No se automatiza una aplicación")+'</div><div class="layout-2">'+panel("Capturar observación","Registra problema, severidad, parcela y acción propuesta para revisión.",'<form id="issue-form" class="form-grid">'+selectField("Tipo de incidencia","issueType",["Plaga","Enfermedad","Maleza","Estrés hídrico","Daño por granizo","Daño por viento","Deficiencia nutrimental","Otro"].map(x=>({value:x,label:x})),"Estrés hídrico")+selectField("Severidad","severity",["Baja","Atención","Alta","Crítica"].map(x=>({value:x,label:x})),"Atención")+selectField("Parcela","issueParcel",state.farm.parcels.map(x=>({value:x.name,label:x.name})),state.farm.parcels[0].name)+field("Fecha de observación","issueDate",today(),"date")+'<label class="field full"><span>Acción o seguimiento propuesto</span><textarea id="issueResponse" maxlength="500" placeholder="Ej. Revisar incidencia en transecto, confirmar con técnico..."></textarea></label>'+formActions("Registrar incidencia")+'</form>')+panel("Incidencias y seguimiento","Los eventos permanecen visibles en el historial local.",active.map(x=>'<div class="notice"><span class="notice-icon">!</span><div><strong>'+esc(x.type)+' · '+esc(x.severity)+'</strong><p>'+esc(x.parcel)+' · '+dateLabel(x.date)+'<br>'+esc(x.action)+'</p></div></div>').join("")||'<div class="empty-state">Sin incidencias activas.</div>')+'</div><div class="about-panel"><h3>Control responsable</h3><p>NODALTRA puede organizar observaciones, evidencia y seguimiento. No diagnostica plagas con certeza ni prescribe agroquímicos. Identificación, dosis, periodo de reentrada y retiro deben validarse con personal técnico y etiqueta autorizada.</p></div>';}
+function livestockPage(){const s=snap();return heading("livestock","HATO · ALIMENTACIÓN · SANIDAD")+'<div class="metrics-grid">'+metric("ANIMALES EN EL HATO",number(state.livestock.heads,0),"Cabezas registradas")+metric("ALIMENTO DIARIO",number(s.dailyFeedKg)+" kg","Consumo estimado por ración")+metric("COSTO DIARIO",money(s.dailyFeedCost),"Según precio y ración capturados")+metric("INCIDENCIAS DE SALUD",number(state.livestock.healthIncidents,0),"Requiere bitácora veterinaria")+'</div><div class="layout-2">'+panel("Variables del hato","Ajusta cabezas, ración, costo de alimento y consumo de agua.",'<form id="livestock-form" class="form-grid">'+field("Animales (cabezas)","heads",state.livestock.heads,"number",'min="0" max="100000" step="1"')+field("Alimento por animal / día (kg)","feedKgPerHeadDay",state.livestock.feedKgPerHeadDay,"number",'min="0" max="100" step="0.1"')+field("Precio de alimento (MXN/kg)","feedPricePerKg",state.livestock.feedPricePerKg,"number",'min="0" max="10000" step="0.1"')+field("Agua por animal / día (L)","dailyWaterLitres",state.livestock.dailyWaterLitres,"number",'min="0" max="1000" step="1"')+field("Incidencias sanitarias abiertas","healthIncidents",state.livestock.healthIncidents,"number",'min="0" max="10000" step="1"')+field("Mortalidad registrada (%)","mortalityPercent",state.livestock.mortalityPercent,"number",'min="0" max="100" step="0.1"')+formActions("Actualizar hato")+'</form>')+panel("Consumos y señales","Estimación operativa para organizar alimentación y abastecimiento.",'<div class="split"><div class="mini-stat"><span>Alimento al día</span><strong>'+number(s.dailyFeedKg)+' kg</strong></div><div class="mini-stat"><span>Agua al día</span><strong>'+number(state.livestock.heads*state.livestock.dailyWaterLitres)+' L</strong></div><div class="mini-stat"><span>Alimento a 30 días</span><strong>'+number(s.dailyFeedKg*30)+' kg</strong></div><div class="mini-stat"><span>Costo a 30 días</span><strong>'+money(s.dailyFeedCost*30)+'</strong></div></div><p class="muted">No sustituye control de dieta, condición corporal, medicina preventiva ni registros oficiales pecuarios.</p>')+'</div><div class="about-panel"><h3>Cadena pecuaria</h3><p>La experiencia completa debe relacionar animal/lote, alimentación, agua, reproducción, vacunación y tratamientos, mortalidad, producción (leche, huevo, carne u otros), calidad y movimiento. Esta demo calcula un resumen básico de alimentación y agua con datos sintéticos.</p></div>';}
+function updateHarvestPreview(){const value=Number($("#harvestTonnes")?.value)||0,loss=Number($("#harvestLoss")?.value)||0,lost=value*loss/100;if($("#harvest-preview-gross"))$("#harvest-preview-gross").textContent=tonnes(value);if($("#harvest-preview-loss"))$("#harvest-preview-loss").textContent=tonnes(lost);if($("#harvest-preview-net"))$("#harvest-preview-net").textContent=tonnes(Math.max(0,value-lost));}
+function harvestPage(){return heading("harvest","CORTE · PESO · CALIDAD")+'<div class="layout-2">'+panel("Registrar cosecha","Cada corte crea un lote local y conecta la merma a una causa.",'<form id="harvest-form" class="form-grid">'+field("Fecha de corte","harvestDate",today(),"date")+field("Volumen bruto recibido (t)","harvestTonnes",24,"number",'min="0.1" max="100000" step="0.1"')+field("Merma estimada (%)","harvestLoss",state.harvest.lossPercent,"number",'min="0" max="100" step="0.1"')+field("Calidad conforme (%)","qualityPercent",state.harvest.qualityPercent,"number",'min="0" max="100" step="0.1"')+selectField("Clasificación inicial","quality",["Pendiente de revisión","Primera","Segunda","Forraje seco","Fuera de especificación"].map(x=>({value:x,label:x})),state.quality.grade)+selectField("Causa principal de merma","lossCause",["Daño mecánico","Humedad fuera de rango","Plaga/enfermedad","Daño climático","Rechazo por calidad","Otro"].map(x=>({value:x,label:x})),"Humedad fuera de rango")+formActions("Registrar corte y crear lote")+'</form>')+panel("Vista previa del corte","La merma reduce el volumen comercializable y el lote nuevo incrementa disponibilidad.",'<div class="economy-hero"><div class="economy-card"><span>BRUTO</span><strong id="harvest-preview-gross">24.0 t</strong><small>Volumen que entra</small></div><div class="economy-card"><span>MERMA ESTIMADA</span><strong id="harvest-preview-loss">1.6 t</strong><small>Debe documentarse su causa</small></div><div class="economy-card"><span>NETO</span><strong id="harvest-preview-net">22.4 t</strong><small>Antes de reservas</small></div></div><p class="muted">La clasificación requiere revisión física. Este cálculo no certifica calidad ni peso de báscula.</p>')+'</div>'+panel("Mermas documentadas","Una pérdida debe conservar cantidad, fecha, causa y acción correctiva.",'<div class="table-wrap"><table><thead><tr><th>FECHA</th><th>CAUSA</th><th>CANTIDAD</th><th>ACCIÓN</th></tr></thead><tbody>'+state.losses.map(x=>'<tr><td>'+dateLabel(x.date)+'</td><td>'+esc(x.cause)+'</td><td>'+number(x.quantity)+' '+esc(x.unit)+'</td><td>'+esc(x.action)+'</td></tr>').join("")+'</tbody></table></div>');}
+function renderInventory(){return '<div class="table-wrap"><table><thead><tr><th>LOTE / PRODUCTO</th><th>PRODUCIDO</th><th>MERMA</th><th>RESERVADO</th><th>VENDIDO</th><th>DISPONIBLE</th><th>CALIDAD</th></tr></thead><tbody>'+state.lots.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong><br><small>'+esc(x.id)+' · '+dateLabel(x.harvestDate)+'</small></td><td>'+tonnes(x.produced)+'</td><td>'+tonnes(x.lost)+'</td><td>'+tonnes(x.reserved)+'</td><td>'+tonnes(x.sold)+'</td><td><strong>'+tonnes(x.available)+'</strong></td><td>'+esc(x.quality)+'</td></tr>').join("")+'</tbody></table></div>';}
+function lotsPage(){const s=snap();return heading("lots","CONTROL DE LOTES")+'<div class="metrics-grid">'+metric("PRODUCIDO",tonnes(s.harvestedTonnes),"Capturas de cosecha")+metric("DISPONIBLE",tonnes(s.availableTonnes),"Después de reservas y ventas")+metric("RESERVADO",tonnes(s.reservedTonnes),"Compromisos del escenario")+metric("VENDIDO",tonnes(s.soldTonnes),"Volumen marcado como vendido")+'</div>'+panel("Lotes y saldo por estado","Los cambios de reserva actualizan el lote y el flujo comercial.",renderInventory())+'<div class="layout-2">'+panel("Reservar producto","Una reserva descuenta volumen disponible y lo mueve a volumen comprometido.",'<form id="reserve-form" class="form-grid">'+selectField("Selecciona lote","lotId",state.lots.map(x=>({value:x.id,label:x.name+" · "+tonnes(x.available)})),state.lots[0]?.id)+field("Volumen a reservar (t)","reserveTonnes",10,"number",'min="0.1" max="100000" step="0.1"')+formActions("Reservar en el escenario")+'</form>')+panel("Reglas del inventario","El saldo comercial nunca debe superar lo producido ni incluir volumen ya comprometido.",'<div class="notice-list"><div class="notice"><span class="notice-icon">✓</span><div><strong>Control por lote</strong><p>Disponible, reservado, vendido y perdido se llevan por separado.</p></div></div><div class="notice"><span class="notice-icon">!</span><div><strong>Sin sobreventa</strong><p>La operación real debe bloquear reservas superiores al saldo con control concurrente en PostgreSQL.</p></div></div></div>')+'</div>';}
+function marketPage(){const s=snap(),buyers=s.compatibleBuyers;const matchHtml=buyers.length?'<div class="buyer-grid">'+buyers.map(b=>'<article class="buyer-card match"><span class="buyer-type">'+esc(b.type)+'</span><strong>'+esc(b.name)+'</strong><p>'+esc(b.description)+'</p><span class="buyer-match">✓ Producto y volumen compatibles · DEMO</span></article>').join("")+'</div>':'<div class="empty-state">No hay perfiles ficticios compatibles con esta combinación. Ajusta producto o volumen.</div>';return heading("market","RED B2B · DECISIÓN COMERCIAL")+'<div class="metrics-grid">'+metric("PRODUCTO SELECCIONADO",cropLabel(state.market.product),"Coincidencia por categoría")+metric("VOLUMEN DISPONIBLE",tonnes(s.availableTonnes),"Lotes del escenario")+metric("PRECIO OBJETIVO",money(state.market.targetPrice)+"/t","Lo define el productor")+metric("COINCIDENCIAS",String(buyers.length),"Perfiles ficticios compatibles",buyers.length?"":"warn")+'</div><div class="layout-2">'+panel("Variables de comercialización","Ajusta producto, precio, destino y calidad mínima.",'<form id="market-form" class="form-grid">'+selectField("Producto a vender","marketProduct",Object.entries(DEMO_CROPS).map(([value,item])=>({value,label:item.label})),state.market.product)+field("Precio objetivo (MXN/t)","marketPrice",state.market.targetPrice,"number",'min="1" max="200000" step="50"')+field("Ventana de entrega","deliveryWindow",state.market.deliveryWindow,"text",'maxlength="100"')+field("Destino propuesto","marketDestination",state.market.destination,"text",'maxlength="100"')+selectField("Calidad mínima","marketQuality",["Primera","Segunda","Forraje seco","Pendiente"].map(x=>({value:x,label:x})),state.market.minimumQuality)+formActions("Actualizar búsqueda")+'</form>')+panel("Coincidencias explicables","Se filtra por producto y rango de volumen. En el producto real también deben validarse precio, ubicación, calidad y ventana.",matchHtml)+'</div>'+panel("Preparar un borrador de oferta","La acción solo crea una vista local. No publica un listado ni contacta a nadie.",'<form id="offer-form" class="form-grid">'+field("Volumen propuesto (t)","offerTonnes",Math.min(50,s.availableTonnes).toFixed(1),"number",'min="0.1" max="100000" step="0.1"')+field("Precio solicitado (MXN/t)","offerPrice",state.market.targetPrice,"number",'min="1" max="200000" step="50"')+formActions("Crear borrador local")+'</form><div class="timeline" style="margin-top:15px">'+state.offers.slice(0,3).map(x=>'<div class="timeline-row"><i class="timeline-dot"></i><div><strong>'+esc(x.product)+' · '+tonnes(x.tonnes)+'</strong><small>'+money(x.price)+'/t · '+esc(x.buyer)+' · '+esc(x.status)+'</small></div></div>').join("")+'</div>');}
+function logisticsPage(){const s=snap();return heading("logistics","CAPACIDAD · FLETE · ENTREGA")+'<div class="metrics-grid">'+metric("DISTANCIA REDONDA",number(state.logistics.distanceKm*2,0)+" km","Referencia editable")+metric("VIAJES ESTIMADOS",String(s.trips),"Según volumen y capacidad")+metric("COSTO ESTIMADO",money(s.transportCost*s.trips),"Costo por km × viaje redondo")+metric("FLETE POR TONELADA",money(s.freightPerTonne)+"/t","No incluye costos adicionales")+'</div><div class="layout-2">'+panel("Configurar traslado","Ajusta distancia, capacidad y costo del transporte.",'<form id="logistics-form" class="form-grid">'+field("Distancia de ida (km)","distanceKm",state.logistics.distanceKm,"number",'min="0" max="3000" step="1"')+field("Capacidad por unidad (t)","truckCapacity",state.logistics.truckCapacity,"number",'min="1" max="200" step="1"')+field("Costo por km (MXN)","costPerKm",state.logistics.costPerKm,"number",'min="0" max="1000" step="1"')+field("Horas de carga","loadingHours",state.logistics.loadingHours,"number",'min="0" max="72" step="0.5"')+field("Horas de descarga","unloadingHours",state.logistics.unloadingHours,"number",'min="0" max="72" step="0.5"')+field("Destino","logisticsDestination",state.logistics.destination,"text",'maxlength="120"')+formActions("Actualizar plan de traslado")+'</form>')+panel("Plan de despacho","El volumen disponible determina cuántas cargas completas estimar.",'<div class="split"><div class="mini-stat"><span>Volumen por mover</span><strong>'+tonnes(s.availableTonnes)+'</strong></div><div class="mini-stat"><span>Capacidad por viaje</span><strong>'+tonnes(state.logistics.truckCapacity)+'</strong></div><div class="mini-stat"><span>Tiempo carga/descarga</span><strong>'+number(state.logistics.loadingHours+state.logistics.unloadingHours)+' h</strong></div><div class="mini-stat"><span>Estado del escenario</span><strong>'+esc(state.shipment.status)+'</strong></div></div><div class="about-panel"><h3>Destino</h3><p>'+esc(state.logistics.destination)+'</p></div><form id="shipment-form" class="form-grid"><label class="field full"><span>Nota de despacho</span><input id="shipmentNote" maxlength="160" value="Carga revisada para recepción"></label><div class="form-actions"><button class="button primary" type="submit" '+(state.shipment.dispatched?"disabled":"")+'>Simular despacho →</button><button class="button secondary" data-action="delivered" type="button" '+(!state.shipment.dispatched||state.shipment.delivered?"disabled":"")+'>Simular entrega</button></div></form>')+'</div><div class="about-panel"><h3>Límite logístico</h3><p>El costo no incluye casetas, seguro, maniobras, tiempos de espera, combustible variable, devoluciones o tarifas específicas. No hay GPS, mapas, transportista contratado ni confirmación de recepción real.</p></div>';}
+function economyPage(){const s=snap(),labels={seed:"Semilla",fertilizer:"Fertilización",cropProtection:"Sanidad",fuel:"Combustible",labor:"Mano de obra",machinery:"Maquinaria",water:"Agua",other:"Otros"},maxCost=Math.max(...Object.values(state.costs),1);return heading("economy","RENTABILIDAD OPERATIVA")+'<div class="economy-hero"><div class="economy-card"><span>INGRESO BRUTO POTENCIAL</span><strong>'+money(s.estimatedRevenue)+'</strong><small>'+tonnes(s.marketableTonnes)+' × '+money(state.market.targetPrice)+'/t</small></div><div class="economy-card"><span>COSTO DE PRODUCCIÓN REGISTRADO</span><strong>'+money(s.totalCosts)+'</strong><small>'+money(s.costPerHectare)+'/ha</small></div><div class="economy-card"><span>CONTRIBUCIÓN ESTIMADA</span><strong style="color:'+(s.estimatedContribution<0?"var(--red)":"var(--green)")+'">'+money(s.estimatedContribution)+'</strong><small>'+number(s.marginPercent)+'% de ingreso bruto potencial</small></div></div><div class="layout-2" style="margin-top:14px">'+panel("Composición de costos","Costos introducidos manualmente por categoría.",'<div class="bar-list">'+Object.entries(state.costs).map(([k,v])=>'<div class="bar-row"><span>'+labels[k]+'</span><div class="bar"><i style="width:'+Math.min(100,v/maxCost*100)+'%"></i></div><b>'+money(v)+'</b></div>').join("")+'</div>')+panel("Sensibilidad de precio","Cambia precio y rendimiento para observar el efecto en el escenario.",'<form id="economy-form" class="form-grid">'+field("Precio objetivo (MXN/t)","economyPrice",state.market.targetPrice,"number",'min="1" max="200000" step="50"')+field("Rendimiento objetivo (t/ha)","economyYield",state.cycle.yieldTarget,"number",'min="0" max="40" step="0.1"')+formActions("Recalcular escenario")+'</form><div class="kpi-strip"><span class="kpi-chip"><small>Costo por tonelada esperada</small><strong>'+money(s.costPerExpectedTonne)+'</strong></span><span class="kpi-chip"><small>Toneladas esperadas</small><strong>'+tonnes(s.expectedTonnes)+'</strong></span></div>')+'</div><div class="about-panel"><h3>Esto no es utilidad neta</h3><p>La contribución resta costos productivos declarados al ingreso bruto potencial. Puede no incluir flete, comisión comercial, financiamiento, impuestos, depreciación, renta, seguros, costo de capital ni pérdidas no registradas. Para decidir la venta usa precio neto en origen y costos completos del lote.</p></div>';}
+function tracePage(){const s=snap();return heading("trace","HISTORIAL Y TRAZABILIDAD")+'<div class="metrics-grid">'+metric("EVENTOS REGISTRADOS",String(state.events.length),"Bitácora local")+metric("LOTES ACTIVOS",String(state.lots.length),"Inventario de escenario")+metric("BORRADORES COMERCIALES",String(state.offers.length),"No enviados")+metric("MOVIMIENTO LOGÍSTICO",state.shipment.delivered?"Entregado":state.shipment.dispatched?"En tránsito":"Sin despacho","Estado simulado")+'</div><div class="layout-2">'+panel("Línea de tiempo","Cada acción en tus interfaces añade un evento conectado.",'<div class="timeline">'+state.events.map(x=>'<div class="timeline-row"><i class="timeline-dot"></i><div><strong>'+esc(x.title)+'</strong><small>'+esc(x.type)+' · '+esc(x.date)+'<br>'+esc(x.detail)+' · '+esc(x.status)+'</small></div></div>').join("")+'</div>')+panel("Relación entre registros","El ciclo alimenta la bitácora; la cosecha genera lotes; el lote alimenta la oferta y la reserva se conecta con logística y recepción.",flowMap())+'</div><div class="about-panel"><h3>Integridad de datos</h3><p>Esta demo no genera hash criptográfico, no guarda eventos en PostgreSQL y no acredita origen, inocuidad o certificación. En la aplicación real, la trazabilidad debe ser append-only, ligada al tenant, sucursal, actor, lote y secuencia confirmada.</p></div>';}
+function guidePage(){const answers={today:"Empieza por Centro de control. Ahí verás alertas, tareas, agua, lotes y el flujo comercial. Pulsa el módulo que corresponda a lo que estás haciendo hoy.",field:"En Bitácora de campo, elige la labor y la parcela, indica cuántas hectáreas atendiste, horas y gasto. Agrega una nota clara de lo que observaste.",costs:"En Insumos y costos, actualiza el gasto de semilla, fertilizante, sanidad, combustible, mano de obra, maquinaria y riego. El costo unitario se recalcula.",water:"En Agua y clima introduce lluvia, evapotranspiración y humedad del suelo observada. El indicador solo señala dónde revisar; no sustituye una recomendación técnica.",harvest:"En Cosecha, captura el peso bruto, calidad y merma. Se genera un lote local con el saldo neto para que puedas verlo en Inventario.",sale:"En Mercado elige producto, precio, destino y calidad. Revisa coincidencias ficticias y crea un borrador local. No se publica ni contacta compradores."};const t=state.guide.topic;const titles={today:"Tu día en NODALTRA",field:"Bitácora de campo",costs:"Costos e insumos",water:"Agua y clima",harvest:"Cosecha y lote",sale:"Venta y compradores"};return heading("guide","AYUDA EN LENGUAJE SENCILLO")+'<div class="layout-2">'+panel("¿Qué necesitas hacer?","Elige una tarea y te explicamos dónde entrar y qué información hace falta.",'<div class="notice-list">'+[["today","Ver cómo va mi unidad"],["field","Registrar una labor de campo"],["costs","Entender cuánto estoy gastando"],["water","Revisar agua y riesgo hídrico"],["harvest","Registrar mi cosecha"],["sale","Preparar una venta"]].map(x=>'<button class="button ghost" style="justify-content:flex-start" data-guide="'+x[0]+'">'+x[1]+' →</button>').join("")+'</div>')+panel("Explicación paso a paso","Sin palabras complicadas.",'<div class="about-panel"><h3>'+titles[t]+'</h3><p>'+answers[t]+'</p></div><div class="tag-row"><span class="tag">Texto simple</span><span class="tag">Pasos visibles</span><span class="tag">No modifica datos reales</span></div>')+'</div><div class="about-panel"><h3>Regla de diseño</h3><p>Una interfaz de campo debe preguntar solo lo necesario, explicar cada campo, aceptar unidades conocidas, mostrar el resultado antes de guardar y permitir corregir sin perder el trabajo. La app real debe ofrecer captura con mala conexión y sincronización segura; esta demo no almacena borradores al salir.</p></div>';}
+function aboutPanel(){return '<section class="about-panel" id="demo-about"><h3>Alcance de esta versión</h3><p>Esta experiencia conecta pantallas y cálculos en el navegador con datos ficticios. No llama SIAP, INEGI, SNIIM, satélites, servicios meteorológicos, PostgreSQL ni APIs de compradores; no envía ofertas, pedidos, pagos, documentos ni despachos. Los perfiles de compradores son inventados. Al recargar se reinicia el escenario.</p></section>';}
+function renderPage(){shell();const renderers={overview,farm:farmPage,cycle:cyclePage,fieldlog:fieldlogPage,inputs:inputsPage,water:waterPage,health:healthPage,livestock:livestockPage,harvest:harvestPage,lots:lotsPage,market:marketPage,logistics:logisticsPage,economy:economyPage,trace:tracePage,guide:guidePage};page.innerHTML=(renderers[currentTab]||overview)()+aboutPanel();if(currentTab==="harvest")updateHarvestPreview();page.focus({preventScroll:true});}
+function navigate(tab){if(!pageMeta[tab])return;currentTab=tab;menuOpen=false;$("#side-nav").classList.remove("open");$(".mobile-backdrop")?.remove();renderPage();window.scrollTo({top:0,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});}
+function toast(message){const node=$("#toast");node.textContent=message;node.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>node.classList.remove("show"),2800);}
+function commit(action){try{const next=applyAgroWorkspaceAction(state,action);Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,next);toast("Registro añadido al escenario. Las pantallas relacionadas se actualizaron.");renderPage();}catch(error){toast(error.message||"No se pudo aplicar el cambio.");}}
+function formData(id){const form=$("#"+id);return form?Object.fromEntries(new FormData(form).entries()):{};}
+const num=(value,fallback=0)=>{const n=Number(value);return Number.isFinite(n)?n:fallback;};
+document.addEventListener("click",event=>{
+ const tab=event.target.closest("[data-tab]");if(tab){navigate(tab.dataset.tab);return;}
+ const flow=event.target.closest("[data-flow]");if(flow){selectedFlow=flow.dataset.flow;renderPage();return;}
+ const guide=event.target.closest("[data-guide]");if(guide){state.guide.topic=guide.dataset.guide;navigate("guide");return;}
+ const action=event.target.closest("[data-action]");
+ if(action?.dataset.action==="menu"){menuOpen=!menuOpen;$("#side-nav").classList.toggle("open",menuOpen);if(menuOpen){const b=document.createElement("div");b.className="mobile-backdrop show";b.addEventListener("click",()=>{menuOpen=false;$("#side-nav").classList.remove("open");b.remove();});app.appendChild(b);}}
+ if(action?.dataset.action==="delivered")commit({type:"delivered",note:"Recepción simulada en el escenario."});
 });
-const tonnes = (value) => String(Number(value).toLocaleString("es-MX", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1
-})) + " t";
-let selectedNode = "capture";
-let guideOpen = false;
-let scenario = calculateDemoScenario({});
-
-const nodeCopy = {
-  capture: {
-    index: "01 / 05",
-    title: "Captura de producción",
-    description: "El productor registra el producto y el volumen disponible. En un entorno real, la operación se asociaría a su organización y a los permisos correspondientes.",
-    condition: () => tonnes(scenario.harvestTonnes) + " de " + scenario.cropLabel.toLocaleLowerCase("es-MX") + " en el escenario."
-  },
-  stock: {
-    index: "02 / 05",
-    title: "Disponibilidad comercial",
-    description: "El cálculo descuenta la merma estimada del volumen capturado. El resultado sirve para explorar qué cantidad podría ofrecerse, no para confirmar existencias reales.",
-    condition: () => tonnes(scenario.availableTonnes) + " disponibles después de una merma estimada de " + tonnes(scenario.lossTonnes) + "."
-  },
-  loss: {
-    index: "03 / 05",
-    title: "Merma y calidad",
-    description: "La condición se marca para revisión cuando la merma estimada supera los umbrales ilustrativos. En producción, las reglas tendrían que validarse con datos y responsables técnicos.",
-    condition: () => scenario.lossPercent.toLocaleString("es-MX", { maximumFractionDigits: 1 }) + "% estimado · " + currency.format(scenario.lossValueMxn) + " de valor potencial asociado al volumen perdido."
-  },
-  buyers: {
-    index: "04 / 05",
-    title: "Compatibilidad de compradores",
-    description: "Se comparan el cultivo y el volumen disponible con rangos ficticios de compra. Una coincidencia no representa una cotización, pedido ni compromiso comercial.",
-    condition: () => scenario.buyerCount
-      ? String(scenario.buyerCount) + " coincidencia(s) ilustrativa(s) para " + tonnes(scenario.availableTonnes) + "."
-      : "No hay compradores ficticios compatibles con este producto y volumen."
-  },
-  delivery: {
-    index: "05 / 05",
-    title: "Preparación de entrega",
-    description: "Este paso representa la preparación conceptual de una entrega. No hay transportista, ruta, reserva, pago ni despacho conectado en esta demo.",
-    condition: () => scenario.deliveryReady
-      ? "Preparación de entrega simulada; no se ha solicitado transporte."
-      : scenario.mermaStatus === "review_required"
-        ? "Revisión humana sugerida por el nivel de merma. No se puede preparar la entrega en este escenario."
-        : "Pendiente: primero debe existir una coincidencia y después simular la oferta."
-  }
-};
-
-function setText(selector, value) {
-  const node = $(selector);
-  if (node) node.textContent = value;
-}
-
-function statusNode(id, status, label) {
-  const node = document.querySelector('[data-node="' + id + '"]');
-  if (!node) return;
-  node.classList.remove("is-complete", "is-review", "is-waiting");
-  node.classList.add(status === "review" ? "is-review" : status === "waiting" ? "is-waiting" : "is-complete");
-  const state = node.querySelector(".flow-state");
-  if (state) state.textContent = label;
-}
-
-function renderFlow() {
-  const stockStatus = scenario.availableTonnes > 0 ? "complete" : "waiting";
-  const lossStatus = scenario.mermaStatus === "review_required" || scenario.mermaStatus === "attention" ? "review" : "complete";
-  const buyerStatus = scenario.buyerCount > 0 ? "complete" : "waiting";
-  const deliveryStatus = scenario.deliveryReady ? "complete" : scenario.mermaStatus === "review_required" ? "review" : "waiting";
-
-  statusNode("capture", "complete", "Recibido · demo");
-  statusNode("stock", stockStatus, stockStatus === "complete" ? "Calculada" : "Sin volumen");
-  statusNode("loss", lossStatus, scenario.mermaStatus === "review_required" ? "Revisión sugerida" : scenario.mermaStatus === "attention" ? "Atención sugerida" : "En rango");
-  statusNode("buyers", buyerStatus, scenario.buyerCount ? String(scenario.buyerCount) + " coincidencia(s)" : "Sin coincidencia");
-  statusNode("delivery", deliveryStatus, scenario.deliveryReady ? "Preparación simulada" : scenario.mermaStatus === "review_required" ? "Bloqueada · revisión" : "No iniciada");
-
-  document.querySelectorAll(".flow-step").forEach((node) => {
-    const isSelected = node.dataset.node === selectedNode;
-    node.classList.toggle("is-selected", isSelected);
-    node.setAttribute("aria-pressed", String(isSelected));
-  });
-
-  const detail = nodeCopy[selectedNode] || nodeCopy.capture;
-  setText("#inspector-index", detail.index);
-  setText("#inspector-title", detail.title);
-  setText("#inspector-description", detail.description);
-  setText("#inspector-condition", detail.condition());
-}
-
-function renderBuyers() {
-  const list = $("#buyer-list");
-  const compatible = new Set(scenario.compatibleBuyers.map((buyer) => buyer.id));
-  const cards = DEMO_BUYERS.map((buyer) => {
-    const matched = compatible.has(buyer.id);
-    const card = document.createElement("article");
-    card.className = "buyer-card" + (matched ? " is-match" : "");
-
-    const type = document.createElement("span");
-    type.className = "buyer-type";
-    type.textContent = buyer.type;
-    const name = document.createElement("strong");
-    name.textContent = buyer.name;
-    const description = document.createElement("p");
-    description.textContent = buyer.description;
-    const status = document.createElement("span");
-    status.className = "buyer-status";
-    status.textContent = matched ? "Coincidencia potencial · demo" : "Sin coincidencia en este escenario";
-
-    card.append(type, name, description, status);
-    return card;
-  });
-  list.replaceChildren(...cards);
-  setText("#match-count", String(scenario.buyerCount).padStart(2, "0") + " coincidencias");
-  setText("#buyers-summary", scenario.buyerCount
-    ? "El producto y volumen coinciden con " + scenario.buyerCount + " perfil(es) ficticio(s) de compra."
-    : "No existe una coincidencia en los perfiles ficticios con estas condiciones.");
-}
-
-function renderMetrics() {
-  setText("#metric-harvest", tonnes(scenario.harvestTonnes));
-  setText("#metric-available", tonnes(scenario.availableTonnes));
-  setText("#metric-loss", tonnes(scenario.lossTonnes));
-  setText("#metric-loss-note", scenario.lossPercent.toLocaleString("es-MX", { maximumFractionDigits: 1 }) + "% del volumen");
-  setText("#metric-value", currency.format(scenario.potentialValueMxn));
-  setText("#volume-output", tonnes(scenario.harvestTonnes));
-  setText("#loss-output", scenario.lossPercent.toLocaleString("es-MX", { maximumFractionDigits: 1 }) + "%");
-}
-
-
-function renderInventory() {
-  const fmt = (value) => tonnes(value);
-  setText("#opening-stock-output", fmt(scenario.openingStockTonnes));
-  setText("#reserved-stock-output", fmt(scenario.reservedStockTonnes));
-  setText("#inventory-open", fmt(scenario.openingStockTonnes));
-  setText("#inventory-entry", fmt(scenario.harvestTonnes));
-  setText("#inventory-loss", fmt(scenario.lossTonnes));
-  setText("#inventory-reserved", fmt(scenario.reservedStockTonnes));
-  setText("#inventory-balance", fmt(scenario.inventoryAvailableTonnes));
-
-  const status = $("#inventory-status");
-  status.classList.remove("is-healthy", "is-low", "is-negative");
-  if (scenario.inventoryStatus === "negative") {
-    status.classList.add("is-negative");
-    status.textContent = "Déficit · revisar";
-    setText("#inventory-explanation", "Las reservas superan el saldo proyectado. El escenario señala una inconsistencia que requiere revisión; no confirma faltantes físicos.");
-  } else if (scenario.inventoryStatus === "low") {
-    status.classList.add("is-low");
-    status.textContent = "Bajo umbral ilustrativo";
-    setText("#inventory-explanation", "El saldo proyectado es de 20 toneladas o menos. El umbral es ilustrativo y debe configurarse por producto y unidad productiva.");
-  } else {
-    status.classList.add("is-healthy");
-    status.textContent = "Disponible en escenario";
-    setText("#inventory-explanation", "El saldo proyectado supera el umbral ilustrativo de 20 toneladas. No es un conteo físico ni un registro persistido.");
-  }
-}
-
-function renderEconomics() {
-  const money = (value) => currency.format(value);
-  setText("#cost-output", money(scenario.costPerTonne) + " / t");
-  setText("#gross-contribution-unit", money(scenario.grossContributionPerTonneMxn));
-  setText("#gross-contribution-total", money(scenario.grossContributionMxn));
-  setText("#gross-margin-percent", scenario.grossContributionPercent.toLocaleString("es-MX", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%");
-
-  const status = $("#economic-status");
-  status.classList.remove("is-positive", "is-break-even", "is-negative");
-  if (scenario.economicsStatus === "cost_exceeds_price") {
-    status.classList.add("is-negative");
-    status.textContent = "El costo declarado supera el precio objetivo";
-    setText("#economic-explanation", "El escenario muestra una contribución negativa de " + money(Math.abs(scenario.grossContributionPerTonneMxn)) + " por tonelada disponible. Revisa precio y costos antes de tomar decisiones.");
-  } else if (scenario.economicsStatus === "break_even") {
-    status.classList.add("is-break-even");
-    status.textContent = "Equilibrio entre precio y costo declarado";
-    setText("#economic-explanation", "Precio objetivo y costo declarado son iguales. El cálculo todavía no considera logística, financiamiento, impuestos ni otros costos.");
-  } else {
-    status.classList.add("is-positive");
-    status.textContent = "Contribución positiva en el escenario";
-    setText("#economic-explanation", "La diferencia entre precio objetivo y costo declarado es positiva. No equivale a utilidad neta y no descuenta logística, financiamiento, impuestos ni otros costos.");
-  }
-}
-
-function readForm() {
-  return normalizeDemoScenario({
-    crop: $("#crop").value,
-    harvestTonnes: $("#volume").value,
-    lossPercent: $("#loss").value,
-    pricePerTonne: $("#price").value || scenario.pricePerTonne,
-    costPerTonne: $("#cost").value || scenario.costPerTonne,
-    openingStockTonnes: $("#opening-stock").value,
-    reservedStockTonnes: $("#reserved-stock").value,
-    published: false
-  });
-}
-
-function render() {
-  scenario = calculateDemoScenario(scenario);
-  renderMetrics();
-  renderFlow();
-  renderInventory();
-  renderEconomics();
-  renderBuyers();
-}
-
-function updateScenario() {
-  scenario = calculateDemoScenario(readForm());
-  $("#price").value = String(scenario.pricePerTonne);
-  $("#cost").value = String(scenario.costPerTonne);
-  render();
-  feedback.textContent = "Escenario recalculado en este navegador. No se enviaron datos; cualquier oferta simulada anterior se reinició.";
-}
-
-function resetScenario() {
-  form.reset();
-  $("#opening-stock").value = "40";
-  $("#reserved-stock").value = "25";
-  $("#cost").value = "3900";
-  scenario = calculateDemoScenario({ published: false });
-  selectedNode = "capture";
-  render();
-  feedback.textContent = "Escenario restablecido. No se ha publicado ninguna oferta.";
-}
-
-const demoInputIds = new Set(["crop", "volume", "loss", "price", "cost", "opening-stock", "reserved-stock"]);
-document.addEventListener("input", (event) => {
-  if (demoInputIds.has(event.target?.id)) updateScenario();
+document.addEventListener("input",event=>{if(["harvestTonnes","harvestLoss"].includes(event.target.id))updateHarvestPreview();});
+document.addEventListener("submit",event=>{
+ event.preventDefault();const id=event.target.id,d=formData(id);
+ if(id==="farm-form"){state.farm.name=d.farmName;state.farm.hectares=num(d.farmHectares,state.farm.hectares);state.farm.plantedHectares=Math.min(state.farm.hectares,num(d.plantedHectares,state.farm.plantedHectares));state.farm.region=d.farmRegion;state.farm.soil=d.soil;state.farm.irrigation=d.irrigation;toast("Unidad actualizada. Indicadores recalculados.");renderPage();}
+ else if(id==="cycle-form"){state.farm.crop=d.cycleCrop;state.farm.variety=d.variety;state.farm.plantedHectares=num(d.plantedHectares,state.farm.plantedHectares);state.cycle.sowingDate=d.sowingDate;state.cycle.expectedHarvest=d.expectedHarvest;state.cycle.yieldTarget=num(d.yieldTarget,state.cycle.yieldTarget);state.cycle.plantPopulation=num(d.plantPopulation,state.cycle.plantPopulation);state.cycle.seedKgPerHa=num(d.seedKgPerHa,state.cycle.seedKgPerHa);state.cycle.stage=d.cycleStage;state.cycle.notes=d.cycleNotes;state.market.product=state.farm.crop;toast("Ciclo actualizado. Producción esperada y mercado recalculados.");renderPage();}
+ else if(id==="task-form")commit({type:"task",taskType:d.taskType,parcel:d.parcel,date:d.taskDate,hectares:num(d.taskHectares),laborHours:num(d.laborHours),cost:num(d.taskCost),note:d.taskNote});
+ else if(id==="cost-form"){Object.keys(state.costs).forEach(k=>state.costs[k]=num(d["cost_"+k],state.costs[k]));toast("Costos actualizados.");renderPage();}
+ else if(id==="input-form"){const cost=num(d.inputCost),quantity=num(d.inputQuantity);state.inputs.unshift({id:"I-"+String(Date.now()).slice(-3),name:d.inputName||"Insumo",category:d.inputCategory,stock:0,unit:d.inputUnit,reorder:0,price:quantity>0?cost/quantity:0});state.costs.other+=cost;toast("Consumo añadido y gasto incorporado al escenario.");renderPage();}
+ else if(id==="water-form"){Object.keys(state.climate).forEach(k=>state.climate[k]=num(d[k],state.climate[k]));toast("Variables hídricas recalculadas.");renderPage();}
+ else if(id==="irrigation-form")commit({type:"irrigation",millimetres:num(d.irrigationAction)});
+ else if(id==="issue-form")commit({type:"issue",issueType:d.issueType,severity:d.severity,parcel:d.issueParcel,date:d.issueDate,response:d.issueResponse});
+ else if(id==="livestock-form"){Object.keys(state.livestock).forEach(k=>state.livestock[k]=num(d[k],state.livestock[k]));toast("Variables pecuarias actualizadas.");renderPage();}
+ else if(id==="harvest-form"){state.quality.grade=d.quality;commit({type:"harvest",date:d.harvestDate,tonnes:num(d.harvestTonnes),lossPercent:num(d.harvestLoss),qualityPercent:num(d.qualityPercent),quality:d.quality});}
+ else if(id==="reserve-form")commit({type:"reserve",lotId:d.lotId,quantity:num(d.reserveTonnes)});
+ else if(id==="market-form"){state.market.product=d.marketProduct;state.market.targetPrice=num(d.marketPrice,state.market.targetPrice);state.market.deliveryWindow=d.deliveryWindow;state.market.destination=d.marketDestination;state.market.minimumQuality=d.marketQuality;toast("Filtros comerciales actualizados.");renderPage();}
+ else if(id==="offer-form")commit({type:"offer",tonnes:num(d.offerTonnes),price:num(d.offerPrice)});
+ else if(id==="logistics-form"){["distanceKm","truckCapacity","costPerKm","loadingHours","unloadingHours"].forEach(k=>state.logistics[k]=num(d[k],state.logistics[k]));state.logistics.destination=d.logisticsDestination;toast("Costos y capacidad de transporte recalculados.");renderPage();}
+ else if(id==="shipment-form")commit({type:"shipment",destination:state.logistics.destination});
+ else if(id==="economy-form"){state.market.targetPrice=num(d.economyPrice,state.market.targetPrice);state.cycle.yieldTarget=num(d.economyYield,state.cycle.yieldTarget);toast("Escenario económico actualizado.");renderPage();}
 });
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  updateScenario();
-});
-
-document.addEventListener("click", (event) => {
-  const node = event.target.closest("[data-node]");
-  if (node) {
-    selectedNode = node.dataset.node;
-    renderFlow();
-    return;
-  }
-
-  const actionNode = event.target.closest("[data-action]");
-  const action = actionNode ? actionNode.dataset.action : "";
-  if (!action) return;
-
-  if (action === "reset") resetScenario();
-
-  if (action === "guide") {
-    guideOpen = !guideOpen;
-    const content = $("#guide-content");
-    const toggle = document.querySelector('[data-action="guide"]');
-    content.hidden = !guideOpen;
-    toggle.setAttribute("aria-expanded", String(guideOpen));
-    toggle.querySelector("span").textContent = guideOpen ? "−" : "＋";
-  }
-
-  if (action === "publish") {
-    if (!scenario.buyerCount) {
-      feedback.textContent = "No hay coincidencias en este escenario. Ajusta el producto o el volumen; no se ha publicado nada.";
-      selectedNode = "buyers";
-    } else if (scenario.mermaStatus === "review_required") {
-      feedback.textContent = "La merma estimada requiere revisión humana antes de continuar. No se ha preparado ni enviado ninguna oferta.";
-      selectedNode = "loss";
-    } else {
-      scenario = calculateDemoScenario({ ...scenario, published: true });
-      feedback.textContent = "Oferta preparada en modo demo para " + scenario.buyerCount + " perfil(es) ficticio(s). No se envió ni registró ninguna oferta real.";
-      selectedNode = "delivery";
-    }
-    render();
-  }
-});
-
-render();
+const mobileNav=document.createElement("nav");mobileNav.className="mobile-bottom-nav";mobileNav.innerHTML='<button data-tab="overview"><b>⌂</b>Inicio</button><button data-tab="fieldlog"><b>≋</b>Campo</button><button data-tab="lots"><b>▣</b>Lotes</button><button data-tab="market"><b>◎</b>Mercado</button>';app.appendChild(mobileNav);renderPage();
