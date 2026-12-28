@@ -2,7 +2,7 @@ import "./styles.css";
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -65,40 +65,27 @@ function chooseScope(){
 function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
- const enabled=new Set(state.enabledModules||[]);
  const groups=[
-  {label:"DASHBOARDS",items:[["overview","◫","Analytics"]]},
-  {label:"TEAMS & INSIGHTS",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Agro intelligence"],["agro-market","◇","Inteligencia económica"]]:[]),...(enabled.has("orders_basic")?[["orders","▤","Orders"]]:[]),...(enabled.has("kitchen_kds")?[["kitchen","⌁","Kitchen"]]:[]),...(enabled.has("catalog_basic")?[["catalog","▦","Catalog"]]:[]),...(enabled.has("inventory_ingredient_ledger")?[["inventory","◈","Inventory"]]:[]),...(enabled.has("identity_access")?[["devices","⌘","Terminals"]]:[])]},
-  {label:"PROCESS INTELLIGENCE",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
-  {label:"SETTINGS",items:[...(state.scope?.permissions?.includes("team.manage")&&enabled.has("identity_access")?[["team","♙","People & culture"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organization"]]:[])]}
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
+  {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
+  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
- const tabs=[["overview","Overview"]];
+ const tabs=[["overview","Inicio"]];
+ if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
+ if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
- if(enabled.has("orders_basic"))tabs.push(["orders","Orders"]);
- if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","Agro"]);tabs.push(["agro-market","Mercado"]);}
- if(enabled.has("inventory_ingredient_ledger")||enabled.has("catalog_basic"))tabs.push([enabled.has("inventory_ingredient_ledger")?"inventory":"catalog","Performance"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
- root.innerHTML=`<div class="app-shell"><aside class="sidebar">
-  <a class="brand" href="/" aria-label="NODALTRA inicio"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>OPERATIONS SYSTEM</small></span></a>
-  <div class="workspace-switch"><span class="eyebrow">WORKSPACE</span><strong>${esc(state.scope?.tenantName||"Organización")}</strong><small><i></i>${esc(state.scope?.locationName||"Sucursal")}</small></div>
-  <nav class="nav-groups" aria-label="Navegación principal">${navMarkup}</nav>
-  <div class="sidebar-bottom"><div class="runtime-state"><i></i><span><strong>Edge runtime</strong><small>POSTGRESQL · LIVE</small></span></div>
-   <div class="sidebar-profile"><span class="avatar">${esc(initials)}</span><span><strong>${esc(state.user.displayName||"Usuario")}</strong><small>${esc(state.user.email||"")}</small></span><button data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div>
-  </div></aside>
-  <section class="workspace"><header class="topbar"><div class="topbar-left">
-   <div class="breadcrumbs"><span>Dashboards</span><b>›</b><span>Analytics</span><b>›</b><strong id="breadcrumb-current">${state.tab==="overview"?"Overview":state.tab[0].toUpperCase()+state.tab.slice(1)}</strong></div>
-   <nav class="top-tabs" aria-label="Vistas">${tabMarkup}</nav></div>
-   <div class="topbar-actions"><label class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Global search…" aria-label="Buscar módulos"><kbd>⌘ K</kbd></label>
-    <label class="scope-control"><span>LOCATION</span><select id="scope-select" aria-label="Organización y sucursal">${options}</select></label>
-    <button class="utility-button" data-action="refresh" type="button" title="Actualizar datos" aria-label="Actualizar datos">↻</button>
-    <div class="user"><div class="avatar">${esc(initials)}</div><div><strong>${esc(state.user.displayName||"Usuario")}</strong><small>${esc(state.user.email||"")}</small></div><button data-action="logout" class="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div>
-   </div></header><main id="page" class="page"><div class="loading"><span class="spinner"></span> Cargando espacio operativo…</div></main>
-   <footer class="footer"><span>NODALTRA / OPERATIONS</span><span id="updated-at">Sincronizando</span></footer></section></div>`;
+ root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
+  '<a class="brand" href="/" aria-label="NODALTRA inicio"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>AGRO OPERATIONS</small></span></a>'+
+  '<div class="workspace-switch"><span class="eyebrow">UNIDAD / ORGANIZACIÓN</span><strong>'+esc(state.scope?.tenantName||"Organización")+'</strong><small><i></i>'+esc(state.scope?.locationName||"Sucursal")+'</small></div>'+
+  '<nav class="nav-groups" aria-label="Navegación Agro">'+navMarkup+'</nav>'+
+  '<div class="sidebar-bottom"><div class="runtime-state"><i></i><span><strong>Edge runtime</strong><small>POSTGRESQL · LIVE</small></span></div><div class="sidebar-profile"><span class="avatar">'+esc(initials)+'</span><span><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></span><button data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div>'+
+  '</aside><section class="workspace"><header class="topbar"><div class="topbar-left"><div class="breadcrumbs"><span>NODALTRA</span><b>›</b><span>Agro</span><b>›</b><strong id="breadcrumb-current">'+(state.tab==="overview"?"Inicio":state.tab)+'</strong></div><nav class="top-tabs" aria-label="Vistas">'+tabMarkup+'</nav></div>'+
+  '<div class="topbar-actions"><label class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Buscar módulo…" aria-label="Buscar módulos"><kbd>⌘ K</kbd></label><label class="scope-control"><span>UNIDAD / SUCURSAL</span><select id="scope-select" aria-label="Organización y sucursal">'+options+'</select></label><button class="utility-button" data-action="refresh" type="button" title="Actualizar datos" aria-label="Actualizar datos">↻</button><div class="user"><div class="avatar">'+esc(initials)+'</div><div><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></div><button data-action="logout" class="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div></header><main id="page" class="page"><div class="loading"><span class="spinner"></span> Cargando espacio Agro…</div></main><footer class="footer"><span>NODALTRA / AGRO OPERATIONS</span><span id="updated-at">Sincronizando</span></footer></section></div>';
 }
-
 function businessModelModuleMarkup(model){
  if(!model)return '<p class="empty">Selecciona un giro para revisar sus módulos.</p>';
  return '<div class="panel-list">'+model.modules.map(module=>{
@@ -206,7 +193,33 @@ function renderOperationsDashboard(data){
   '</section>';
 }
 
-
+function renderAgroNetwork({units=[],lots=[],offers=[],demands=[],herds=[],canProduce=false,canBuy=false}){
+ const unitOptions=units.map(x=>'<option value="'+esc(x.productionUnitId)+'">'+esc(x.name)+' · '+esc(x.municipalityName||x.stateName)+'</option>').join("");
+ const lotOptions=lots.filter(x=>Number(x.quantityAvailable)>0).map(x=>'<option value="'+esc(x.productionLotId)+'">'+esc(x.lotCode)+' · '+esc(x.productName)+' · '+esc(x.quantityAvailable)+' '+esc(x.quantityUnit)+'</option>').join("");
+ const offerCards=offers.map(x=>'<article class="list-card"><div><strong>'+esc(x.productName)+'</strong><small>'+esc(x.quantityAvailable)+' '+esc(x.quantityUnit)+' disponibles · '+esc(x.municipalityName||x.stateCode)+' · calidad '+esc(x.qualityStatus)+'</small></div><b>'+money(x.priceMinor,x.currency)+' / '+esc(x.quantityUnit)+'</b></article>').join("");
+ const demandCards=demands.map(x=>'<article class="list-card"><div><strong>'+esc(x.productName)+'</strong><small>'+esc(x.quantityRequested)+' '+esc(x.quantityUnit)+' · destino '+esc(x.destinationMunicipalityName||x.destinationStateCode)+' · '+esc(x.status)+'</small></div><button class="button secondary" data-agro-match-demand="'+esc(x.demandId)+'" type="button">Buscar oferta</button><div id="agro-matches-'+esc(x.demandId)+'" class="match-results"></div></article>').join("");
+ const lotCards=lots.map(lot=>'<article class="panel agro-lot-panel"><header><div><span class="eyebrow">LOTE · '+esc(lot.lotCode)+'</span><h2>'+esc(lot.productName)+'</h2><p class="muted">'+esc(lot.quantityAvailable)+' '+esc(lot.quantityUnit)+' disponibles · '+esc(lot.quantityLost||"0")+' '+esc(lot.quantityUnit)+' mermados · calidad '+esc(lot.qualityStatus||"sin clasificar")+'</p></div><span class="pill">'+esc(lot.status)+'</span></header><div class="columns"><form class="device-form agro-loss-form" data-lot-id="'+esc(lot.productionLotId)+'"><h3>Registrar merma</h3><label>Tipo de pérdida<select name="eventType"><option value="weather">Clima</option><option value="drought">Sequía</option><option value="flood">Inundación</option><option value="pest">Plaga</option><option value="disease">Enfermedad</option><option value="mortality">Mortalidad</option><option value="spoilage">Descomposición</option><option value="storage">Almacenamiento</option><option value="transport">Transporte</option><option value="quality_rejection">Rechazo de calidad</option><option value="theft">Robo</option><option value="handling">Manejo</option><option value="other">Otro</option></select></label><div class="form-grid"><label>Cantidad perdida<input name="quantity" inputmode="decimal" min="0.000001" step="0.000001" required></label><label>Valor estimado MXN<input name="estimatedValueMxn" type="number" min="0" step="0.01" placeholder="Opcional"></label></div><label>Causa raíz<input name="rootCause" maxlength="500" required placeholder="Qué provocó la pérdida"></label><label>Acción correctiva<input name="correctiveAction" maxlength="500" placeholder="Qué evitará que vuelva a ocurrir"></label><button class="button secondary" type="submit">Guardar merma</button></form><form class="device-form agro-quality-form" data-lot-id="'+esc(lot.productionLotId)+'"><h3>Control de calidad</h3><div class="form-grid"><label>Resultado<select name="status"><option value="passed">Aprobado</option><option value="failed">Rechazado</option><option value="conditional">Condicional</option><option value="pending">Pendiente</option></select></label><label>Tipo de control<input name="checkType" maxlength="80" required placeholder="Visual, peso, laboratorio, sanitario"></label></div><label>Método<input name="method" maxlength="180" placeholder="Criterio o procedimiento"></label><label>Notas / evidencia<input name="notes" maxlength="1000" placeholder="Folio, referencia o hallazgos"></label><button class="button secondary" type="submit">Registrar calidad</button></form></div><button class="text-link" data-agro-trace="'+esc(lot.productionLotId)+'" type="button">Ver trazabilidad del lote →</button><div id="agro-trace-'+esc(lot.productionLotId)+'" class="match-results"></div></article>').join("");
+ 
+ const herdOptions=herds.map(h=>'<option value="'+esc(h.herdBatchId)+'">'+esc(h.batchCode)+' · '+esc(h.animalCount)+' cabezas</option>').join("");
+ const herdCards=herds.map(h=>{
+  const id=esc(h.herdBatchId),count=Number(h.animalCount)||0;
+  return '<article class="panel agro-herd-panel"><header><div><span class="eyebrow">HATO · '+esc(h.batchCode)+'</span><h2>'+esc(h.speciesName)+'</h2><p class="muted">'+count+' cabezas · '+esc(h.breedOrLine||"sin raza")+' · peso promedio '+esc(h.averageLiveWeightKg||"sin pesaje")+' kg</p></div><span class="pill">'+esc(h.status)+'</span></header>'+
+   '<form class="device-form agro-animal-form" data-herd-id="'+id+'"><h3>Identificación individual</h3><div class="form-grid"><label>Código / arete<input name="animalCode" maxlength="100" required placeholder="SINIIGA o interno"></label><label>Sexo<select name="sex"><option value="unknown">No identificado</option><option value="female">Hembra</option><option value="male">Macho</option></select></label></div><div class="form-grid"><label>Autoridad<select name="tagAuthority"><option value="siniiga">SINIIGA</option><option value="producer_internal">Interno del productor</option><option value="other">Otro</option></select></label><label>Referencia oficial<input name="officialTagReference" maxlength="120"></label></div><div class="form-grid"><label>Estado de evidencia<select name="tagEvidenceStatus"><option value="not_verified">No verificado</option><option value="evidence_recorded">Evidencia capturada</option><option value="under_review">En revisión</option><option value="rejected">Rechazado</option></select></label><label>Peso actual kg<input name="currentWeightKg" type="number" min="0.001" step="0.001"></label></div><button class="button secondary" type="submit">Registrar animal</button></form>'+
+   '<form class="device-form agro-herd-event-form" data-herd-id="'+id+'"><div class="form-grid"><label>Tipo de registro<select name="eventFamily"><option value="health">Sanidad / mortalidad</option><option value="feed">Alimentación</option><option value="weight">Pesaje</option><option value="reproduction">Reproducción</option><option value="movement">Movimiento</option></select></label><label>Evento / alimento<select name="eventType"><optgroup label="Sanidad"><option value="vaccination">Vacunación</option><option value="deworming">Desparasitación</option><option value="veterinary_visit">Visita veterinaria</option><option value="diagnosis">Diagnóstico</option><option value="treatment">Tratamiento</option><option value="morbidity">Morbilidad</option><option value="mortality">Mortalidad</option><option value="quarantine">Cuarentena</option><option value="release">Liberación</option><option value="outbreak">Brote</option><option value="testing">Pruebas</option></optgroup><optgroup label="Alimentación"><option value="Forraje">Forraje</option><option value="Concentrado">Concentrado</option><option value="Alfalfa">Alfalfa</option><option value="Sales minerales">Sales minerales</option></optgroup><optgroup label="Reproducción"><option value="service">Servicio</option><option value="artificial_insemination">Inseminación artificial</option><option value="pregnancy_check">Gestación</option><option value="birth">Nacimiento</option><option value="abortion">Aborto</option><option value="weaning">Destete</option><option value="dry_off">Secado</option></optgroup><optgroup label="Movimientos"><option value="transfer">Transferencia</option><option value="sale">Venta</option><option value="slaughter">Sacrificio</option><option value="dispatch">Despacho</option><option value="return">Retorno</option><option value="quarantine_move">Movimiento a cuarentena</option><option value="pasture_change">Cambio de potrero</option></optgroup><option value="other">Otro</option></select></label></div><div class="form-grid"><label>Cabezas / muestra<input name="count" type="number" min="1" max="'+count+'" value="1" step="1" required></label><label>Cantidad / peso promedio<input name="quantity" inputmode="decimal" placeholder="kg / peso promedio"></label></div><div class="form-grid"><label>Unidad<select name="quantityUnit"><option value="kg">kg</option><option value="ton">ton</option><option value="l">l</option><option value="g">g</option><option value="unit">unidad</option><option value="bale">paca</option><option value="sack">saco</option></select></label><label>Costo total MXN<input name="costMxn" type="number" min="0" step="0.01"></label></div><div class="form-grid"><label>Severidad<input name="severity" maxlength="20" placeholder="low / medium / high"></label><label>Hato destino<select name="destinationHerdBatchId"><option value="">No aplica</option>'+herdOptions.replace('value="'+id+'"','value="" disabled')+'</select></label></div><label>Diagnóstico / método / notas<input name="notes" maxlength="1200"></label><label>Referencia SINIIGA / REEMO<input name="siniigaReference" maxlength="120"></label><button class="button secondary" type="submit">Guardar evento pecuario</button><p class="muted">Captura de evidencia; no equivale a validación del sistema oficial.</p></form><button class="text-link" data-herd-animals="'+id+'" type="button">Ver animales identificados →</button><div id="herd-animals-'+id+'" class="match-results"></div><button class="text-link" data-herd-events="'+id+'" type="button">Ver historial del hato →</button><div id="herd-events-'+id+'" class="match-results"></div></article>';
+ }).join("");
+ const herdForm=canProduce?'<section class="panel"><header><div><span class="eyebrow">PECUARIA · ALTA DE HATO</span><h2>Registrar hato</h2></div></header><form id="agro-herd-form" class="device-form"><div class="form-grid"><label>Unidad productiva<select name="productionUnitId" required>'+unitOptions+'</select></label><label>Código de hato<input name="batchCode" maxlength="100" required placeholder="BOV-ENGORDA-001"></label></div><div class="form-grid"><label>Especie<input name="speciesName" maxlength="120" required placeholder="Bovino"></label><label>Raza / línea<input name="breedOrLine" maxlength="120"></label></div><div class="form-grid"><label>Finalidad<select name="productionPurpose"><option value="meat">Carne</option><option value="dairy">Leche</option><option value="breeding">Reproducción</option><option value="eggs">Huevo</option><option value="wool">Lana</option><option value="honey">Miel</option><option value="mixed">Mixta</option><option value="other">Otra</option></select></label><label>Cabezas iniciales<input name="animalCount" type="number" min="1" step="1" required></label></div><div class="form-grid"><label>Peso promedio kg<input name="averageLiveWeightKg" type="number" min="0.001" step="0.001"></label><label>Fecha de alta<input name="startedOn" type="date"></label></div><button class="button primary" type="submit" '+(!units.length?'disabled':'')+'>Crear hato →</button></form></section>' : "";
+const unitForm=canProduce?'<section class="panel"><header><div><span class="eyebrow">01 / ORIGEN PRODUCTIVO</span><h2>Registrar unidad productiva</h2></div></header><form id="agro-unit-form" class="device-form"><div class="form-grid"><label>Código<input name="code" maxlength="64" placeholder="FINCA-001" required></label><label>Nombre<input name="name" maxlength="180" placeholder="Unidad productiva" required></label></div><label>Tipo<select name="unitType"><option value="farm">Finca agrícola</option><option value="ranch">Rancho pecuario</option><option value="greenhouse">Invernadero</option><option value="orchard">Huerta</option><option value="apiary">Apiario</option><option value="dairy">Establo lechero</option><option value="poultry_house">Granja avícola</option><option value="feedlot">Engorda</option><option value="aquaculture_farm">Acuacultura</option><option value="cooperative_center">Centro de acopio</option><option value="packing_house">Empacadora</option><option value="cold_storage">Cámara fría</option><option value="warehouse">Almacén</option></select></label><div class="form-grid"><label>Estado<input value="Querétaro" disabled></label><label>Municipio<input name="municipalityName" value="Querétaro" maxlength="120"></label></div><input type="hidden" name="stateCode" value="MX-QRO"><input type="hidden" name="stateName" value="Querétaro"><input type="hidden" name="municipalityCode" value="22-014"><button class="button primary" type="submit">Guardar unidad →</button></form></section>' : "";
+ const lotForm=canProduce?'<section class="panel"><header><div><span class="eyebrow">02 / PRODUCCIÓN</span><h2>Registrar lote</h2></div></header><form id="agro-lot-form" class="device-form"><label>Unidad productiva<select name="productionUnitId" required>'+(unitOptions||'<option value="">Primero registra una unidad</option>')+'</select></label><div class="form-grid"><label>Código de lote<input name="lotCode" maxlength="100" placeholder="COSECHA-2026-01" required></label><label>Categoría<select name="productCategory"><option value="crop">Cultivo</option><option value="livestock">Ganado / carne</option><option value="dairy">Leche</option><option value="eggs">Huevo</option><option value="honey">Miel</option><option value="aquaculture">Acuacultura</option><option value="processed">Procesado</option><option value="feed">Alimento animal</option></select></label></div><label>Producto<input name="productName" maxlength="180" placeholder="Tomate saladette" required></label><div class="form-grid"><label>Código de producto<input name="productCode" maxlength="80" placeholder="TOM-SAL"></label><label>Especie / variedad<input name="speciesName" maxlength="120" placeholder="Variedad o especie"></label></div><div class="form-grid"><label>Cantidad producida<input name="quantityProduced" inputmode="decimal" placeholder="2500" required></label><label>Unidad<select name="quantityUnit"><option value="kg">Kilogramos</option><option value="ton">Toneladas</option><option value="l">Litros</option><option value="unit">Piezas</option><option value="cabezas">Cabezas</option><option value="docena">Docenas</option></select></label></div><div class="form-grid"><label>Cosecha / producción<input name="harvestOn" type="date"></label><label>Consumo preferente<input name="bestBefore" type="date"></label></div><button class="button primary" type="submit" '+(!units.length?"disabled":"")+'>Crear lote trazable →</button></form></section>' : "";
+ const offerForm=canProduce?'<section class="panel"><header><div><span class="eyebrow">03 / COMERCIALIZACIÓN</span><h2>Publicar oferta</h2></div></header><form id="agro-offer-form" class="device-form"><label>Lote disponible<select name="productionLotId" required>'+(lotOptions||'<option value="">Primero registra un lote</option>')+'</select></label><div class="form-grid"><label>Cantidad ofertada<input name="quantity" inputmode="decimal" placeholder="500" required></label><label>Compra mínima<input name="minimumQuantity" inputmode="decimal" value="10" required></label></div><div class="form-grid"><label>Precio por unidad (MXN)<input name="priceMxn" type="number" min="0" step="0.01" placeholder="25.00" required></label><label>Entrega desde<input name="deliveryFrom" type="date"></label></div><input type="hidden" name="currency" value="MXN"><button class="button primary" type="submit" '+(!lots.length?"disabled":"")+'>Crear oferta B2B →</button><p class="muted">La oferta queda vinculada al lote; el volumen ofertado no puede duplicarse.</p></form></section>' : "";
+ const demandForm=canBuy?'<section class="panel"><header><div><span class="eyebrow">01 / ABASTECIMIENTO</span><h2>Publicar necesidad de compra</h2></div></header><form id="agro-demand-form" class="device-form"><div class="form-grid"><label>Producto<input name="productName" maxlength="180" placeholder="Tomate saladette" required></label><label>Categoría<select name="productCategory"><option value="crop">Cultivo</option><option value="livestock">Ganado / carne</option><option value="dairy">Leche</option><option value="eggs">Huevo</option><option value="honey">Miel</option><option value="aquaculture">Acuacultura</option><option value="processed">Procesado</option><option value="inputs">Insumos</option><option value="feed">Alimento animal</option></select></label></div><div class="form-grid"><label>Cantidad requerida<input name="quantity" inputmode="decimal" placeholder="1000" required></label><label>Unidad<select name="quantityUnit"><option value="kg">Kilogramos</option><option value="ton">Toneladas</option><option value="l">Litros</option><option value="unit">Piezas</option><option value="cabezas">Cabezas</option></select></label></div><div class="form-grid"><label>Precio objetivo por unidad (MXN)<input name="targetPriceMxn" type="number" min="0" step="0.01" placeholder="20.00"></label><label>Municipio destino<input name="destinationMunicipalityName" value="Querétaro" maxlength="120"></label></div><input type="hidden" name="destinationStateCode" value="MX-QRO"><input type="hidden" name="destinationMunicipalityCode" value="22-014"><input type="hidden" name="currency" value="MXN"><input type="hidden" name="visibility" value="public"><button class="button primary" type="submit">Publicar demanda →</button></form></section>' : "";
+ return heading("RED DE ABASTECIMIENTO","Mercado agroalimentario","Conecta producción disponible con necesidades reales de compradores. Cada oferta parte de un lote y cada pedido reserva existencias.")+
+  '<section class="stats">'+stat("Unidades productivas",units.length,"Productores y centros de acopio","◈")+stat("Lotes disponibles",lots.filter(x=>Number(x.quantityAvailable)>0).length,"Volumen trazable","◎")+stat("Ofertas activas",offers.length,"Productos publicados","↗")+stat("Demandas abiertas",demands.length,"Necesidades de compra","◆")+'</section>'+
+  '<section class="columns">'+unitForm+lotForm+demandForm+'</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">MERMA, CALIDAD Y TRAZABILIDAD</span><h2>Control operativo por lote</h2><p class="muted">Pérdidas con causa raíz, acción correctiva e inspecciones vinculadas a la trazabilidad.</p></div><b>'+lots.length+'</b></header><div class="panel-list">'+(lotCards||'<p class="empty">Registra un lote para activar sus controles.</p>')+'</div></section>'+
+  herdForm+'<section class="panel"><header><div><span class="eyebrow">PECUARIA · OPERACIÓN DIARIA</span><h2>Hatos y registros operativos</h2><p class="muted">Sanidad, alimentación, peso, reproducción y movimientos.</p></div><b>'+herds.length+'</b></header><div class="panel-list">'+(herdCards||'<p class="empty">Registra un hato para activar los controles.</p>')+'</div></section>'+
+  '<section class="columns">'+offerForm+'<div class="panel"><header><div><span class="eyebrow">MERCADO ABIERTO</span><h2>Oferta disponible</h2><p class="muted">Precio, unidad, origen y calidad.</p></div><button class="button secondary" data-action="refresh" type="button">↻ Actualizar</button></header><div class="panel-list">'+(offerCards||'<p class="empty">Todavía no hay ofertas publicadas.</p>')+'</div></div></section>'+
+  '<section class="panel"><header><div><span class="eyebrow">TABLERO DE DEMANDA</span><h2>Necesidades de compradores</h2><p class="muted">Busca coincidencias por producto, unidad, precio, zona y entrega.</p></div><b>'+demands.length+'</b></header><div class="panel-list">'+(demandCards||'<p class="empty">No hay demandas visibles.</p>')+'</div></section>';
+}
 function renderAgroEconomicPage(data){
  const indicators=data.indicators||[],quotes=data.marketQuotes||[];
  const sources=[...new Set([...indicators.map(x=>x.source_code),...quotes.map(x=>x.source_code)].filter(Boolean))];
@@ -256,6 +269,22 @@ function filterAgroEconomicRows(){
   const matchesSource=source==="all"||row.dataset.source===source;
   row.hidden=!(matchesText&&matchesSource);
  });
+}
+
+
+async function loadAgroNetworkTab(page){
+ const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace");
+ const [u,l,o,d,h]=await Promise.all([
+  canProduce?api("/api/agro/network/production-units"):Promise.resolve({productionUnits:[]}),
+  canProduce?api("/api/agro/network/lots"):Promise.resolve({lots:[]}),
+  canBuy?api("/api/agro/network/offers?state=MX-QRO"):Promise.resolve({offers:[]}),
+  canBuy?api("/api/agro/network/demand"):Promise.resolve({demands:[]}),
+  canProduce?api("/api/agro/network/herds"):Promise.resolve({herds:[]})
+ ]);
+  state.agroLots=l.lots||[];
+  state.agroHerds=h.herds||[];
+ page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],canProduce,canBuy});
+ $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
 async function loadTab(){
@@ -312,7 +341,7 @@ async function loadTab(){
    const items=inventory.items||[],movements=inventory.recentMovements||[],products=catalog.items||[];
    const ingredientOptions=items.map(i=>'<option value="'+esc(i.ingredientId)+'">'+esc(i.name)+' · '+esc(i.baseUnit)+'</option>').join("");
    const productOptions=products.map(i=>'<option value="'+esc(i.productId)+'">'+esc(i.name)+'</option>').join("");
-   const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.category||"Otros")+' · '+esc(i.productId)+'</small></td><td>'+money(i.priceMinor,i.currency)+'</td><td><span class="status '+(i.status==="active"?"ready":"cancelled")+'">'+(i.status==="active"?"Activo":"Inactivo")+'</span></td><td>'+esc(i.catalogVersion)+'</td><td>'+(canManage&&mode==="manual"?'<button class="text-link" data-catalog-edit="'+esc(i.productId)+'" data-name="'+esc(i.name)+'" data-category="'+esc(i.category||"Otros")+'" data-description="'+esc(i.description||"")+'" data-price="'+Number(i.priceMinor)+'" data-currency="'+esc(i.currency)+'" data-status="'+esc(i.status)+'" data-catalog-version="'+esc(i.catalogVersion)+'">Editar</button>':"")+'</td></tr>').join("");
+   const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.sku)+'</small></td><td>'+esc(i.quantity)+' '+esc(i.baseUnit)+(i.lowStock?' <span class="status cancelled">Reponer</span>':'')+'</td><td>'+money(i.averageUnitCostMinor||0)+'</td><td>'+date(i.updatedAt)+'</td></tr>').join("");
    const movementRows=movements.map(m=>'<tr><td>'+esc(({receipt:"Recepción",adjustment:"Ajuste",waste:"Merma",order_consumption:"Consumo por orden",reversal:"Reversión"}[m.movementType]||m.movementType))+'</td><td>'+esc(m.ingredientName||m.ingredientId)+'</td><td class="'+(String(m.quantityDelta).startsWith("-")?"danger-text":"")+'">'+esc(m.quantityDelta)+'</td><td>'+date(m.occurredAt)+'</td></tr>').join("");
    page.innerHTML=heading("CONTROL DE EXISTENCIAS","Inventario","Existencias, recetas y consumo automático al aceptar pedidos.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
     '<section class="stats">'+stat("Ingredientes",items.length,"Insumos registrados","◈")+stat("Por reponer",items.filter(i=>i.lowStock).length,"Debajo del punto mínimo","!")+stat("Movimientos",movements.length,"Últimos registros","↕")+'</section>'+
@@ -398,7 +427,12 @@ async function loadTab(){
      marketQuotesPanel+
      '<section class="panel"><header><div><span class="eyebrow">METODOLOGÍA</span><h2>Cómo interpretar estos datos</h2></div></header><div class="panel-list"><p class="muted">Carne en canal, peso vivo, leche, huevo, miel e inventario tienen unidades y periodos diferentes. El INPC mide precios al consumidor; el INPP mide precios al productor; ninguno equivale automáticamente al precio medio rural de un productor concreto.</p><p class="muted">Corte de producción más reciente: '+esc(data.asOf?.latestProductionPeriod||"—")+'. Corte de indicadores: '+esc(data.asOf?.latestPriceIndicatorPeriod||"—")+'. '+esc(ingestionLabel)+'.</p></div></section>';
     $("#updated-at").textContent="SIAP / INEGI · Corte "+(data.asOf?.latestProductionPeriod||"—");
-}else if(state.tab==="team"){
+}else if(state.tab==="agro-network"){
+   if(!state.enabledModules.includes("agro_marketplace")){
+    page.innerHTML=heading("MÓDULO NO DISPONIBLE","Red de mercado","El perfil no tiene habilitado el mercado agroalimentario.");return;
+   }
+   await loadAgroNetworkTab(page);
+  }else if(state.tab==="team"){
    const [roleData,inviteData,memberData]=await Promise.all([api("/api/members/roles"),api("/api/members/invitations"),api("/api/members")]);
    const roles=roleData.roles||[],invitations=inviteData.invitations||[],members=memberData.members||[];
    const canManageTenant=state.scope?.permissions?.includes("platform.organization.manage");
@@ -421,11 +455,11 @@ async function loadTab(){
    const data=await api("/api/platform/business-model-profile");
    state.businessModels=data.models||[];
    const current=data.profile?.profile||null;
-   const settings=current?.settings||{currencyCode:"MXN",timeZone:"America/Mexico_City",channels:["wholesale"],inventoryMode:"none"};
+   const settings=current?.settings||{currencyCode:"MXN",timeZone:"America/Mexico_City",channels:["counter","pickup"],inventoryMode:"ingredients"};
    const industryOptions=state.businessModels.map(model=>'<option value="'+esc(model.code)+'" '+(current?.industryCode===model.code?"selected":"")+'>'+esc(model.name)+'</option>').join("");
    const structures=state.businessModels[0]?.organizationStructures||[];
    const structureOptions=structures.map(structure=>'<option value="'+esc(structure.code)+'" '+((current?.organizationStructure||"single_location")===structure.code?"selected":"")+' '+(structure.status==="planned"?"disabled":"")+'>'+esc(structure.name)+(structure.status==="partial"?" · Parcial":structure.status==="planned"?" · Próximamente":"")+'</option>').join("");
-   const channels=[["wholesale","Mayoreo / B2B"],["pickup","Recolección"],["delivery","Entrega"]];
+   const channels=[["counter","Mostrador"],["table_service","Servicio en mesa"],["pickup","Recoger"],["delivery","Entrega"],["wholesale","Mayoreo"]];
    const channelOptions=channels.map(([code,label])=>'<option value="'+code+'" '+((settings.channels||[]).includes(code)?"selected":"")+'>'+label+'</option>').join("");
    const profileStatus=data.configured?'<span class="pill">Configurado · revisión '+Number(data.revision)+'</span>':'<span class="pill">Pendiente de configurar</span>';
    page.innerHTML=heading("PLATAFORMA / CONFIGURACIÓN","Modelo de negocio","Define el giro y el alcance operativo de esta organización.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
@@ -435,7 +469,7 @@ async function loadTab(){
     '<div class="form-grid"><label>Giro del negocio<select id="business-model-industry" name="industryCode" required><option value="">Selecciona un giro</option>'+industryOptions+'</select></label><label>Estructura organizacional<select name="organizationStructure" required>'+structureOptions+'</select></label></div>'+
     '<p id="business-model-description" class="muted">'+esc(state.businessModels.find(model=>model.code===current?.industryCode)?.description||"Selecciona un giro para ver la configuración base.")+'</p>'+
     '<div class="form-grid"><label>Moneda ISO<input name="currencyCode" value="'+esc(settings.currencyCode||"MXN")+'" maxlength="3" pattern="[A-Z]{3}" required></label><label>Zona horaria<input name="timeZone" value="'+esc(settings.timeZone||"America/Mexico_City")+'" maxlength="80" required></label></div>'+
-    '<div class="form-grid"><label>Canales comerciales<select id="business-model-channels" name="channels" multiple size="3" required>'+channelOptions+'</select><small class="muted">Selecciona mayoreo, recolección o entrega según tu operación.</small></label><label>Inventario agropecuario<select id="business-model-inventory-mode" name="inventoryMode"><option value="none" '+(settings.inventoryMode==="none"?"selected":"")+'>'+'Sin ledger operativo'+'</option><option value="goods" disabled>Productos y mercancía · Próximamente</option><option value="mixed" disabled>Inventario mixto · Próximamente</option></select><small class="muted">El ledger de mercancía, lotes, mermas y existencias agropecuarias sigue en desarrollo; no se activará un ledger de ingredientes de restaurante.</small></label></div>'+
+    '<div class="form-grid"><label>Canales comerciales<select id="business-model-channels" name="channels" multiple size="5" required>'+channelOptions+'</select><small class="muted">Puedes seleccionar más de un canal con Ctrl o Cmd.</small></label><label>Tipo de inventario<select id="business-model-inventory-mode" name="inventoryMode"><option value="ingredients" '+(settings.inventoryMode==="ingredients"?"selected":"")+'>Ingredientes / insumos</option><option value="none" '+(settings.inventoryMode==="none"?"selected":"")+'>Sin inventario operativo</option><option value="goods" disabled>Mercancía · Próximamente</option><option value="mixed" disabled>Mixto · Próximamente</option></select><small class="muted">El control actual cubre ingredientes y recetas. Mercancía y operación mixta se habilitarán cuando sus ledgers estén implementados.</small></label></div>'+
     '<div class="device-actions"><button class="button primary" type="submit">Guardar modelo · Crear revisión</button><span class="muted">Revisión esperada: '+Number(data.revision)+'</span></div></form></section>'+
     '<section class="panel"><header><div><span class="eyebrow">CAPACIDADES Y DISPONIBILIDAD</span><h2>Módulos del perfil seleccionado</h2></div></header><div id="business-model-module-preview">'+businessModelModuleMarkup(state.businessModels.find(model=>model.code===current?.industryCode))+'</div>'+
     '<p class="muted">Los módulos planeados se muestran como roadmap, pero el servidor rechaza su activación hasta que su API, permisos, persistencia y pruebas estén implementados. Franquicias y grupos multiempresa aún no se habilitan.</p></section>';
@@ -445,10 +479,10 @@ async function loadTab(){
    const items=data.items||[],mode=data.sourceMode||"external";
    const sourceLabel=mode==="manual"?"Administrado en NODALTRA":"Sincronizado desde integración";
    const editor=canManage?(mode==="manual"?
-    '<section class="panel"><header><div><span class="eyebrow">ALTA DE PRODUCTO</span><h2>Agregar al catálogo</h2></div><span class="pill">Origen interno</span></header><form id="catalog-item-form" class="device-form"><div class="form-grid"><label>Producto / insumo<input name="name" maxlength="180" required placeholder="Ej. Maíz blanco por tonelada"></label><label>Precio unitario<input name="price" type="number" min="0" max="90000000000" step="0.01" required placeholder="7200.00"></label><label>Categoría<input name="category" maxlength="80" placeholder="Granos, ganado, forraje, insumos"></label><label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label><label>Disponibilidad<select name="status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></label><label>Descripción<input name="description" maxlength="1200" placeholder="Calidad, presentación, unidad o condiciones"></label></div><button class="button primary" type="submit">Guardar producto →</button></form></section>'
+    '<section class="panel"><header><div><span class="eyebrow">ALTA DE PRODUCTO</span><h2>Agregar al catálogo</h2></div><span class="pill">Origen interno</span></header><form id="catalog-item-form" class="device-form"><div class="form-grid"><label>Nombre<input name="name" maxlength="180" required placeholder="Ej. Espresso doble"></label><label>Precio en pesos<input name="price" type="number" min="0" max="90000000000" step="0.01" required placeholder="48.00"></label><label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label><label>Disponibilidad<select name="status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></label></div><button class="button primary" type="submit">Guardar producto →</button></form></section>'
     :'<section class="panel"><header><div><span class="eyebrow">CONTROL DE ORIGEN</span><h2>Integración externa activa</h2></div></header><div class="device-form"><p>Los productos y precios llegan desde el sistema conectado. Al cambiar a administración interna, las nuevas sincronizaciones externas quedarán bloqueadas para esta sucursal.</p><button class="button primary" data-action="catalog-takeover">Administrar catálogo en NODALTRA</button></div></section>'):"";
-    const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.category||"Otros")+' · '+esc(i.productId)+'</small></td><td>'+money(i.priceMinor,i.currency)+'</td><td><span class="status '+(i.status==="active"?"ready":"cancelled")+'">'+(i.status==="active"?"Activo":"Inactivo")+'</span></td><td>'+esc(i.catalogVersion)+'</td><td>'+(canManage&&mode==="manual"?'<button class="text-link" data-catalog-edit="'+esc(i.productId)+'" data-name="'+esc(i.name)+'" data-category="'+esc(i.category||"Otros")+'" data-description="'+esc(i.description||"")+'" data-price="'+Number(i.priceMinor)+'" data-currency="'+esc(i.currency)+'" data-status="'+esc(i.status)+'" data-catalog-version="'+esc(i.catalogVersion)+'">Editar</button>':"")+'</td></tr>').join("");
-    page.innerHTML=heading("PRODUCTOS","Catálogo","Productos, categorías, precios y disponibilidad · "+sourceLabel)+(editor)+'<section class="panel"><header><div><span class="eyebrow">CATÁLOGO DE LA SUCURSAL</span><h2>Productos registrados</h2></div><b>'+items.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Producto / categoría</th><th>Precio</th><th>Estado</th><th>Versión</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="empty">Todavía no hay productos.</td></tr>')+'</tbody></table></div></section>';
+   const rows=items.map(i=>'<tr><td><strong>'+esc(i.name)+'</strong><small>'+esc(i.productId)+'</small></td><td>'+money(i.priceMinor,i.currency)+'</td><td><span class="status '+(i.status==="active"?"ready":"cancelled")+'">'+(i.status==="active"?"Activo":"Inactivo")+'</span></td><td>'+esc(i.catalogVersion)+'</td><td>'+(canManage&&mode==="manual"?'<button class="text-link" data-catalog-edit="'+esc(i.productId)+'" data-name="'+esc(i.name)+'" data-price="'+Number(i.priceMinor)+'" data-currency="'+esc(i.currency)+'" data-status="'+esc(i.status)+'" data-catalog-version="'+esc(i.catalogVersion)+'">Editar</button>':"")+'</td></tr>').join("");
+   page.innerHTML=heading("PRODUCTOS","Catálogo","Productos, precios y disponibilidad · "+sourceLabel)+(editor)+'<section class="panel"><header><div><span class="eyebrow">CATÁLOGO DE LA SUCURSAL</span><h2>Productos registrados</h2></div><b>'+items.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Precio</th><th>Estado</th><th>Versión</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="empty">Todavía no hay productos.</td></tr>')+'</tbody></table></div></section>';
   }else{
    const data=await api("/api/devices"),devices=data.devices||[];
    page.innerHTML=heading("EQUIPO","Terminales","Autoriza las terminales que pueden enviar comandos.")+'<section class="columns"><div class="panel"><header><div><span class="eyebrow">ESTE DISPOSITIVO</span><h2>Identidad de terminal</h2></div></header><div class="device-form"><label>Identificador<input id="device-id" maxlength="80" value="'+esc(state.deviceId)+'"></label><div class="device-actions"><button class="button primary" data-action="register-device">Registrar nueva</button><button class="button secondary" data-action="use-device">Usar terminal autorizada</button></div><p class="muted">El identificador no concede permisos por sí solo. El servidor valida su estado en cada comando.</p></div></div><div class="panel"><header><div><span class="eyebrow">REGISTRO DE SUCURSAL</span><h2>Terminales autorizadas</h2></div><b>'+devices.length+'</b></header><div class="panel-list">'+(devices.map(d=>'<div class="device-row"><div><strong>'+esc(d.deviceId)+'</strong><small>Alta '+date(d.registeredAt)+'</small></div><span class="status '+(d.status==="active"?"ready":"cancelled")+'">'+(d.status==="active"?"Activo":"Revocado")+'</span>'+(d.status==="active"?'<button class="text-link danger" data-revoke="'+esc(d.deviceId)+'">Revocar</button>':"")+'</div>').join("")||'<p class="empty">No hay terminales.</p>')+'</div></div></section>';
@@ -489,7 +523,6 @@ async function transitionTicket(button){
 }
 
 async function logout(){
- if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  if(state.pollTimer)clearInterval(state.pollTimer);
  try{await api("/api/auth/logout",{method:"POST"},false);}catch{}
  state.user=null;state.scopes=[];state.scope=null;state.inviteUrl="";localStorage.removeItem("nodaltra-active-scope");showLogin();
@@ -543,17 +576,109 @@ root.addEventListener("submit",async event=>{
   event.preventDefault();const values=Object.fromEntries(new FormData(event.target).entries());
   const price=Number(values.price);
   if(!Number.isFinite(price)||price<0||Math.round(price*100)>Number.MAX_SAFE_INTEGER){toast("Precio inválido.",true);return;}
-  try{
-   await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,category:values.category,description:values.description,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});
-   toast("Producto guardado.");
-   await loadTab();
-  }catch(e){toast(e.message,true);}
+  try{await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});toast("Producto guardado.");await loadTab();}
+  catch(e){toast(e.message,true);}
  }
  if(event.target.id==="invitation-form"){
   event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
   try{
    const result=await api("/api/members/invitations",{method:"POST",body:JSON.stringify(body)});
    state.inviteUrl=result.invitation.inviteUrl;toast("Invitación creada. Comparte el enlace de un solo uso.");await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+ if(event.target.id==="agro-unit-form"){
+  event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
+  try{await api("/api/agro/network/production-units",{method:"POST",body:JSON.stringify(body)});toast("Unidad productiva creada.");await loadTab();}
+  catch(e){toast(e.message,true);}
+ }
+ if(event.target.id==="agro-lot-form"){
+  event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
+  try{await api("/api/agro/network/lots",{method:"POST",body:JSON.stringify(body)});toast("Lote registrado con trazabilidad.");await loadTab();}
+  catch(e){toast(e.message,true);}
+ }
+ if(event.target.id==="agro-herd-form"){
+  event.preventDefault();
+  const v=Object.fromEntries(new FormData(event.target).entries());
+  const body={productionUnitId:v.productionUnitId,batchCode:v.batchCode,speciesName:v.speciesName,speciesCode:v.speciesName.toLowerCase().includes("bovin")?"BOVINE":v.speciesName.toLowerCase().includes("porc")?"SWINE":v.speciesName.toLowerCase().includes("ov")?"OVINE":null,breedOrLine:v.breedOrLine,productionPurpose:v.productionPurpose,animalCount:Number(v.animalCount),averageLiveWeightKg:v.averageLiveWeightKg===""?null:Number(v.averageLiveWeightKg),startedOn:v.startedOn||null};
+  try{await api("/api/agro/network/herds",{method:"POST",body:JSON.stringify(body)});toast("Hato registrado.");await loadTab();}
+  catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".agro-animal-form")){
+  event.preventDefault();
+  const form=event.target,v=Object.fromEntries(new FormData(form).entries()),herdId=form.dataset.herdId;
+  const weight=v.currentWeightKg===""?null:Number(v.currentWeightKg);
+  if(weight!==null&&(!Number.isFinite(weight)||weight<=0)){toast("El peso individual debe ser mayor que cero.",true);return;}
+  const body={animalCode:v.animalCode,sex:v.sex,tagAuthority:v.tagAuthority,officialTagReference:v.officialTagReference||null,tagEvidenceStatus:v.tagEvidenceStatus,currentWeightKg:weight};
+  try{
+   await api("/api/agro/network/herds/"+encodeURIComponent(herdId)+"/animals",{method:"POST",body:JSON.stringify(body)});
+   toast("Identificación individual guardada. Su validez oficial queda pendiente de revisión documental.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".agro-herd-event-form")){
+  event.preventDefault();
+  const form=event.target,v=Object.fromEntries(new FormData(form).entries()),herdId=form.dataset.herdId;
+  const family=v.eventFamily,key=crypto.randomUUID(),count=Number(v.count||1),quantity=v.quantity===""?null:Number(v.quantity);
+  if(!Number.isSafeInteger(count)||count<1){toast("El número de cabezas debe ser un entero mayor que cero.",true);return;}
+  let path="",body={idempotencyKey:key,notes:v.notes||undefined};
+  if(family==="health"){
+   path="health";body={...body,eventType:v.eventType,animalsAffected:count,severity:v.severity||"unknown",diagnosis:v.notes||undefined,withdrawalDays:0};
+  }else if(family==="feed"){
+   path="feed";
+   if(quantity===null||!Number.isFinite(quantity)||quantity<=0){toast("Captura una cantidad de alimento válida.",true);return;}
+   const cost=v.costMxn===""?null:Number(v.costMxn);
+   if(cost!==null&&(!Number.isFinite(cost)||cost<0||cost*100>Number.MAX_SAFE_INTEGER)){toast("Costo de alimento inválido.",true);return;}
+   body={...body,feedType:v.eventType,ingredientOrProduct:v.notes||undefined,quantity,quantityUnit:v.quantityUnit,costMinor:cost===null?null:Math.round(cost*100),currency:"MXN"};
+  }else if(family==="weight"){
+   path="weights";
+   if(quantity===null||!Number.isFinite(quantity)||quantity<=0){toast("Captura el peso promedio válido.",true);return;}
+   body={...body,animalsSampled:count,averageWeightKg:quantity,method:v.notes||"Captura operativa"};
+  }else if(family==="reproduction"){
+   path="reproduction";body={...body,eventType:v.eventType,animalsInvolved:count,offspringCount:quantity===null?null:quantity,eventOutcome:v.notes||undefined};
+  }else if(family==="movement"){
+   path="movements";body={...body,movementType:v.eventType,animalsMoved:count,destinationHerdBatchId:v.destinationHerdBatchId||null,externalDocumentStatus:v.siniigaReference?"evidence_recorded":"not_connected",siniigaReference:v.siniigaReference||undefined,documentEvidence:v.siniigaReference?[{reference:v.siniigaReference,source:"manual"}]:[]};
+  }else{toast("Tipo de registro pecuario no válido.",true);return;}
+  try{
+   const result=await api("/api/agro/network/herds/"+encodeURIComponent(herdId)+"/"+path,{method:"POST",body:JSON.stringify(body)});
+   toast(result.replayed?"El evento ya existía; no se duplicó.":"Evento pecuario registrado.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+ if(event.target.id==="agro-offer-form"){
+  event.preventDefault();const v=Object.fromEntries(new FormData(event.target).entries()),price=Number(v.priceMxn);
+  if(!Number.isFinite(price)||price<0||Math.round(price*100)>Number.MAX_SAFE_INTEGER){toast("Precio inválido.",true);return;}
+  const body={productionLotId:v.productionLotId,quantity:v.quantity,minimumQuantity:v.minimumQuantity,priceMinor:Math.round(price*100),currency:"MXN",deliveryFrom:v.deliveryFrom||null,publish:true};
+  try{await api("/api/agro/network/offers",{method:"POST",body:JSON.stringify(body)});toast("Oferta publicada en la red B2B.");await loadTab();}
+  catch(e){toast(e.message,true);}
+ }
+ if(event.target.id==="agro-demand-form"){
+  event.preventDefault();const v=Object.fromEntries(new FormData(event.target).entries()),price=Number(v.targetPriceMxn);
+  const body={productName:v.productName,productCategory:v.productCategory,quantity:v.quantity,quantityUnit:v.quantityUnit,targetPriceMinor:v.targetPriceMxn===""?null:Math.round(price*100),currency:"MXN",destinationStateCode:"MX-QRO",destinationMunicipalityCode:"22-014",destinationMunicipalityName:v.destinationMunicipalityName,visibility:"public"};
+  try{await api("/api/agro/network/demand",{method:"POST",body:JSON.stringify(body)});toast("Necesidad publicada.");await loadTab();}
+  catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".agro-loss-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),lotId=form.dataset.lotId;
+  const lot=state.agroLots.find(x=>x.productionLotId===lotId);
+  if(!lot){toast("No se pudo validar el lote.",true);return;}
+  const estimated=values.estimatedValueMxn===""?null:Number(values.estimatedValueMxn);
+  if(estimated!==null&&(!Number.isFinite(estimated)||estimated<0||estimated*100>Number.MAX_SAFE_INTEGER)){toast("Valor estimado inválido.",true);return;}
+  const body={eventType:values.eventType,quantity:values.quantity,quantityUnit:lot.quantityUnit,rootCause:values.rootCause,correctiveAction:values.correctiveAction,estimatedValueMinor:estimated===null?null:Math.round(estimated*100),currency:"MXN",idempotencyKey:crypto.randomUUID()};
+  try{
+   const result=await api("/api/agro/network/lots/"+encodeURIComponent(lotId)+"/losses",{method:"POST",body:JSON.stringify(body)});
+   toast(result.loss?.replayed?"Esta merma ya se había registrado; no se duplicó.":"Merma registrada y existencias actualizadas.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".agro-quality-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),lotId=form.dataset.lotId;
+  const body={status:values.status,checkType:values.checkType,method:values.method,notes:values.notes,results:{capturedIn:"NODALTRA Agro"},evidence:[]};
+  try{
+   await api("/api/agro/network/lots/"+encodeURIComponent(lotId)+"/quality-checks",{method:"POST",body:JSON.stringify(body)});
+   toast("Control de calidad guardado en la trazabilidad del lote.");
+   await loadTab();
   }catch(e){toast(e.message,true);}
  }
  if(event.target.id==="inventory-item-form"){
@@ -583,6 +708,52 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
+ const traceButton=event.target.closest("[data-agro-trace]");
+ if(traceButton){
+  const lotId=traceButton.dataset.agroTrace;
+  try{
+   const result=await api("/api/agro/network/lots/"+encodeURIComponent(lotId)+"/traceability");
+   const target=$("#agro-trace-"+lotId);
+   if(target)target.innerHTML=(result.events||[]).map(item=>'<article class="list-card"><div><strong>'+esc(item.eventType)+'</strong><small>'+date(item.occurredAt)+' · secuencia '+esc(item.sequence)+'</small><small>'+esc(JSON.stringify(item.details||{}))+'</small></div><span class="pill">'+esc((item.eventHash||"").slice(0,12))+'</span></article>').join("")||'<p class="empty">Este lote aún no tiene eventos.</p>';
+  }catch(e){toast(e.message,true);}
+  return;
+ }
+ const herdAnimalsButton=event.target.closest("[data-herd-animals]");
+ if(herdAnimalsButton){
+  const herdId=herdAnimalsButton.dataset.herdAnimals;
+  try{
+   const result=await api("/api/agro/network/herds/"+encodeURIComponent(herdId)+"/animals");
+   const target=$("#herd-animals-"+herdId);
+   if(target)target.innerHTML=(result.animals||[]).map(animal=>'<article class="list-card"><div><strong>'+esc(animal.animalCode)+'</strong><small>'+esc(animal.sex)+' · '+esc(animal.tagAuthority)+' · '+esc(animal.tagEvidenceStatus)+'</small><small>Identificador: '+esc(animal.officialTagReference||"Sin referencia oficial")+' · '+esc(animal.status)+'</small></div><b>'+esc(animal.currentWeightKg||"—")+' kg</b></article>').join("")||'<p class="empty">No hay animales individuales identificados en este hato.</p>';
+  }catch(e){toast(e.message,true);}
+  return;
+ }
+ const herdEventsButton=event.target.closest("[data-herd-events]");
+ if(herdEventsButton){
+  const herdId=herdEventsButton.dataset.herdEvents;
+  try{
+   const result=await api("/api/agro/network/herds/"+encodeURIComponent(herdId)+"/events");
+   const target=$("#herd-events-"+herdId);
+   if(target)target.innerHTML=(result.events||[]).map(item=>'<article class="list-card"><div><strong>'+esc(item.category)+' · '+esc(item.event_type)+'</strong><small>'+date(item.event_at)+' · '+esc(JSON.stringify(item.details||{}))+'</small></div></article>').join("")||'<p class="empty">Sin eventos registrados para este hato.</p>';
+  }catch(e){toast(e.message,true);}
+  return;
+ }
+ const matchButton=event.target.closest("[data-agro-match-demand]");
+ if(matchButton){
+  const demandId=matchButton.dataset.agroMatchDemand;
+  try{
+   const result=await api("/api/agro/network/demand/"+encodeURIComponent(demandId)+"/matches");
+   const target=$("#agro-matches-"+demandId);
+   if(target)target.innerHTML=(result.matches||[]).map(match=>'<article class="list-card"><div><strong>'+esc(match.productName)+'</strong><small>'+esc(match.quantityAvailable)+' '+esc(match.quantityUnit)+' · '+esc(match.stateCode)+' · coincidencia '+Number(match.matchScore).toFixed(0)+'/100</small><small>'+esc(match.scoreBreakdown?JSON.stringify(match.scoreBreakdown):"")+'</small></div><b>'+money(match.priceMinor,match.currency)+'</b><button class="button primary" data-agro-order-match="'+esc(match.matchId)+'" type="button">Solicitar lote</button></article>').join("")||'<p class="empty">No se encontraron ofertas compatibles.</p>';
+  }catch(e){toast(e.message,true);}
+  return;
+ }
+ const orderButton=event.target.closest("[data-agro-order-match]");
+ if(orderButton){
+  try{await api("/api/agro/network/matches/"+encodeURIComponent(orderButton.dataset.agroOrderMatch)+"/order",{method:"POST",body:JSON.stringify({idempotencyKey:crypto.randomUUID()})});toast("Pedido B2B creado y existencias reservadas.");await loadTab();}
+  catch(e){toast(e.message,true);}
+  return;
+ }
  const tab=event.target.closest("[data-tab]");
  if(tab){state.tab=tab.dataset.tab;$("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===state.tab));const crumb=$("#breadcrumb-current");if(crumb)crumb.textContent=tab.textContent.trim();await loadTab();return;}
  const action=event.target.closest("[data-action]");
@@ -624,10 +795,8 @@ root.addEventListener("click",async event=>{
   const priceText=prompt("Precio en pesos",String(Number(editCatalog.dataset.price)/100));if(priceText===null)return;
   const price=Number(priceText);
   if(!name.trim()||!Number.isFinite(price)||price<0||Math.round(price*100)>Number.MAX_SAFE_INTEGER){toast("Nombre o precio inválido.",true);return;}
-  const category=prompt("Categoría del producto",editCatalog.dataset.category||"Otros");if(category===null)return;
-  const description=prompt("Descripción del producto",editCatalog.dataset.description||"");if(description===null)return;
   const status=confirm("¿Mantener el producto activo? Aceptar = activo; Cancelar = inactivo.")?"active":"inactive";
-  try{await api("/api/catalog/items/"+encodeURIComponent(editCatalog.dataset.catalogEdit),{method:"PUT",body:JSON.stringify({name:name.trim(),category:category.trim(),description,priceMinor:Math.round(price*100),currency:editCatalog.dataset.currency,status,expectedCatalogVersion:editCatalog.dataset.catalogVersion})});toast("Producto actualizado.");await loadTab();}
+  try{await api("/api/catalog/items/"+encodeURIComponent(editCatalog.dataset.catalogEdit),{method:"PUT",body:JSON.stringify({name:name.trim(),priceMinor:Math.round(price*100),currency:editCatalog.dataset.currency,status,expectedCatalogVersion:editCatalog.dataset.catalogVersion})});toast("Producto actualizado.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
  const accept=event.target.closest("[data-accept]");if(accept)await acceptOrder(accept);
@@ -702,8 +871,8 @@ async function enterWorkspace(preferredTab=null){
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
   if(state.tab==="team"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
-  if(state.tab==="flows"&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
-   if((state.tab==="agro"||state.tab==="agro-market")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
+   if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
+  if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace"))state.tab="overview";
  }
  renderShell();
  await loadTab();
