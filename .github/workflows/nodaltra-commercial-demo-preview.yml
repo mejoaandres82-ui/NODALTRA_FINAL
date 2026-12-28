@@ -1,0 +1,91 @@
+name: NODALTRA Commercial Demo Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_public_preview:
+        description: "Publicar el Worker Preview aislado con datos exclusivamente sintéticos."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-commercial-demo-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Build, publish and verify isolated demo Preview
+    if: github.ref == 'refs/heads/main' && inputs.confirm_public_preview == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout selected main commit
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+
+      - name: Install existing Cloudflare CLI and app dependencies
+        working-directory: apps/nodaltra-api
+        run: npm install --no-audit --no-fund
+
+      - name: Validate the demo and existing API contracts
+        working-directory: apps/nodaltra-api
+        run: npm test
+
+      - name: Build Worker and static assets
+        working-directory: apps/nodaltra-api
+        run: npm run build
+
+      - name: Enforce initial asset budgets
+        working-directory: apps/nodaltra-api
+        run: npm run check:budget
+
+      - name: Confirm narrow Cloudflare credentials without printing them
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Configure CLOUDFLARE_API_TOKEN in GitHub Actions Secrets."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Configure CLOUDFLARE_ACCOUNT_ID in GitHub Actions Variables."; exit 1; }
+
+      - name: Deploy Worker Preview without production bindings
+        working-directory: apps/nodaltra-api
+        run: |
+          set -euo pipefail
+          npm exec -- cf previews deploy --preview-name nodaltra-commercial-demo \
+            | tee "$RUNNER_TEMP/nodaltra-demo-preview.json"
+
+      - name: Verify public demo route and static assets
+        working-directory: apps/nodaltra-api
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          const raw = await readFile(process.env.RUNNER_TEMP + "/nodaltra-demo-preview.json", "utf8");
+          const urls = [...raw.matchAll(/https:\/\/[^\s"\\]+\.workers\.dev[^\s"\\]*/g)].map(match => match[0]);
+          const baseUrl = urls.find(url => /preview|nodaltra/i.test(url)) || urls[0];
+          if (!baseUrl) throw new Error("Cloudflare did not return a verifiable workers.dev Preview URL.");
+          const base = baseUrl.replace(/[),]+$/, "");
+          const checks = [
+            ["/demo.html", /DEMO · DATOS SIMULADOS/],
+            ["/demo.css", /--bg:/],
+            ["/demo.js", /renderInventory/],
+            ["/demo-model.js", /calculateDemoScenario/]
+          ];
+          for (const [path, expected] of checks) {
+            const response = await fetch(new URL(path, base));
+            if (!response.ok) throw new Error(path + " returned HTTP " + response.status);
+            const body = await response.text();
+            if (!expected.test(body)) throw new Error(path + " did not contain expected demo content.");
+          }
+          process.stdout.write("PREVIEW_URL=" + new URL("/demo.html", base).toString() + "\n");
+          process.stdout.write("PASS: demo HTML, CSS, JS and local scenario model served successfully.\n");
+          NODE

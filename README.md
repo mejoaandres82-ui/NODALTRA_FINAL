@@ -18,6 +18,15 @@ Este repositorio concentra el núcleo técnico de NODALTRA y los dominios Agro/P
 
 La primera oferta vendible es **NODALTRA Agro Intelligence**: diagnóstico e implementación de inteligencia operativa y económica durante 30 días, con un precio de prueba de MXN $9,900 por unidad productiva. El seguimiento mensual se propone en MXN $4,900 por unidad. El alcance, aceptación, exclusiones y precios piloto están definidos en [docs/COMMERCIAL_OFFER_FIRST_CLIENT.md](docs/COMMERCIAL_OFFER_FIRST_CLIENT.md). Son hipótesis comerciales que deben validarse con contratos, no tarifas de mercado demostradas.
 
+## Demo comercial (Agro Intelligence)
+
+La demo estática de presentación se sirve en `/demo.html` desde el Worker cuando se publique un Preview. Incluye escenarios locales de producción, merma, inventario proyectado, contribución bruta y matching con perfiles de compradores ficticios.
+
+**La demo no usa datos reales, no llama a la API, no escribe en PostgreSQL y no publica ofertas.** Las referencias oficiales de SIAP/INEGI/SNIIM se consultan por separado desde la plataforma autenticada, mediante rutas con permiso `operations.read`.
+
+El Preview de Cloudflare es manual y aislado; no promueve una versión a producción. Consulta [el prompt maestro, los límites y los criterios de liberación](docs/NODALTRA_COMMERCIAL_DEMO_BRIEF.md).
+
+
 ## Arquitectura y estado consolidado
 
 - [Mapa de consolidación, límites de dominio y estado real](docs/NODALTRA_REPOSITORY_CONSOLIDATION.md)
