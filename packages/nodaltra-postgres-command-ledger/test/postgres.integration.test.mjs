@@ -222,7 +222,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const modelVersionA='cccccccc-3333-4333-8333-333333333333';
     const interventionA='dddddddd-4444-4444-8444-444444444444';
     await admin.query(
-      "INSERT INTO nodaltra_problem_cases(tenant_id,location_id,problem_case_id,problem_code,problem_domain,title,description,subject_type,severity,created_by,updated_by) VALUES ('tenant-a','location-a',$1,'maize.commercialization','commercial','Comercialización de maíz','Caso de prueba','product_cycle',3,$2,$2),('tenant-b','location-b',$3,'maize.commercialization','commercial','Comercialización de maíz B','Caso de prueba B','product_cycle',3,$4,$4)",
+      "INSERT INTO nodaltra_problem_cases(tenant_id,location_id,problem_case_id,problem_code,problem_domain,title,description,subject_type,severity,created_by,updated_by) VALUES ('tenant-a','location-a',$1,'maize.commercialization','commercial','Comercialización de maíz','Caso de prueba','production_cycle',3,$2,$2),('tenant-b','location-b',$3,'maize.commercialization','commercial','Comercialización de maíz B','Caso de prueba B','production_cycle',3,$4,$4)",
       [problemCaseA,userA,problemCaseB,userB]
     );
     await admin.query(
