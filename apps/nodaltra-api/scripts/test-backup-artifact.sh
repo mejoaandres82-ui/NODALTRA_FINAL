@@ -40,7 +40,7 @@ chmod +x "$TMP/bin/"*
 cd "$TMP/work"
 export PATH="$TMP/bin:$PATH"
 export NODALTRA_BACKUP_ALLOW_TEST_DATABASE=1
-export SUPABASE_BACKUP_DATABASE_URL="postgresql://backup-user:mock-password@db.example.invalid:5432/postgres?sslmode=require"
+export SUPABASE_BACKUP_DATABASE_URL="postgresql://backup-user:mock-password@localhost:5432/postgres?sslmode=disable"
 export NODALTRA_BACKUP_AGE_RECIPIENT="age1mockrecipient"
 export MOCK_PG_DUMP_MARKER="$TMP/pg-dump-called"
 # An invalid value must fail before pg_isready/pg_dump can attempt a local socket.
@@ -52,7 +52,16 @@ SUPABASE_BACKUP_DATABASE_URL="nodaltra_test" bash "$ROOT/scripts/backup-postgres
   echo "pg_dump ran after an invalid connection string." >&2
   exit 1
 }
-# A syntactically valid URI with an unavailable endpoint must fail at the explicit readiness gate.
+# Even with test mode enabled, remote endpoints must be rejected.
+SUPABASE_BACKUP_DATABASE_URL="postgresql://backup-user:mock-password@db.example.invalid:5432/postgres?sslmode=require" bash "$ROOT/scripts/backup-postgres-to-artifact.sh" >"$TMP/remote.out" 2>&1 && {
+  echo "A remote backup endpoint was unexpectedly accepted in test mode." >&2
+  exit 1
+}
+[[ ! -e "$MOCK_PG_DUMP_MARKER" ]] || {
+  echo "pg_dump ran for a remote test endpoint." >&2
+  exit 1
+}
+# A syntactically valid local URI with an unavailable endpoint must fail at the explicit readiness gate.
 MOCK_PG_ISREADY_FAIL=1 bash "$ROOT/scripts/backup-postgres-to-artifact.sh" >"$TMP/not-ready.out" 2>&1 && {
   echo "Unavailable database endpoint was unexpectedly accepted." >&2
   exit 1

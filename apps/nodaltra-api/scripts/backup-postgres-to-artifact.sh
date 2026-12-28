@@ -44,10 +44,11 @@ production_pooler_user = (host.endswith(".pooler.supabase.com")
                           and (parsed.username or "") == f"postgres.{project_ref}")
 production_endpoint = direct_production_host or production_pooler_user
 allow_test_endpoint = os.environ.get("NODALTRA_BACKUP_ALLOW_TEST_DATABASE") == "1"
-test_endpoint = allow_test_endpoint and valid_endpoint and valid_user and (valid_tls or valid_local_test)
+test_endpoint = allow_test_endpoint and local_host and valid_endpoint and valid_user and valid_local_test
 valid_port = port == 5432
-valid_database = (parsed.path == "/postgres" or
-                   (allow_test_endpoint and local_host and bool(parsed.path.strip("/"))))
+test_database = (allow_test_endpoint and local_host
+                 and parsed.path.strip("/").startswith("nodaltra_backup_"))
+valid_database = parsed.path == "/postgres" or test_database
 if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and
         (production_endpoint or test_endpoint) and valid_port and valid_database and not has_placeholder):
     raise SystemExit(
