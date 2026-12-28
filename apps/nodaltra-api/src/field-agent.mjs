@@ -30,7 +30,7 @@ const FLOW_TOOL = {
     parameters: {
       type: "object",
       properties: {
-        flow: { type: "string", enum: ["sale_request","production_record","transport_request","support_request"] },
+        flow: { type: "string", enum: ["sale_request","production_record","transport_request","support_request","problem_report"] },
         reason: { type: "string", maxLength: 180 }
       },
       required: ["flow"],
