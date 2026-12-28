@@ -291,7 +291,7 @@ app.post("/api/agents/assist", async context => {
 
   const executeTool = async (name, args) => {
     if (name === "suggest_field_flow") {
-      const allowed = new Set(["sale_request","production_record","transport_request","support_request"]);
+      const allowed = new Set(["sale_request","production_record","transport_request","support_request","problem_report"]);
       if (!allowed.has(args.flow)) return { ok:false, message:"Ese flujo no está disponible." };
       return { ok:true, suggestedFlow:args.flow, reason:typeof args.reason==="string"?args.reason.slice(0,180):"" };
     }
