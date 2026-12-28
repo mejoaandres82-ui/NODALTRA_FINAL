@@ -44,26 +44,34 @@ export function normalizeProducerSignalRequest(input) {
   return Object.freeze({ signalId, signal });
 }
 
-export async function storeProducerSignal(client, { tenantId, locationId, userId, request }) {
+export async function storeProducerSignal(client, { tenantId, locationId, userId, contactEmail = null, request }) {
   const canonical = canonicalJson(request.signal);
   const requestHash = createHash("sha256").update(canonical).digest("hex");
   const signal = request.signal;
   const reporter = signal.reporterContext;
+  let followUpEmail = null;
+  if (signal.consent.contactForFollowUp === true) {
+    const normalizedEmail = typeof contactEmail === "string" ? contactEmail.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || normalizedEmail.length > 254) {
+      fail("CONTACT_EMAIL_REQUIRED", "No pudimos validar el correo de tu cuenta para dar seguimiento.", 403);
+    }
+    followUpEmail = normalizedEmail;
+  }
   const sql = [
     "INSERT INTO public.nodaltra_producer_signals (",
-    "tenant_id,location_id,signal_id,created_by,issue_code,domain,summary,narrative,reported_at,",
+    "tenant_id,location_id,signal_id,created_by,follow_up_email,issue_code,domain,summary,narrative,reported_at,",
     "state_code,municipality,participant_role,participant_scale,production_sector,product,",
     "production_stage,impact,attempted_actions,requested_support,consent,privacy_mode,",
     "safety_sensitive,capture_channel,related_operation_ref,request_sha256",
     ") VALUES (",
-    "$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,",
-    "$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24,$25",
+    "$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,",
+    "$18::jsonb,$19::jsonb,$20,$21::jsonb,$22,$23,$24,$25,$26",
     ") ON CONFLICT (tenant_id,location_id,signal_id) DO NOTHING",
     "RETURNING signal_id AS \"signalId\",issue_code AS \"issueCode\",privacy_mode AS \"privacyMode\",",
     "safety_sensitive AS \"safetySensitive\",created_at AS \"createdAt\""
   ].join(" ");
   const result = await client.query(sql, [
-    tenantId, locationId, request.signalId, userId, signal.issueCode, signal.domain,
+    tenantId, locationId, request.signalId, userId, followUpEmail, signal.issueCode, signal.domain,
     signal.summary, signal.narrative, signal.reportedAt, signal.geography.stateCode,
     signal.geography.municipality, reporter.participantRole, reporter.scale,
     reporter.productionSector, reporter.product || null, signal.productionStage,
