@@ -66,7 +66,22 @@
       "then": { "properties": { "privacyMode": { "const": "restricted" } } }
     },
     {
-      "if": { "properties": { "privacyMode": { "const": "anonymized_aggregate" } }, "required": ["privacyMode"] },
+      "if": {
+        "anyOf": [
+          { "properties": { "issueCode": { "const": "insecurity_or_extortion" } }, "required": ["issueCode"] },
+          { "properties": { "domain": { "const": "security" } }, "required": ["domain"] }
+        ]
+      },
+      "then": {
+        "required": ["safetySensitive","privacyMode"],
+        "properties": { "safetySensitive": { "const": true }, "privacyMode": { "const": "restricted" } }
+      }
+    },
+    {
+      "if": {
+        "properties": { "consent": { "properties": { "publishAnonymizedSummary": { "const": true } }, "required": ["publishAnonymizedSummary"] } },
+        "required": ["consent"]
+      },
       "then": { "properties": { "consent": { "properties": { "useInAnonymizedResearch": { "const": true } } } } }
     }
   ]
