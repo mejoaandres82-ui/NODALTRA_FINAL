@@ -31,6 +31,8 @@ function canonicalJson(value) {
 
 export function normalizeProducerSignalRequest(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail("INVALID_BODY", "El reporte debe ser un objeto.");
+  const extraKeys=Object.keys(input).filter(key=>!["signalId","signal"].includes(key));
+  if(extraKeys.length)fail("UNKNOWN_BODY_FIELD","El reporte contiene campos no permitidos.");
   const signalId = typeof input.signalId === "string" ? input.signalId.trim() : "";
   if (!UUID.test(signalId)) fail("INVALID_SIGNAL_ID", "El folio del reporte no es válido.");
   let signal;
