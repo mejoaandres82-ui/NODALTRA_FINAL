@@ -78,21 +78,53 @@ const MODULES = Object.freeze({
     status: "planned",
     name: "Personal, turnos y asistencia",
     limitation: "No está implementado en el runtime NODALTRA."
+  },
+  agro_production: {
+    status: "implemented",
+    name: "Producción agropecuaria y lotes",
+    limitation: "Unidades productivas, ciclos, lotes, inventario físico y mermas."
+  },
+  agro_marketplace: {
+    status: "implemented",
+    name: "Oferta, demanda y matching Agro",
+    limitation: "Ofertas ancladas a lotes y pedidos B2B con reserva transaccional."
+  },
+  agro_traceability: {
+    status: "implemented",
+    name: "Calidad y trazabilidad por lote",
+    limitation: "Evidencia append-only y secuencia de eventos con hashes."
+  },
+  agro_intelligence: {
+    status: "partial",
+    name: "Inteligencia Agro",
+    limitation: "Indicadores y series oficiales; pronósticos productivos requieren histórico consolidado y backtesting."
   }
 });
 
 const AGRO_OPTIONAL_MODULES = Object.freeze([
   "procurement","carrier_network","logistics_dispatch",
-  "finance_cash_payments","b2b_network"
+  "finance_cash_payments","b2b_network","agro_intelligence"
 ]);
 const AGRO_PLANNED_MODULES = Object.freeze([
   "inventory_goods_ledger","inventory_mixed_ledger",
   "production_bom","analytics_advanced","workforce"
 ]);
+const AGRO_DEFAULT_MODULES = Object.freeze({
+  crop_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network"],
+  livestock_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network"],
+  mixed_agro_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network"],
+  cooperative_aggregator:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
+  packing_processor:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
+  wholesale_buyer:["identity_access","agro_marketplace","b2b_network"],
+  food_processor:["identity_access","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
+  agro_input_supplier:["identity_access","catalog_basic","b2b_network"],
+  logistics_operator:["identity_access","agro_marketplace","b2b_network","carrier_network","logistics_dispatch"],
+  cold_storage_operator:["identity_access","agro_production","agro_traceability","logistics_dispatch"]
+});
 function agroIndustry(code,name,description,channels=["wholesale"]) {
   return {
     code,name,description,
-    defaultModules:["identity_access","catalog_basic"],
+    defaultModules:[...(AGRO_DEFAULT_MODULES[code]||["identity_access","catalog_basic"])],
     plannedModules:[...AGRO_PLANNED_MODULES],
     optionalModules:[...AGRO_OPTIONAL_MODULES],
     defaultSettings:{
