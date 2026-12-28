@@ -15,7 +15,8 @@ export const MIGRATION_FILES=Object.freeze([
  '033_public_projection_refs.sql','034_unified_flow_observability.sql','035_nodaltra_agro_profile_scope.sql',
  '036_agro_fulfillment_bridge.sql','037_agro_livestock_operations.sql',
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
- '040_problem_resolution_core.sql'
+ '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
+ '042_field_intake_events.sql','043_producer_voice_evidence.sql'
 ]);
 
 export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10,connectionTimeoutMillis=5000,idleTimeoutMillis=30000}={}){
@@ -70,7 +71,9 @@ export async function runMigrations(pool,{appRole=null}={}){
     'nodaltra_problem_model_versions','nodaltra_problem_case_events',
     'nodaltra_problem_observations','nodaltra_problem_intervention_events',
     'nodaltra_problem_intervention_task_events',
-    'nodaltra_problem_evolution_assessments'
+    'nodaltra_problem_evolution_assessments',
+    'nodaltra_field_intakes','nodaltra_field_intake_events',
+    'nodaltra_producer_signals','nodaltra_producer_signal_events'
    ]);
    for(const row of tables.rows){
     const table='public.'+quoteIdent(row.tablename);
