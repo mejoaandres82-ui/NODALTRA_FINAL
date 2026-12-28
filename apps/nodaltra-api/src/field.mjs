@@ -421,7 +421,7 @@ async function submitIntake(button) {
   const isProblemReport=state.flow.type==="problem_report";
   if(isProblemReport){
     if(!$("#field-consent-store")?.checked){notify("Autoriza guardar el reporte para poder enviarlo.",true);return;}
-    if($("#field-consent-publish")?.checked&&!$("#field-consent-research")?.checked){notify("Para publicar un resumen anónimo también debes autorizar el análisis estadístico anónimo.",true);return;}
+    if($("#field-consent-publish")?.checked&&!$("#field-consent-research")?.checked){notify("Para considerar un resumen anónimo también debes autorizar el análisis estadístico anónimo.",true);return;}
   }else if(!$("#field-consent")?.checked){
     notify("Marca la autorización para enviar tu información.",true);return;
   }
