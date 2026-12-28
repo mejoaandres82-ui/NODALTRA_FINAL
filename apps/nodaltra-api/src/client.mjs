@@ -68,7 +68,7 @@ function renderShell(){
  const enabled=new Set(state.enabledModules||[]);
  const groups=[
   {label:"DASHBOARDS",items:[["overview","◫","Analytics"]]},
-  {label:"TEAMS & INSIGHTS",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Agro intelligence"]]:[]),...(enabled.has("orders_basic")?[["orders","▤","Orders"]]:[]),...(enabled.has("kitchen_kds")?[["kitchen","⌁","Kitchen"]]:[]),...(enabled.has("catalog_basic")?[["catalog","▦","Catalog"]]:[]),...(enabled.has("inventory_ingredient_ledger")?[["inventory","◈","Inventory"]]:[]),...(enabled.has("identity_access")?[["devices","⌘","Terminals"]]:[])]},
+  {label:"TEAMS & INSIGHTS",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Agro intelligence"],["agro-market","◇","Inteligencia económica"]]:[]),...(enabled.has("orders_basic")?[["orders","▤","Orders"]]:[]),...(enabled.has("kitchen_kds")?[["kitchen","⌁","Kitchen"]]:[]),...(enabled.has("catalog_basic")?[["catalog","▦","Catalog"]]:[]),...(enabled.has("inventory_ingredient_ledger")?[["inventory","◈","Inventory"]]:[]),...(enabled.has("identity_access")?[["devices","⌘","Terminals"]]:[])]},
   {label:"PROCESS INTELLIGENCE",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"SETTINGS",items:[...(state.scope?.permissions?.includes("team.manage")&&enabled.has("identity_access")?[["team","♙","People & culture"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organization"]]:[])]}
  ];
@@ -77,7 +77,7 @@ function renderShell(){
  const tabs=[["overview","Overview"]];
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(enabled.has("orders_basic"))tabs.push(["orders","Orders"]);
- if(state.scope?.permissions?.includes("operations.read"))tabs.push(["agro","Agro"]);
+ if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","Agro"]);tabs.push(["agro-market","Mercado"]);}
  if(enabled.has("inventory_ingredient_ledger")||enabled.has("catalog_basic"))tabs.push([enabled.has("inventory_ingredient_ledger")?"inventory":"catalog","Performance"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
@@ -206,6 +206,58 @@ function renderOperationsDashboard(data){
   '</section>';
 }
 
+
+function renderAgroEconomicPage(data){
+ const indicators=data.indicators||[],quotes=data.marketQuotes||[];
+ const sources=[...new Set([...indicators.map(x=>x.source_code),...quotes.map(x=>x.source_code)].filter(Boolean))];
+ const fmtMoney=value=>value===null||value===undefined?"—":new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(Number(value));
+ const indicatorRows=indicators.map(row=>{
+  const search=[row.indicator_name,row.indicator_code,row.source_name,row.geography_label,row.source_code].join(" ").toLocaleLowerCase("es-MX");
+  return '<tr data-economic-row data-source="'+esc(row.source_code)+'" data-search="'+esc(search)+'"><td><strong>'+esc(row.indicator_name||row.indicator_code)+'</strong><small>'+esc(row.indicator_code)+' · '+esc(row.geography_label||row.geography_code)+'</small></td><td>'+esc(row.value)+' '+esc(row.unit)+'</td><td>'+esc(row.variation_basis||"Nivel")+'</td><td>'+periodDate(row.period_end)+'</td><td>'+esc(row.source_name||row.source_code)+'</td></tr>';
+ }).join("");
+ const quoteRows=quotes.map(row=>{
+  const search=[row.product_name,row.market_name,row.origin,row.quality_grade,row.presentation,row.source_name].join(" ").toLocaleLowerCase("es-MX");
+  const normalized=row.normalized_mode_per_kg===null||row.normalized_mode_per_kg===undefined?"No disponible":fmtMoney(row.normalized_mode_per_kg)+"/kg";
+  return '<tr data-economic-row data-source="'+esc(row.source_code)+'" data-search="'+esc(search)+'"><td><strong>'+esc(row.product_name)+'</strong><small>'+esc(row.market_name)+' · '+esc(row.origin||"Origen no especificado")+'</small></td><td>'+periodDate(row.observed_on)+'</td><td>'+fmtMoney(row.price_min)+' – '+fmtMoney(row.price_max)+' / '+esc(row.presentation_unit||"presentación")+'</td><td>'+esc(row.presentation_quantity)+" "+esc(row.presentation_unit)+' · '+esc(row.presentation)+'</td><td>'+normalized+'</td><td>'+esc(row.source_name||row.source_code)+'</td></tr>';
+ }).join("");
+ const sourceOptions=['<option value="all">Todas las fuentes</option>',...sources.map(source=>'<option value="'+esc(source)+'">'+esc(source)+'</option>')].join("");
+ const quoteLatest=data.asOf?.latestWholesaleQuoteDate||null;
+ const indicatorLatest=data.asOf?.latestOfficialIndicatorPeriod||null;
+ return heading("AGRO / INTELIGENCIA ECONÓMICA","Precios y señales de mercado","Indicadores oficiales y cotizaciones mayoristas consultadas desde el runtime autenticado. Cada observación conserva fuente, periodo, cobertura y unidad.",'<button class="button secondary" data-action="refresh">↻ Actualizar datos</button>')+
+  '<section class="stats">'+
+   stat("Indicadores",indicators.length,"Últimas observaciones por serie","◇")+
+   stat("Cotizaciones SNIIM",quotes.length,"Última fecha "+periodDate(quoteLatest),"◎")+
+   stat("Corte de indicadores",periodDate(indicatorLatest),"No equivale a tiempo real","◷")+
+   stat("Cobertura consultada",esc(data.geographyCode||"MX-QRO"),"Geografía de consulta","⌖")+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">EXPLORADOR DE FUENTES</span><h2>Buscar observaciones</h2><p class="muted">Filtra por producto, indicador, mercado o fuente; los datos originales no se alteran.</p></div><span class="pill">LECTURA AUTENTICADA</span></header>'+
+   '<div class="form-grid"><label>Producto o indicador<input id="agro-economic-search" type="search" placeholder="Ej. maíz, leche, INPP, Querétaro"></label><label>Fuente<select id="agro-economic-source">'+sourceOptions+'</select></label></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">01 / INDICADORES OFICIALES</span><h2>Producción y señales de precios</h2><p class="muted">Series SIAP / INEGI por geografía, periodo, base de variación y unidad.</p></div><b>'+indicators.length+'</b></header>'+
+   '<div class="table-wrap"><table><thead><tr><th>Indicador / cobertura</th><th>Valor</th><th>Base</th><th>Periodo</th><th>Fuente</th></tr></thead><tbody>'+(indicatorRows||'<tr><td colspan="5" class="empty">No hay observaciones oficiales para esta geografía.</td></tr>')+'</tbody></table></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">02 / COTIZACIONES DE MERCADO</span><h2>Precios observados y presentaciones</h2><p class="muted">SNIIM conserva mercado, origen, calidad, presentación y fecha; la conversión a kg es una normalización aritmética.</p></div><b>'+quotes.length+'</b></header>'+
+   '<div class="table-wrap"><table><thead><tr><th>Producto / mercado</th><th>Fecha</th><th>Rango publicado</th><th>Presentación</th><th>Referencia por kg</th><th>Fuente</th></tr></thead><tbody>'+(quoteRows||'<tr><td colspan="6" class="empty">No hay cotizaciones para Querétaro en el corte disponible. No se inventa un precio.</td></tr>')+'</tbody></table></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">03 / CÓMO USAR LOS DATOS</span><h2>No son todos el mismo precio</h2></div></header><div class="panel-list">'+
+   '<p class="muted"><strong>SIAP · precio medio rural:</strong> referencia estadística de productor, con periodo y unidad declarados. No sustituye una oferta negociada por lote.</p>'+
+   '<p class="muted"><strong>INPP:</strong> variación de precios al productor en agregados estadísticos; no es una cotización individual de parcela.</p>'+
+   '<p class="muted"><strong>INPC:</strong> precios al consumidor, no el ingreso que recibe el productor.</p>'+
+   '<p class="muted"><strong>SNIIM:</strong> precio mayorista por mercado y presentación. No es automáticamente precio en origen; descuenta flete, selección, empaque, mermas, comisión y tiempos antes de comparar.</p>'+
+   '<p class="muted">Generado: '+date(data.generatedAt)+' · Periodo oficial más reciente: '+periodDate(indicatorLatest)+' · Cotización mayorista más reciente: '+periodDate(quoteLatest)+'.</p>'+
+  '</div></section>';
+}
+
+function filterAgroEconomicRows(){
+ const query=($("#agro-economic-search")?.value||"").trim().toLocaleLowerCase("es-MX");
+ const source=$("#agro-economic-source")?.value||"all";
+ $("#page [data-economic-row]").forEach(row=>{
+  const matchesText=!query||row.dataset.search.includes(query);
+  const matchesSource=source==="all"||row.dataset.source===source;
+  row.hidden=!(matchesText&&matchesSource);
+ });
+}
+
 async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
@@ -226,6 +278,13 @@ async function loadTab(){
     return api("/api/ops/flow-events?"+query.toString());
    });
    $("#updated-at").textContent="Trazabilidad · actualización cada 15 s";
+   return;
+  }
+  if(state.tab==="agro-market"){
+   const query=new URLSearchParams({state:"MX-QRO"});
+   const data=await api("/api/agro/economic-intelligence?"+query.toString());
+   page.innerHTML=renderAgroEconomicPage(data);
+   $("#updated-at").textContent="Inteligencia económica · SIAP / INEGI / SNIIM · "+date(data.generatedAt);
    return;
   }
   if(state.tab==="overview"&&!state.enabledModules.includes("kitchen_kds")){
@@ -592,6 +651,7 @@ root.addEventListener("click",async event=>{
 
 
 root.addEventListener("input",event=>{
+ if(event.target.id==="agro-economic-search"){filterAgroEconomicRows();return;}
  if(event.target.id!=="global-search")return;
  const query=event.target.value.trim().toLocaleLowerCase("es-MX");
  $(".nav-entry").forEach(item=>{item.hidden=Boolean(query)&&!item.textContent.toLocaleLowerCase("es-MX").includes(query);});
@@ -609,6 +669,7 @@ root.addEventListener("change",async event=>{
   await loadTab();
   return;
  }
+ if(event.target.id==="agro-economic-source"){filterAgroEconomicRows();return;}
  if(event.target.id==="business-model-industry")updateBusinessModelModulePreview();
  if(event.target.closest("#inventory-movement-form")){
   const form=event.target.closest("#inventory-movement-form"),type=form.elements.movementType.value;
@@ -642,7 +703,7 @@ async function enterWorkspace(preferredTab=null){
   if(state.tab==="team"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
   if(state.tab==="flows"&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
-   if(state.tab==="agro"&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
+   if((state.tab==="agro"||state.tab==="agro-market")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
  }
  renderShell();
  await loadTab();
