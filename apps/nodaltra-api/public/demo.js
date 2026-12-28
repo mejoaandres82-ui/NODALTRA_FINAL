@@ -60,7 +60,7 @@ document.addEventListener("submit",event=>{
  else if(id==="irrigation-form")commit({type:"irrigation",millimetres:num(d.irrigationAction)});
  else if(id==="issue-form")commit({type:"issue",issueType:d.issueType,severity:d.severity,parcel:d.issueParcel,date:d.issueDate,response:d.issueResponse});
  else if(id==="livestock-form"){Object.keys(state.livestock).forEach(k=>state.livestock[k]=num(d[k],state.livestock[k]));toast("Variables pecuarias actualizadas.");renderPage();}
- else if(id==="harvest-form"){state.quality.grade=d.quality;commit({type:"harvest",date:d.harvestDate,tonnes:num(d.harvestTonnes),lossPercent:num(d.harvestLoss),qualityPercent:num(d.qualityPercent),quality:d.quality});}
+ else if(id==="harvest-form"){state.quality.grade=d.quality;commit({type:"harvest",date:d.harvestDate,tonnes:num(d.harvestTonnes),lossPercent:num(d.harvestLoss),qualityPercent:num(d.qualityPercent),quality:d.quality,lossCause:d.lossCause});}
  else if(id==="reserve-form")commit({type:"reserve",lotId:d.lotId,quantity:num(d.reserveTonnes)});
  else if(id==="market-form"){state.market.product=d.marketProduct;state.market.targetPrice=num(d.marketPrice,state.market.targetPrice);state.market.deliveryWindow=d.deliveryWindow;state.market.destination=d.marketDestination;state.market.minimumQuality=d.marketQuality;toast("Filtros comerciales actualizados.");renderPage();}
  else if(id==="offer-form")commit({type:"offer",tonnes:num(d.offerTonnes),price:num(d.offerPrice)});
