@@ -5,6 +5,7 @@ import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, r
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import economicNetworkApi from "./economic-network.mjs";
+import agroNetworkApi from "./agro-network.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
@@ -70,7 +71,8 @@ app.use("*", async (context, next) => {
     .replace(/^\/api\/members\/[^/]+\/suspend$/, "/api/members/:membershipId/suspend")
     .replace(/^\/api\/members\/invitations\/[^/]+\/revoke$/, "/api/members/invitations/:invitationId/revoke")
     .replace(/^\/api\/catalog\/items\/[^/]+$/, "/api/catalog/items/:itemId")
-    .replace(/^\/api\/economic\/(suppliers|purchase-orders|routes|shipments|payments|marketplace\/orders)\/[^/]+(?:\/[^/]+)?$/, "/api/economic/:resource/:id");
+    .replace(/^\/api\/economic\/(suppliers|purchase-orders|routes|shipments|payments|marketplace\/orders)\/[^/]+(?:\/[^/]+)?$/, "/api/economic/:resource/:id")
+    .replace(/^\/api\/agro\/network\/(production-units|cycles|lots|offers|demand|herds|fulfillments)\/[^/]+(?:\/[^/]+)?$/, "/api/agro/network/:resource/:id");
 
   try {
     // Apply abuse controls independently of Origin: non-browser clients can
@@ -89,6 +91,7 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/inventory/") ||
         path.startsWith("/api/catalog/") ||
         path.startsWith("/api/economic/") ||
+        path.startsWith("/api/agro/network/") ||
         path.startsWith("/api/members/invitations") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
@@ -150,6 +153,7 @@ for (const path of [
 ]) app.use(path, disabledRestaurantVertical);
 
 app.route("/api/economic", economicNetworkApi);
+app.route("/api/agro/network", agroNetworkApi);
 
 // Official INEGI/SIAP/SNIIM reference intelligence. Read-only for tenant users.
 app.get("/api/agro/economic-intelligence", async context => {
