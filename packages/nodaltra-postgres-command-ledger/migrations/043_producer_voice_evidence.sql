@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_producer_signals (
   location_id text NOT NULL,
   signal_id uuid NOT NULL,
   created_by uuid NOT NULL,
-  follow_up_email text CHECK (follow_up_email IS NULL OR (length(follow_up_email) BETWEEN 3 AND 254 AND follow_up_email ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+
+  follow_up_email text CHECK (follow_up_email IS NULL OR length(follow_up_email) BETWEEN 3 AND 254),
   issue_code text NOT NULL CHECK (issue_code ~ '^[a-z][a-z0-9_]{1,63}$'),
   domain text NOT NULL CHECK (domain IN (
     'production','commercial','financial','water_climate','plant_health',
