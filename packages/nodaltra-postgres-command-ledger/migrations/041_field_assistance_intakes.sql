@@ -112,3 +112,22 @@ COMMENT ON TABLE public.nodaltra_field_intakes IS
   'Producer intake submitted through NODALTRA Acompaña; RLS permits creator reads and scoped team.manage staff reads.';
 COMMENT ON COLUMN public.nodaltra_field_intakes.payload IS
   'Validated, bounded JSON object. No credentials, payment data, government IDs or unrestricted attachments.';
+
+
+-- Protect immutable producer submissions and their history even from migration-owner mistakes.
+CREATE OR REPLACE FUNCTION public.nodaltra_field_intakes_reject_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,public
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Producer field records are append-only; add a new event instead'
+    USING ERRCODE='55000';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.nodaltra_field_intakes_reject_mutation() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nodaltra_field_intakes_reject_mutation() TO nodaltra_app;
+DROP TRIGGER IF EXISTS nodaltra_field_intakes_immutable ON public.nodaltra_field_intakes;
+CREATE TRIGGER nodaltra_field_intakes_immutable
+  BEFORE UPDATE OR DELETE ON public.nodaltra_field_intakes
+  FOR EACH ROW EXECUTE FUNCTION public.nodaltra_field_intakes_reject_mutation();
