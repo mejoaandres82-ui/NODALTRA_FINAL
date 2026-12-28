@@ -1,4 +1,6 @@
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { readAgroEconomicIntelligence } from "../src/agro-economic-intelligence.mjs";
 
@@ -28,4 +30,19 @@ test("rejects malformed state codes before querying", async () => {
     () => readAgroEconomicIntelligence({ query: async () => ({ rows: [] }) }, { stateCode: "Querétaro" }),
     /MX-XXX/
   );
+});
+
+
+test("authenticated Agro workspace exposes official economic intelligence as a permission-gated tab", async () => {
+  const clientPath = fileURLToPath(new URL("../src/client.mjs", import.meta.url));
+  const client = await readFile(clientPath, "utf8");
+  assert.match(client, /operations\.read[\s\S]{0,180}\["agro-market","◇","Inteligencia económica"\]/);
+  assert.match(client, /tabs\.push\(\["agro-market","Mercado"\]\)/);
+  assert.match(client, /api\("\/api\/agro\/economic-intelligence\?/);
+  assert.match(client, /renderAgroEconomicPage\(data\)/);
+  assert.match(client, /data-economic-row/);
+  assert.match(client, /filterAgroEconomicRows/);
+  assert.match(client, /SNIIM/);
+  assert.match(client, /INPP/);
+  assert.match(client, /INPC/);
 });
