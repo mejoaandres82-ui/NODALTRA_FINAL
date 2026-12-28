@@ -206,6 +206,7 @@ function renderAgroNetwork({units=[],cycles=[],lots=[],offers=[],demands=[],herd
   let actions="";
   if(seller&&order.status==="submitted")actions='<button class="button primary" data-agro-order-decision="accept" data-order-id="'+esc(order.orderId)+'">Aceptar pedido</button><button class="button secondary" data-agro-order-decision="reject" data-order-id="'+esc(order.orderId)+'">Rechazar</button>';
   if(buyer&&["submitted","accepted"].includes(order.status))actions+='<button class="button secondary" data-agro-order-decision="cancel" data-order-id="'+esc(order.orderId)+'">Cancelar pedido</button>';
+  if(buyer&&order.status==="delivered")actions+='<button class="button primary" data-agro-order-status="completed" data-order-id="'+esc(order.orderId)+'">Confirmar recepción →</button>';
   if(seller&&order.status==="accepted")actions+='<button class="button primary" data-agro-order-status="processing" data-order-id="'+esc(order.orderId)+'">Iniciar preparación →</button>';
   if(seller&&order.status==="processing")actions+='<button class="button primary" data-agro-order-status="ready" data-order-id="'+esc(order.orderId)+'">Marcar listo →</button>';
   if(buyer&&order.status==="delivered")actions+='<button class="button primary" data-agro-order-status="completed" data-order-id="'+esc(order.orderId)+'">Confirmar recepción →</button>';
