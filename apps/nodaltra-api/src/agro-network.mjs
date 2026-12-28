@@ -107,7 +107,7 @@ api.post("/matches/:matchId/order",async ctx=>{
 
 api.get("/fulfillments",async ctx=>ctx.json({fulfillments:await scoped(ctx,"b2b.read","agro_marketplace",async(c,a)=>{
   const r=await c.query(
-    "SELECT fulfillment_id AS \"fulfillmentId\",order_id AS \"orderId\",product_name AS \"productName\",lot_code AS \"lotCode\",quantity::text AS quantity,quantity_unit AS \"quantityUnit\",tracking_number AS \"trackingNumber\",expected_delivery_at AS \"expectedDeliveryAt\",status,created_at AS \"createdAt\" FROM nodaltra_agro_fulfillments WHERE (seller_tenant_id=$1 AND seller_location_id=$2) OR (buyer_tenant_id=$1 AND buyer_location_id=$2) ORDER BY created_at DESC LIMIT 250",
+    "SELECT fulfillment_id AS \"fulfillmentId\",order_id AS \"orderId\",shipment_id AS \"shipmentId\",product_name AS \"productName\",lot_code AS \"lotCode\",quantity::text AS quantity,quantity_unit AS \"quantityUnit\",tracking_number AS \"trackingNumber\",expected_delivery_at AS \"expectedDeliveryAt\",status,created_at AS \"createdAt\" FROM nodaltra_agro_fulfillments WHERE (seller_tenant_id=$1 AND seller_location_id=$2) OR (buyer_tenant_id=$1 AND buyer_location_id=$2) ORDER BY created_at DESC LIMIT 250",
     [a.tenantId,a.locationId]
   );
   return r.rows;
