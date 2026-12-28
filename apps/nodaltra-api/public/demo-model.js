@@ -131,6 +131,7 @@ export function calculateAgroWorkspace(state) {
  const lossTonnes=harvestedTonnes*Math.max(0,Number(state.harvest.lossPercent)||0)/100;
  const marketableTonnes=Math.max(0,harvestedTonnes-lossTonnes);
  const availableTonnes=state.lots.reduce((sum,lot)=>sum+Math.max(0,Number(lot.available)||0),0);
+ const productAvailableTonnes=state.lots.filter(lot=>lot.crop===state.market.product).reduce((sum,lot)=>sum+Math.max(0,Number(lot.available)||0),0);
  const reservedTonnes=state.lots.reduce((sum,lot)=>sum+Math.max(0,Number(lot.reserved)||0),0);
  const soldTonnes=state.lots.reduce((sum,lot)=>sum+Math.max(0,Number(lot.sold)||0),0);
  const taskCosts=state.tasks.reduce((sum,task)=>sum+Math.max(0,Number(task.cost)||0),0);
@@ -143,13 +144,13 @@ export function calculateAgroWorkspace(state) {
  const waterDeficit=Math.max(0,weeklyWaterDemand-effectiveRainfall-Math.max(0,Number(state.climate.irrigationMm)||0));
  const moisture=Number(state.climate.soilMoisture)||0;
  const waterRisk=moisture<25?"critical":moisture<40||waterDeficit>15?"attention":"normal";
- const compatibleBuyers=DEMO_BUYERS.filter(buyer=>buyer.products.includes(state.market.product)&&availableTonnes>=buyer.minimumTonnes&&availableTonnes<=buyer.maximumTonnes);
+ const compatibleBuyers=DEMO_BUYERS.filter(buyer=>buyer.products.includes(state.market.product)&&productAvailableTonnes>=buyer.minimumTonnes&&productAvailableTonnes<=buyer.maximumTonnes);
  const dailyFeedKg=Math.max(0,Number(state.livestock.heads)||0)*Math.max(0,Number(state.livestock.feedKgPerHeadDay)||0);
  const dailyFeedCost=dailyFeedKg*Math.max(0,Number(state.livestock.feedPricePerKg)||0);
  const transportCost=Math.max(0,Number(state.logistics.distanceKm)||0)*Math.max(0,Number(state.logistics.costPerKm)||0)*2;
- const trips=Math.max(1,Math.ceil(availableTonnes/Math.max(1,Number(state.logistics.truckCapacity)||1)));
- const freightPerTonne=availableTonnes>0?transportCost*trips/availableTonnes:0;
- return {hectares,expectedTonnes,harvestedTonnes,lossTonnes,marketableTonnes,availableTonnes,reservedTonnes,soldTonnes,totalCosts,taskCosts,estimatedRevenue,estimatedContribution,costPerHectare,costPerExpectedTonne,marginPercent,weeklyWaterDemand,effectiveRainfall,waterDeficit,waterRisk,compatibleBuyers,dailyFeedKg,dailyFeedCost,transportCost,trips,freightPerTonne,cropLabel:DEMO_CROPS[state.farm.crop]?.label||"Producto"};
+ const trips=reservedTonnes>0?Math.ceil(reservedTonnes/Math.max(1,Number(state.logistics.truckCapacity)||1)):0;
+ const freightPerTonne=reservedTonnes>0?transportCost*trips/reservedTonnes:0;
+ return {hectares,expectedTonnes,harvestedTonnes,lossTonnes,marketableTonnes,availableTonnes,productAvailableTonnes,reservedTonnes,soldTonnes,totalCosts,taskCosts,estimatedRevenue,estimatedContribution,costPerHectare,costPerExpectedTonne,marginPercent,weeklyWaterDemand,effectiveRainfall,waterDeficit,waterRisk,compatibleBuyers,dailyFeedKg,dailyFeedCost,transportCost,trips,freightPerTonne,cropLabel:DEMO_CROPS[state.farm.crop]?.label||"Producto"};
 }
 export function applyAgroWorkspaceAction(input,action) {
  const state=structuredClone(input);
@@ -160,6 +161,7 @@ export function applyAgroWorkspaceAction(input,action) {
  } else if(action.type==="harvest") {
   const tonnes=Math.max(0,Number(action.tonnes)||0),lossPercent=Math.min(100,Math.max(0,Number(action.lossPercent)||0)),lost=tonnes*lossPercent/100,net=tonnes-lost;
   state.harvest.recordedTonnes+=tonnes;state.harvest.lossPercent=lossPercent;state.harvest.qualityPercent=Number(action.qualityPercent)||state.harvest.qualityPercent;
+  if(lost>0)state.losses.unshift({id:"M-"+String(Date.now()).slice(-5),cause:action.lossCause||"Otra causa",quantity:lost,unit:"t",date:action.date||new Date().toISOString().slice(0,10),action:"Revisar y conciliar el lote"});
   const lotNumber=String(state.lots.length+15).padStart(3,"0");
   state.lots.unshift({id:"L-"+new Date().getFullYear()+"-"+lotNumber,crop:state.farm.crop,name:DEMO_CROPS[state.farm.crop].label+" · lote "+lotNumber,produced:tonnes,lost,reserved:0,sold:0,available:net,unit:"t",quality:action.quality||"Pendiente de revisión",harvestDate:action.date||new Date().toISOString().slice(0,10),status:"Pendiente de clasificación"});
   appendWorkspaceEvent(state,"Cosecha","Nuevo corte capturado",tonnes.toFixed(1)+" t brutas · "+net.toFixed(1)+" t netas en lote");
@@ -179,9 +181,12 @@ export function applyAgroWorkspaceAction(input,action) {
   if(!lot||quantity>lot.available)throw new RangeError("El volumen solicitado supera el saldo disponible del lote.");
   lot.available-=quantity;lot.reserved+=quantity;appendWorkspaceEvent(state,"Inventario","Volumen reservado en el escenario",lot.name+" · "+quantity+" t");
  } else if(action.type==="shipment") {
+  if(calculateAgroWorkspace(state).reservedTonnes<=0)throw new RangeError("Primero reserva el volumen que va a salir.");
   state.shipment.dispatched=true;state.shipment.status="En tránsito · simulación";appendWorkspaceEvent(state,"Logística","Despacho simulado",action.destination||state.logistics.destination);
  } else if(action.type==="delivered") {
-  state.shipment.delivered=true;state.shipment.status="Entrega simulada";appendWorkspaceEvent(state,"Logística","Entrega simulada",action.note||"Recepción registrada localmente");
+  if(!state.shipment.dispatched)throw new RangeError("Primero registra el despacho.");
+  for(const lot of state.lots){lot.sold+=lot.reserved;lot.reserved=0;}
+  state.shipment.delivered=true;state.shipment.status="Entrega simulada";appendWorkspaceEvent(state,"Logística","Entrega simulada",action.note||"Recepción registrada localmente; reservas movidas a vendido");
  } else throw new TypeError("Acción de operación no reconocida: "+action.type);
  return state;
 }
