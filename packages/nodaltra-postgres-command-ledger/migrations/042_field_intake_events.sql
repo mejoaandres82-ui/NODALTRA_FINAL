@@ -14,6 +14,16 @@ FROM public.nodaltra_roles r
 WHERE r.code = 'producer'
 ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
 
+-- Owners and managers who invite producers must possess every permission
+-- assigned to the producer role. These are read-only official references and
+-- anonymized public demand, not commercial write permissions.
+INSERT INTO public.nodaltra_role_permissions (tenant_id, role_id, permission_code)
+SELECT r.tenant_id, r.role_id, permission.permission_code
+FROM public.nodaltra_roles r
+CROSS JOIN (VALUES ('agro.reference.read'),('agro.public_demand.read')) AS permission(permission_code)
+WHERE r.code IN ('owner','manager')
+ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
+
 GRANT SELECT ON TABLE public.nodaltra_agro_public_demand TO nodaltra_app;
 
 CREATE TABLE IF NOT EXISTS public.nodaltra_field_intake_events (
