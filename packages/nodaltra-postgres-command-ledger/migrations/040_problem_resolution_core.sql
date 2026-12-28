@@ -263,6 +263,12 @@ BEGIN
          OLD.title,OLD.intervention_type,OLD.proposed_mechanism,OLD.expected_effect,OLD.risk_notes,OLD.created_by,OLD.created_at) THEN
     RAISE EXCEPTION 'Intervention proposal is immutable; create a new proposal to change its terms' USING ERRCODE='55000';
   END IF;
+  IF NEW.status IS NOT DISTINCT FROM OLD.status AND
+     ROW(NEW.approved_by,NEW.approved_at,NEW.blocked_reason,NEW.completion_observation_id)
+       IS DISTINCT FROM
+     ROW(OLD.approved_by,OLD.approved_at,OLD.blocked_reason,OLD.completion_observation_id) THEN
+    RAISE EXCEPTION 'Intervention lifecycle metadata may change only during a valid state transition' USING ERRCODE='55000';
+  END IF;
   IF NEW.status IS DISTINCT FROM OLD.status THEN
     IF NOT (
       (OLD.status='proposed' AND NEW.status IN ('approved','blocked','cancelled')) OR
@@ -275,14 +281,21 @@ BEGIN
     IF NEW.status='approved' AND (NEW.approved_by IS DISTINCT FROM actor OR actor=OLD.created_by OR NEW.approved_at IS NULL) THEN
       RAISE EXCEPTION 'A different authenticated actor must approve the intervention' USING ERRCODE='42501';
     END IF;
-    IF NEW.status<>'approved' AND NEW.approved_by IS DISTINCT FROM OLD.approved_by THEN
+    IF NEW.status<>'approved' AND
+       (NEW.approved_by IS DISTINCT FROM OLD.approved_by OR NEW.approved_at IS DISTINCT FROM OLD.approved_at) THEN
       RAISE EXCEPTION 'Approval attribution cannot be replaced' USING ERRCODE='55000';
     END IF;
     IF NEW.status='blocked' AND NEW.blocked_reason IS NULL THEN
       RAISE EXCEPTION 'A blocked intervention requires a reason' USING ERRCODE='23514';
     END IF;
+    IF NEW.status<>'blocked' AND NEW.blocked_reason IS DISTINCT FROM OLD.blocked_reason THEN
+      RAISE EXCEPTION 'Blocked reason can only be recorded when an intervention is blocked' USING ERRCODE='55000';
+    END IF;
     IF NEW.status='completed' AND NEW.completion_observation_id IS NULL THEN
       RAISE EXCEPTION 'A completed intervention requires an outcome observation' USING ERRCODE='23514';
+    END IF;
+    IF NEW.status<>'completed' AND NEW.completion_observation_id IS DISTINCT FROM OLD.completion_observation_id THEN
+      RAISE EXCEPTION 'Outcome evidence can only be linked when an intervention is completed' USING ERRCODE='55000';
     END IF;
   END IF;
   NEW.updated_at:=now();
@@ -300,11 +313,7 @@ RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public
 AS $problem_flow$
 DECLARE
   flow_outcome text;
-  case_code text;
 BEGIN
-  SELECT problem_code INTO case_code
-    FROM public.nodaltra_problem_cases
-    WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND problem_case_id=NEW.problem_case_id;
   flow_outcome:=NEW.outcome;
   INSERT INTO public.nodaltra_flow_events(
     tenant_id,location_id,event_id,flow_run_id,source_system,flow_key,stage_key,
