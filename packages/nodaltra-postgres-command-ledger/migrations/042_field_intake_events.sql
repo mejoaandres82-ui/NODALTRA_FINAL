@@ -105,3 +105,22 @@ GRANT SELECT, INSERT ON TABLE public.nodaltra_field_intake_events TO nodaltra_ap
 
 COMMENT ON TABLE public.nodaltra_field_intake_events IS
   'Append-only producer request lifecycle; producers can read events for their own requests and managers can append status changes.';
+
+
+-- Protect immutable producer submissions and their history even from migration-owner mistakes.
+CREATE OR REPLACE FUNCTION public.nodaltra_field_intake_events_reject_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path=pg_catalog,public
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Producer field records are append-only; add a new event instead'
+    USING ERRCODE='55000';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.nodaltra_field_intake_events_reject_mutation() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nodaltra_field_intake_events_reject_mutation() TO nodaltra_app;
+DROP TRIGGER IF EXISTS nodaltra_field_intake_events_immutable ON public.nodaltra_field_intake_events;
+CREATE TRIGGER nodaltra_field_intake_events_immutable
+  BEFORE UPDATE OR DELETE ON public.nodaltra_field_intake_events
+  FOR EACH ROW EXECUTE FUNCTION public.nodaltra_field_intake_events_reject_mutation();
