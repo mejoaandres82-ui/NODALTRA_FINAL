@@ -1,8 +1,6 @@
 -- NODALTRA Problem Resolution Core v1.
 -- Versioned causal models, scoped observations, human-approved interventions and append-only evolution evidence.
 -- This migration is additive. It does not seed producer data or activate any workflow automatically.
-BEGIN;
-
 CREATE TABLE IF NOT EXISTS public.nodaltra_problem_cases (
   tenant_id text NOT NULL,
   location_id text NOT NULL,
@@ -457,4 +455,3 @@ CREATE TRIGGER nodaltra_problem_case_flow_projection
   AFTER INSERT ON public.nodaltra_problem_case_events
   FOR EACH ROW EXECUTE FUNCTION public.nodaltra_capture_problem_resolution_flow_event();
 
-COMMIT;
