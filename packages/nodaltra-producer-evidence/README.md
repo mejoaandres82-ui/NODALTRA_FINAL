@@ -11,7 +11,9 @@ Contratos puros para validar dos colecciones diferentes:
 - No incluye nombre, teléfono, correo, domicilio ni coordenadas del denunciante.
 - La geografía de captura es estado y municipio; ubicaciones de seguridad precisas están fuera de este contrato.
 - Guardar el reporte requiere consentimiento explícito.
-- Contacto, análisis anónimo y publicación anónima son consentimientos independientes.
+- Contacto, análisis anónimo y consideración para un resumen anónimo son consentimientos independientes. El correo de contacto se almacena en una columna separada y solo cuando la persona autoriza el contacto.
+- El modo de almacenamiento actual es `tenant_only` o `restricted`; no se almacena un reporte individual como `anonymized_aggregate`.
+- Los incidentes identificados como seguridad se fuerzan a `restricted` en el normalizador y en PostgreSQL.
 - Reportes sensibles para seguridad exigen privacidad \`restricted\`.
 - El estado \`reported\` no se eleva automáticamente a \`corroborated\`.
 - La fecha del acontecimiento se separa de la fecha de publicación.
@@ -35,6 +37,6 @@ Los normalizadores devuelven objetos normalizados y lanzan \`ProducerEvidenceErr
 
 ## Límite explícito
 
-Este paquete no crea tablas, endpoints, ingesta de prensa, vínculos a casos ni permisos de base de datos. La persistencia y API deben implementarse después de reconciliar el PR #91 de Acompaña con la secuencia actual de migraciones de main y de revisar la compatibilidad con el Problem Resolution Core del PR #111.
+Este paquete contiene solo los contratos puros. En la rama de integración Agro, el API incorpora persistencia privada mediante `/api/field/signals`, consulta propia en `/api/field/my-signals` y eventos de seguimiento en `/api/field/signals/:signalId/events`; la migración 043 define RLS y append-only. La publicación de resúmenes anónimos, la ingesta de fuentes externas y la promoción de señales a Problem Cases siguen sin automatizarse.
 
 No usar el paquete para publicar reportes privados en el marketplace ni para compartir información del productor con compradores. La aplicación debe aplicar autorización por tenant, ubicación, finalidad y consentimiento antes de persistir o proyectar cualquier dato.
