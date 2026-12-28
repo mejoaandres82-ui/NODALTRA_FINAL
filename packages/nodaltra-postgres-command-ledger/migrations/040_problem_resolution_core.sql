@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_problem_case_events (
   problem_case_id uuid NOT NULL,
   problem_event_id uuid NOT NULL DEFAULT gen_random_uuid(),
   event_sequence bigint NOT NULL CHECK (event_sequence > 0),
-  event_type text NOT NULL CHECK (event_type IN ('case_created','model_version_created','observation_recorded','intervention_proposed','intervention_approved','intervention_started','intervention_blocked','intervention_completed','intervention_cancelled','evolution_assessed','case_status_changed')),
+  event_type text NOT NULL CHECK (event_type IN ('case_created','model_version_created','observation_recorded','intervention_proposed','intervention_approved','intervention_started','intervention_blocked','intervention_completed','intervention_cancelled','evolution_assessed','case_status_changed','task_created','task_status_changed')),
   outcome text NOT NULL CHECK (outcome IN ('succeeded','waiting','review_required','rejected','failed','blocked','skipped')),
   actor_id text NOT NULL,
   event_summary text NOT NULL CHECK (length(btrim(event_summary)) BETWEEN 1 AND 500),
@@ -199,6 +199,130 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_problem_evolution_assessments (
 CREATE INDEX IF NOT EXISTS nodaltra_problem_evolution_recent
   ON public.nodaltra_problem_evolution_assessments(tenant_id,location_id,problem_case_id,assessed_at DESC);
 
+CREATE TABLE IF NOT EXISTS public.nodaltra_problem_intervention_tasks (
+  tenant_id text NOT NULL, location_id text NOT NULL, problem_case_id uuid NOT NULL,
+  intervention_id uuid NOT NULL, task_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 180),
+  description text NOT NULL CHECK (length(btrim(description)) BETWEEN 1 AND 2000),
+  assigned_to text, due_at timestamptz,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','in_progress','blocked','completed','cancelled')),
+  blocked_reason text CHECK (blocked_reason IS NULL OR length(blocked_reason)<=1000),
+  completion_note text CHECK (completion_note IS NULL OR length(completion_note)<=2000),
+  created_by text NOT NULL, updated_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id,location_id,problem_case_id,intervention_id,task_id),
+  FOREIGN KEY (tenant_id,location_id,problem_case_id,intervention_id)
+    REFERENCES public.nodaltra_problem_interventions(tenant_id,location_id,problem_case_id,intervention_id),
+  CHECK (status<>'blocked' OR blocked_reason IS NOT NULL),
+  CHECK (status<>'completed' OR completion_note IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS nodaltra_problem_intervention_tasks_board
+  ON public.nodaltra_problem_intervention_tasks(tenant_id,location_id,problem_case_id,intervention_id,status,due_at);
+
+CREATE TABLE IF NOT EXISTS public.nodaltra_problem_intervention_task_events (
+  tenant_id text NOT NULL, location_id text NOT NULL, problem_case_id uuid NOT NULL,
+  intervention_id uuid NOT NULL, task_id uuid NOT NULL,
+  task_event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  event_sequence bigint NOT NULL CHECK (event_sequence>0),
+  event_type text NOT NULL CHECK (event_type IN ('created','started','blocked','completed','cancelled','reopened')),
+  actor_id text NOT NULL, summary text NOT NULL CHECK (length(btrim(summary)) BETWEEN 1 AND 500),
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata)='object'),
+  occurred_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id,location_id,task_event_id),
+  UNIQUE (tenant_id,location_id,task_id,event_sequence),
+  FOREIGN KEY (tenant_id,location_id,problem_case_id,intervention_id,task_id)
+    REFERENCES public.nodaltra_problem_intervention_tasks(tenant_id,location_id,problem_case_id,intervention_id,task_id)
+);
+CREATE INDEX IF NOT EXISTS nodaltra_problem_intervention_task_events_timeline
+  ON public.nodaltra_problem_intervention_task_events(tenant_id,location_id,task_id,event_sequence);
+
+CREATE OR REPLACE FUNCTION public.nodaltra_guard_problem_task_update()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public
+AS $problem_task_guard$
+DECLARE actor text;
+BEGIN
+  actor:=NULLIF(current_setting('app.user_id',true),'');
+  IF actor IS NULL OR NEW.updated_by IS DISTINCT FROM actor THEN
+    RAISE EXCEPTION 'Task updates must be attributed to the authenticated actor' USING ERRCODE='42501';
+  END IF;
+  IF ROW(NEW.tenant_id,NEW.location_id,NEW.problem_case_id,NEW.intervention_id,NEW.task_id,NEW.title,NEW.description,NEW.created_by,NEW.created_at)
+     IS DISTINCT FROM
+     ROW(OLD.tenant_id,OLD.location_id,OLD.problem_case_id,OLD.intervention_id,OLD.task_id,OLD.title,OLD.description,OLD.created_by,OLD.created_at) THEN
+    RAISE EXCEPTION 'Task definition is immutable; create a new task to change its terms' USING ERRCODE='55000';
+  END IF;
+  IF NEW.status IS NOT DISTINCT FROM OLD.status AND
+     ROW(NEW.blocked_reason,NEW.completion_note) IS DISTINCT FROM ROW(OLD.blocked_reason,OLD.completion_note) THEN
+    RAISE EXCEPTION 'Task outcome metadata may change only during a state transition' USING ERRCODE='55000';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NOT (
+      (OLD.status='pending' AND NEW.status IN ('in_progress','blocked','cancelled')) OR
+      (OLD.status='in_progress' AND NEW.status IN ('blocked','completed','cancelled')) OR
+      (OLD.status='blocked' AND NEW.status IN ('pending','cancelled'))
+    ) THEN
+      RAISE EXCEPTION 'Invalid task state transition' USING ERRCODE='23514';
+    END IF;
+    IF NEW.status='blocked' AND NEW.blocked_reason IS NULL THEN
+      RAISE EXCEPTION 'A blocked task requires a reason' USING ERRCODE='23514';
+    END IF;
+    IF NEW.status<>'blocked' AND NEW.blocked_reason IS DISTINCT FROM OLD.blocked_reason THEN
+      RAISE EXCEPTION 'Blocked reason can only be recorded when a task is blocked' USING ERRCODE='55000';
+    END IF;
+    IF NEW.status='completed' AND NEW.completion_note IS NULL THEN
+      RAISE EXCEPTION 'A completed task requires an outcome note' USING ERRCODE='23514';
+    END IF;
+    IF NEW.status<>'completed' AND NEW.completion_note IS DISTINCT FROM OLD.completion_note THEN
+      RAISE EXCEPTION 'Completion evidence can only be recorded when a task is completed' USING ERRCODE='55000';
+    END IF;
+  END IF;
+  NEW.updated_at:=now();
+  RETURN NEW;
+END;
+$problem_task_guard$;
+DROP TRIGGER IF EXISTS nodaltra_problem_intervention_tasks_guard ON public.nodaltra_problem_intervention_tasks;
+CREATE TRIGGER nodaltra_problem_intervention_tasks_guard BEFORE UPDATE ON public.nodaltra_problem_intervention_tasks
+  FOR EACH ROW EXECUTE FUNCTION public.nodaltra_guard_problem_task_update();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_capture_problem_task_event()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public
+AS $problem_task_event$
+DECLARE next_sequence bigint; case_sequence bigint; case_type text; case_outcome text;
+BEGIN
+  SELECT COALESCE(MAX(event_sequence),0)+1 INTO next_sequence
+    FROM public.nodaltra_problem_intervention_task_events
+    WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND task_id=NEW.task_id;
+  INSERT INTO public.nodaltra_problem_intervention_task_events(
+    tenant_id,location_id,problem_case_id,intervention_id,task_id,event_sequence,event_type,actor_id,summary,metadata
+  ) VALUES (
+    NEW.tenant_id,NEW.location_id,NEW.problem_case_id,NEW.intervention_id,NEW.task_id,next_sequence,
+    CASE WHEN TG_OP='INSERT' THEN 'created' WHEN NEW.status='in_progress' THEN 'started' ELSE NEW.status END,
+    COALESCE(NULLIF(current_setting('app.user_id',true),''),NEW.updated_by),
+    CASE WHEN TG_OP='INSERT' THEN 'Tarea creada.' ELSE 'Estado de tarea: '||NEW.status||'.' END,
+    jsonb_build_object('status',NEW.status,'assignedTo',NEW.assigned_to,'dueAt',NEW.due_at)
+  );
+  PERFORM 1 FROM public.nodaltra_problem_cases
+    WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND problem_case_id=NEW.problem_case_id FOR UPDATE;
+  SELECT COALESCE(MAX(event_sequence),0)+1 INTO case_sequence
+    FROM public.nodaltra_problem_case_events
+    WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND problem_case_id=NEW.problem_case_id;
+  case_type:=CASE WHEN TG_OP='INSERT' THEN 'task_created' ELSE 'task_status_changed' END;
+  case_outcome:=CASE NEW.status WHEN 'completed' THEN 'succeeded' WHEN 'blocked' THEN 'blocked'
+                    WHEN 'cancelled' THEN 'skipped' ELSE 'waiting' END;
+  INSERT INTO public.nodaltra_problem_case_events(
+    tenant_id,location_id,problem_case_id,event_sequence,event_type,outcome,actor_id,event_summary,metadata
+  ) VALUES(
+    NEW.tenant_id,NEW.location_id,NEW.problem_case_id,case_sequence,case_type,case_outcome,
+    COALESCE(NULLIF(current_setting('app.user_id',true),''),NEW.updated_by),
+    CASE WHEN TG_OP='INSERT' THEN 'Se creó una tarea: '||NEW.title ELSE 'Se actualizó la tarea: '||NEW.title END,
+    jsonb_build_object('taskId',NEW.task_id,'interventionId',NEW.intervention_id,'status',NEW.status)
+  );
+  RETURN NEW;
+END;
+$problem_task_event$;
+DROP TRIGGER IF EXISTS nodaltra_problem_intervention_task_capture ON public.nodaltra_problem_intervention_tasks;
+CREATE TRIGGER nodaltra_problem_intervention_task_capture AFTER INSERT OR UPDATE OF status ON public.nodaltra_problem_intervention_tasks
+  FOR EACH ROW EXECUTE FUNCTION public.nodaltra_capture_problem_task_event();
+
 -- All records are tenant/location scoped. FORCE RLS also applies to the runtime table owner.
 DO $problem_rls$
 DECLARE table_name text;
@@ -210,7 +334,8 @@ BEGIN
     'nodaltra_problem_observations',
     'nodaltra_problem_interventions',
     'nodaltra_problem_intervention_events',
-    'nodaltra_problem_evolution_assessments'
+    'nodaltra_problem_evolution_assessments',
+    'nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events'
   ] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',table_name);
     EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',table_name);
@@ -239,7 +364,7 @@ BEGIN
     'nodaltra_problem_case_events',
     'nodaltra_problem_observations',
     'nodaltra_problem_intervention_events',
-    'nodaltra_problem_evolution_assessments'
+    'nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_task_events'
   ] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I',table_name||'_immutable',table_name);
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.nodaltra_reject_problem_append_only_mutation()',table_name||'_immutable',table_name);
