@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_producer_signals (
   location_id text NOT NULL,
   signal_id uuid NOT NULL,
   created_by uuid NOT NULL,
+  follow_up_email text CHECK (follow_up_email IS NULL OR length(follow_up_email) BETWEEN 3 AND 254),
   issue_code text NOT NULL CHECK (issue_code ~ '^[a-z][a-z0-9_]{1,63}$'),
   domain text NOT NULL CHECK (domain IN (
     'production','commercial','financial','water_climate','plant_health',
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_producer_signals (
     AND jsonb_typeof(consent->'useInAnonymizedResearch')='boolean'
     AND jsonb_typeof(consent->'publishAnonymizedSummary')='boolean'
   ),
-  privacy_mode text NOT NULL CHECK (privacy_mode IN ('restricted','tenant_only','anonymized_aggregate')),
+  privacy_mode text NOT NULL CHECK (privacy_mode IN ('restricted','tenant_only')),
   safety_sensitive boolean NOT NULL DEFAULT false,
   capture_channel text NOT NULL CHECK (capture_channel IN (
     'field_portal','assisted_interview','phone','whatsapp','organization_meeting','other'
@@ -65,7 +66,8 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_producer_signals (
   FOREIGN KEY (tenant_id,location_id)
     REFERENCES public.nodaltra_locations(tenant_id,location_id) ON DELETE RESTRICT,
   CHECK (NOT safety_sensitive OR privacy_mode='restricted'),
-  CHECK (privacy_mode<>'anonymized_aggregate' OR consent->>'useInAnonymizedResearch'='true'),
+  CHECK ((issue_code<>'insecurity_or_extortion' AND domain<>'security') OR (safety_sensitive AND privacy_mode='restricted')),
+  CHECK ((consent->>'contactForFollowUp'='true' AND follow_up_email IS NOT NULL) OR (consent->>'contactForFollowUp'='false' AND follow_up_email IS NULL)),
   CHECK (consent->>'publishAnonymizedSummary'<>'true' OR consent->>'useInAnonymizedResearch'='true')
 );
 
@@ -90,7 +92,7 @@ CREATE POLICY nodaltra_producer_signals_read
     AND (
       created_by::text=current_setting('app.user_id',true)
       OR (
-        privacy_mode<>'restricted'
+        privacy_mode='tenant_only'
         AND EXISTS (
           SELECT 1
           FROM public.nodaltra_memberships m
