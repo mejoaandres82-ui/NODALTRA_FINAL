@@ -87,6 +87,7 @@ test("the workspace has module tabs and no external calls or persistent storage"
 });
 test("dispatch requires reserved stock and delivery cannot be recorded before dispatch", () => {
   const state = createAgroWorkspaceState();
+  for (const lot of state.lots) lot.reserved = 0;
   assert.throws(() => applyAgroWorkspaceAction(state, {type:"shipment"}), /reserva el volumen/);
   assert.throws(() => applyAgroWorkspaceAction(state, {type:"delivered"}), /Primero registra el despacho/);
 });
