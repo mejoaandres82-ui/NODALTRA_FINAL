@@ -162,14 +162,15 @@ api.get("/cases/:caseId",async ctx => {
   const caseId=uuid(ctx.req.param("caseId"),"caseId");
   const result=await withScope(ctx,"operations.read",async(client,auth)=>{
     const problemCase=await requireCase(client,auth,caseId);
-    const [model,observations,interventions,assessments,events]=await Promise.all([
+    const [model,observations,interventions,tasks,assessments,events]=await Promise.all([
       problemCase.active_model_version_id?getActiveModel(client,auth,problemCase):null,
       client.query("SELECT observation_id AS \"observationId\",variable_code AS \"variableCode\",numeric_value::text AS value,unit,observed_at AS \"observedAt\",evidence_type AS \"evidenceType\",confidence,notes,recorded_at AS \"recordedAt\" FROM public.nodaltra_problem_observations WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 ORDER BY observed_at DESC LIMIT 200",[auth.tenantId,auth.locationId,caseId]),
       client.query("SELECT intervention_id AS \"interventionId\",title,intervention_type AS \"interventionType\",proposed_mechanism AS \"proposedMechanism\",expected_effect AS \"expectedEffect\",status,blocked_reason AS \"blockedReason\",created_at AS \"createdAt\",updated_at AS \"updatedAt\" FROM public.nodaltra_problem_interventions WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 ORDER BY created_at DESC LIMIT 100",[auth.tenantId,auth.locationId,caseId]),
+      client.query("SELECT task_id AS \"taskId\",intervention_id AS \"interventionId\",title,description,assigned_to AS \"assignedTo\",due_at AS \"dueAt\",status,blocked_reason AS \"blockedReason\",completion_note AS \"completionNote\",created_at AS \"createdAt\",updated_at AS \"updatedAt\" FROM public.nodaltra_problem_intervention_tasks WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 ORDER BY due_at NULLS LAST,created_at DESC LIMIT 200",[auth.tenantId,auth.locationId,caseId]),
       client.query("SELECT assessment_id AS \"assessmentId\",variable_code AS \"variableCode\",observed_direction AS \"observedDirection\",delta::text AS delta,percent_change::text AS \"percentChange\",unit,feedback_loop_code AS \"feedbackLoopCode\",feedback_dynamics AS \"feedbackDynamics\",feedback_valence AS \"feedbackValence\",intervention_effect_signal AS \"interventionEffectSignal\",causal_attribution AS \"causalAttribution\",confidence,assessment_summary AS summary,assessed_at AS \"assessedAt\" FROM public.nodaltra_problem_evolution_assessments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 ORDER BY assessed_at DESC LIMIT 100",[auth.tenantId,auth.locationId,caseId]),
       client.query("SELECT event_sequence AS sequence,event_type AS \"eventType\",outcome,event_summary AS summary,occurred_at AS \"occurredAt\" FROM public.nodaltra_problem_case_events WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 ORDER BY event_sequence DESC LIMIT 100",[auth.tenantId,auth.locationId,caseId])
     ]);
-    return {case:problemCase,model,observations:observations.rows,interventions:interventions.rows,assessments:assessments.rows,events:events.rows};
+    return {case:problemCase,model,observations:observations.rows,interventions:interventions.rows,tasks:tasks.rows,assessments:assessments.rows,events:events.rows};
   });
   return ctx.json(result);
 });
@@ -310,6 +311,86 @@ api.post("/interventions/:interventionId/transitions",async ctx => {
     return {interventionId,from:row.status,to,eventId:interventionEvent.rows[0].eventId,caseEvent};
   });
   return ctx.json({ok:true,transition:result});
+});
+
+api.post("/cases/:caseId/status",async ctx => {
+  requireOrigin(ctx,ctx.env||{});
+  const caseId=uuid(ctx.req.param("caseId"),"caseId");
+  const body=object(await readJson(ctx,6*1024));
+  const status=string(body.status,"status",20);
+  const reason=string(body.reason,"reason",1000);
+  const transitions={
+    open:["monitoring","resolving","closed"],
+    monitoring:["open","resolving","closed"],
+    resolving:["monitoring","resolved","closed"],
+    resolved:["monitoring","closed"],
+    closed:[]
+  };
+  if(!Object.prototype.hasOwnProperty.call(transitions,status)) fail("INVALID_CASE_STATUS","Estado de caso no válido.",422);
+  const result=await withScope(ctx,"operations.manage",async(client,auth,user)=>{
+    const current=await requireCase(client,auth,caseId,true);
+    if(!transitions[current.status]?.includes(status)) fail("INVALID_CASE_TRANSITION","La transición del caso no está permitida.",422);
+    if(status==="resolved"){
+      const [assessment,openWork]=await Promise.all([
+        client.query("SELECT 1 FROM public.nodaltra_problem_evolution_assessments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 LIMIT 1",[auth.tenantId,auth.locationId,caseId]),
+        client.query("SELECT (SELECT count(*) FROM public.nodaltra_problem_interventions WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND status IN ('proposed','approved','in_progress','blocked')) + (SELECT count(*) FROM public.nodaltra_problem_intervention_tasks WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND status IN ('pending','in_progress','blocked')) AS pending",[auth.tenantId,auth.locationId,caseId])
+      ]);
+      if(!assessment.rowCount || Number(openWork.rows[0].pending)>0) fail("CASE_NOT_READY_TO_RESOLVE","Para resolver el caso debe existir una evaluación de evolución y no debe quedar trabajo activo o bloqueado.",409);
+    }
+    await client.query("UPDATE public.nodaltra_problem_cases SET status=$4,updated_by=$5,updated_at=now() WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3",[auth.tenantId,auth.locationId,caseId,status,user.userId]);
+    const event=await appendCaseEvent(client,auth,user.userId,caseId,"case_status_changed",status==="resolved"||status==="closed"?"succeeded":"waiting","Estado del caso: "+status+".",{from:current.status,to:status,reason});
+    return {problemCaseId:caseId,from:current.status,to:status,event};
+  });
+  return ctx.json({ok:true,transition:result});
+});
+
+api.post("/interventions/:interventionId/tasks",async ctx=>{
+  requireOrigin(ctx,ctx.env||{});
+  const interventionId=uuid(ctx.req.param("interventionId"),"interventionId");
+  const body=object(await readJson(ctx,8*1024));
+  const title=string(body.title,"title",180);
+  const description=string(body.description,"description",2000);
+  const assignedTo=body.assignedTo==null?null:uuid(body.assignedTo,"assignedTo");
+  const dueAt=body.dueAt==null?null:isoDate(body.dueAt,"dueAt");
+  const result=await withScope(ctx,"operations.manage",async(client,auth,user)=>{
+    const intervention=await client.query("SELECT problem_case_id AS \"problemCaseId\",status FROM public.nodaltra_problem_interventions WHERE tenant_id=$1 AND location_id=$2 AND intervention_id=$3 FOR UPDATE",[auth.tenantId,auth.locationId,interventionId]);
+    if(!intervention.rowCount) fail("INTERVENTION_NOT_FOUND","No encontramos esta intervención en tu organización y sucursal.",404);
+    if(!["approved","in_progress"].includes(intervention.rows[0].status)) fail("INTERVENTION_NOT_EXECUTABLE","Sólo se pueden asignar tareas a una intervención aprobada o en ejecución.",409);
+    if(assignedTo){
+      const member=await client.query("SELECT 1 FROM public.nodaltra_memberships WHERE tenant_id=$1 AND user_id=$2 AND status='active' LIMIT 1",[auth.tenantId,assignedTo]);
+      if(!member.rowCount) fail("ASSIGNEE_NOT_ACTIVE_MEMBER","La persona asignada debe tener una membresía activa en la organización.",422);
+    }
+    const taskId=randomUUID();
+    const task=await client.query(
+      "INSERT INTO public.nodaltra_problem_intervention_tasks(tenant_id,location_id,problem_case_id,intervention_id,task_id,title,description,assigned_to,due_at,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING task_id AS \"taskId\",title,description,assigned_to AS \"assignedTo\",due_at AS \"dueAt\",status,created_at AS \"createdAt\"",
+      [auth.tenantId,auth.locationId,intervention.rows[0].problemCaseId,interventionId,taskId,title,description,assignedTo,dueAt,user.userId]
+    );
+    return task.rows[0];
+  });
+  return ctx.json({ok:true,task:result},201);
+});
+
+api.post("/tasks/:taskId/transitions",async ctx=>{
+  requireOrigin(ctx,ctx.env||{});
+  const taskId=uuid(ctx.req.param("taskId"),"taskId");
+  const body=object(await readJson(ctx,6*1024));
+  const status=string(body.status,"status",20);
+  const reason=string(body.reason,"reason",1000,true);
+  const completionNote=string(body.completionNote,"completionNote",2000,true);
+  const result=await withScope(ctx,"operations.manage",async(client,auth,user)=>{
+    const task=await client.query("SELECT problem_case_id AS \"problemCaseId\",intervention_id AS \"interventionId\",status FROM public.nodaltra_problem_intervention_tasks WHERE tenant_id=$1 AND location_id=$2 AND task_id=$3 FOR UPDATE",[auth.tenantId,auth.locationId,taskId]);
+    if(!task.rowCount) fail("TASK_NOT_FOUND","No encontramos esta tarea en tu organización y sucursal.",404);
+    const transitions={pending:["in_progress","blocked","cancelled"],in_progress:["blocked","completed","cancelled"],blocked:["pending","cancelled"],completed:[],cancelled:[]};
+    if(!transitions[task.rows[0].status]?.includes(status)) fail("INVALID_TASK_TRANSITION","La transición de tarea no está permitida.",422);
+    if(status==="blocked"&&!reason) fail("TASK_BLOCK_REASON_REQUIRED","Explica qué impide continuar la tarea.",422);
+    if(status==="completed"&&!completionNote) fail("TASK_COMPLETION_EVIDENCE_REQUIRED","Describe el resultado verificable de la tarea.",422);
+    const updated=await client.query(
+      "UPDATE public.nodaltra_problem_intervention_tasks SET status=$4,blocked_reason=CASE WHEN $4='blocked' THEN $5 ELSE blocked_reason END,completion_note=CASE WHEN $4='completed' THEN $6 ELSE completion_note END,updated_by=$7 WHERE tenant_id=$1 AND location_id=$2 AND task_id=$3 RETURNING task_id AS \"taskId\",status,updated_at AS \"updatedAt\"",
+      [auth.tenantId,auth.locationId,taskId,status,reason,completionNote,user.userId]
+    );
+    return {task:updated.rows[0],problemCaseId:task.rows[0].problemCaseId,interventionId:task.rows[0].interventionId};
+  });
+  return ctx.json({ok:true,...result});
 });
 
 api.post("/cases/:caseId/evaluations",async ctx => {
