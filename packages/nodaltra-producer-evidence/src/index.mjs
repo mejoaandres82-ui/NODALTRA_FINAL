@@ -88,8 +88,8 @@ function isoDateTime(value, field) {
 }
 
 function isoDate(value, field) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + "T00:00:00Z"))) {
-    fail("INVALID_DATE", field + " debe usar YYYY-MM-DD.");
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + "T00:00:00Z")) || new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value) {
+    fail("INVALID_DATE", field + " debe usar una fecha real en formato YYYY-MM-DD.");
   }
   return value;
 }
@@ -170,8 +170,11 @@ export function normalizeProducerSignal(input) {
   if (safetySensitive && privacyMode !== "restricted") {
     fail("SAFETY_PRIVACY_REQUIRED", "Un reporte sensible para la seguridad debe usar privacidad restricted.");
   }
-  if (privacyMode === "anonymized_aggregate" && input.consent.useInAnonymizedResearch !== true) {
-    fail("ANONYMIZED_RESEARCH_CONSENT_REQUIRED", "El análisis agregado requiere consentimiento específico.");
+  if ((privacyMode === "anonymized_aggregate" || input.consent.publishAnonymizedSummary === true) && input.consent.useInAnonymizedResearch !== true) {
+    fail("ANONYMIZED_RESEARCH_CONSENT_REQUIRED", "El análisis o la publicación anónima requieren consentimiento específico.");
+  }
+  if (safetySensitive && input.consent.publishAnonymizedSummary === true) {
+    fail("SAFETY_PUBLICATION_FORBIDDEN", "Un reporte sensible para la seguridad no puede publicarse como resumen anónimo.");
   }
 
   const attemptedActions = input.attemptedActions ?? [];
