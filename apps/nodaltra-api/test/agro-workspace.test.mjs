@@ -9,6 +9,7 @@ test("workspace starts with an end-to-end crop and livestock scenario", () => {
   assert.equal(state.farm.parcels.length, 3);
   assert.equal(view.expectedTonnes, 183.6);
   assert.equal(view.availableTonnes, 103.78);
+  assert.equal(view.productAvailableTonnes, 91.98);
   assert.equal(view.waterRisk, "attention");
   assert.equal(view.dailyFeedKg, 357);
   assert.equal(DEMO_BUYERS.length, 3);
@@ -23,11 +24,12 @@ test("field activity changes the shared activity log and the economic cost base"
 });
 test("harvest creates an available lot, records losses and updates trace", () => {
   const state=createAgroWorkspaceState();
-  const next=applyAgroWorkspaceAction(state,{type:"harvest",date:"2026-12-27",tonnes:20,lossPercent:5,qualityPercent:94,quality:"Primera"});
+  const next=applyAgroWorkspaceAction(state,{type:"harvest",date:"2026-12-27",tonnes:20,lossPercent:5,qualityPercent:94,quality:"Primera",lossCause:"Daño por granizo"});
   assert.equal(next.lots.length,state.lots.length+1);
   assert.equal(next.lots[0].produced,20);
   assert.equal(next.lots[0].lost,1);
   assert.equal(next.lots[0].available,19);
+  assert.equal(next.losses[0].cause,"Daño por granizo");
   assert.equal(next.events[0].type,"Merma");
   assert.equal(next.events[1].type,"Cosecha");
   assert.equal(calculateAgroWorkspace(next).availableTonnes,122.78);
@@ -60,6 +62,8 @@ test("market drafts, lot reservations and deliveries form one connected local fl
   assert.equal(state.shipment.dispatched,true);
   assert.equal(state.shipment.delivered,true);
   assert.equal(state.shipment.status,"Entrega simulada");
+  assert.equal(state.lots.reduce((sum,item)=>sum+item.reserved,0),0);
+  assert.equal(state.lots.reduce((sum,item)=>sum+item.sold,0),42);
   assert.equal(state.events[0].type,"Logística");
 });
 test("a lot cannot be reserved above the current available volume", () => {
@@ -80,4 +84,9 @@ test("the workspace has module tabs and no external calls or persistent storage"
   assert.doesNotMatch(script,/\bsessionStorage\b/);
   assert.match(script,/function renderInventory/);
   assert.match(script,/calculateAgroWorkspace/);
+});
+test("dispatch requires reserved stock and delivery cannot be recorded before dispatch", () => {
+  const state = createAgroWorkspaceState();
+  assert.throws(() => applyAgroWorkspaceAction(state, {type:"shipment"}), /reserva el volumen/);
+  assert.throws(() => applyAgroWorkspaceAction(state, {type:"delivered"}), /Primero registra el despacho/);
 });
