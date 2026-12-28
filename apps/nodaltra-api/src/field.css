@@ -123,3 +123,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .field-request-status.contacted{background:#e5f2eb;color:#236348}
 .field-request-status.completed{background:#e8f3eb;color:#236348}
 @media(max-width:420px){.field-agent-input-row{flex-direction:column}.field-agent-send{min-height:48px}.field-request-card{grid-template-columns:1fr}.field-request-status{justify-self:start}}
+
+
+.field-consent-stack{display:grid;gap:12px;margin:18px 0}
+.field-consent-stack .field-consent{margin:0;align-items:flex-start}
+.field-consent-stack .field-small{margin:0;padding:10px 12px;border-left:3px solid var(--field-accent,#9a7754);background:rgba(154,119,84,.08);border-radius:0 8px 8px 0}
+.field-action-card[data-flow="problem_report"] .field-action-icon{background:rgba(176,116,67,.12)}
+.field-request-card{min-width:0}
+.field-request-status.referred{background:rgba(95,129,161,.13);color:var(--field-muted,#777)}
