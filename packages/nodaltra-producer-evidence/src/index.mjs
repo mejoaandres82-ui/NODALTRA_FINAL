@@ -37,7 +37,7 @@ const enums = {
   productionSector: new Set(["crop", "livestock", "mixed_agro", "apiculture", "aquaculture", "agroindustry", "logistics", "other", "unknown"]),
   productionStage: new Set(["inputs", "land_preparation", "planting", "production", "harvest", "storage", "transport", "marketing", "delivery", "payment", "post_sale", "multiple", "unknown"]),
   requestedSupport: new Set(["information", "technical_assistance", "find_buyer", "find_supplier", "find_transport", "payment_follow_up", "financial_guidance", "institutional_guidance", "report_problem", "other", "not_specified"]),
-  privacyMode: new Set(["restricted", "tenant_only", "anonymized_aggregate"]),
+  privacyMode: new Set(["restricted", "tenant_only"]),
   captureChannel: new Set(["field_portal", "assisted_interview", "phone", "whatsapp", "organization_meeting", "other"]),
   impactKind: new Set(["money", "quantity", "time", "animals", "area", "other"]),
   impactCertainty: new Set(["declared", "estimated", "documented", "unknown"]),
@@ -166,12 +166,16 @@ export function normalizeProducerSignal(input) {
   }
 
   const privacyMode = enumValue(input.privacyMode, enums.privacyMode, "privacyMode");
+  const domain = enumValue(input.domain, enums.domain, "domain");
   const safetySensitive = input.safetySensitive;
   if (typeof safetySensitive !== "boolean") fail("INVALID_SAFETY_FLAG", "safetySensitive debe ser booleano.");
+  if ((safetySensitive || issueCode === "insecurity_or_extortion" || domain === "security") && (!safetySensitive || privacyMode !== "restricted")) {
+    fail("SAFETY_PRIVACY_REQUIRED", "Un reporte de seguridad debe marcarse como sensible y usar privacidad restricted.");
+  }
   if (safetySensitive && privacyMode !== "restricted") {
     fail("SAFETY_PRIVACY_REQUIRED", "Un reporte sensible para la seguridad debe usar privacidad restricted.");
   }
-  if ((privacyMode === "anonymized_aggregate" || input.consent.publishAnonymizedSummary === true) && input.consent.useInAnonymizedResearch !== true) {
+  if (input.consent.publishAnonymizedSummary === true && input.consent.useInAnonymizedResearch !== true) {
     fail("ANONYMIZED_RESEARCH_CONSENT_REQUIRED", "El análisis o la publicación anónima requieren consentimiento específico.");
   }
   if (safetySensitive && input.consent.publishAnonymizedSummary === true) {
@@ -186,7 +190,7 @@ export function normalizeProducerSignal(input) {
   const output = {
     schemaVersion: PRODUCER_EVIDENCE_SCHEMA_VERSION,
     issueCode,
-    domain: enumValue(input.domain, enums.domain, "domain"),
+    domain,
     summary: text(input.summary, "summary", 240),
     narrative: text(input.narrative, "narrative", 6000),
     reportedAt: isoDateTime(input.reportedAt, "reportedAt"),
