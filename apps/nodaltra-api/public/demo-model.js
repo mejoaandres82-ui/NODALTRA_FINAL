@@ -167,7 +167,7 @@ export function applyAgroWorkspaceAction(input,action) {
   appendWorkspaceEvent(state,"Cosecha","Nuevo corte capturado",tonnes.toFixed(1)+" t brutas · "+net.toFixed(1)+" t netas en lote");
   appendWorkspaceEvent(state,"Merma","Merma asociada al corte",lost.toFixed(1)+" t · "+lossPercent.toFixed(1)+"%");
  } else if(action.type==="irrigation") {
-  const mm=Math.max(0,Number(action.millimetres)||0);state.climate.irrigationMm=mm;state.climate.soilMoisture=Math.min(100,state.climate.soilMoisture+mm*.55);
+  const mm=Math.max(0,Number(action.millimetres)||0);state.climate.irrigationMm=Math.min(500,state.climate.irrigationMm+mm);state.climate.soilMoisture=Math.min(100,state.climate.soilMoisture+mm*.55);
   appendWorkspaceEvent(state,"Agua","Riego capturado",mm.toFixed(1)+" mm · humedad de suelo actualizada en escenario");
  } else if(action.type==="issue") {
   state.issues.unshift({id:"S-"+String(Date.now()).slice(-5),type:action.issueType,severity:action.severity,parcel:action.parcel,date:action.date||new Date().toISOString().slice(0,10),action:action.response||"Pendiente de revisión",closed:false});
