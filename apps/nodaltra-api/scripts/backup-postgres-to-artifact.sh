@@ -46,7 +46,8 @@ production_endpoint = direct_production_host or production_pooler_user
 allow_test_endpoint = os.environ.get("NODALTRA_BACKUP_ALLOW_TEST_DATABASE") == "1"
 test_endpoint = allow_test_endpoint and valid_endpoint and valid_user and (valid_tls or valid_local_test)
 valid_port = port == 5432
-valid_database = parsed.path == "/postgres"
+valid_database = (parsed.path == "/postgres" or
+                   (allow_test_endpoint and local_host and bool(parsed.path.strip("/"))))
 if not (valid_scheme and valid_endpoint and valid_user and (valid_tls or valid_local_test) and
         (production_endpoint or test_endpoint) and valid_port and valid_database and not has_placeholder):
     raise SystemExit(
