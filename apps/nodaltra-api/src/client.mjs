@@ -484,8 +484,11 @@ root.addEventListener("submit",async event=>{
   event.preventDefault();const values=Object.fromEntries(new FormData(event.target).entries());
   const price=Number(values.price);
   if(!Number.isFinite(price)||price<0||Math.round(price*100)>Number.MAX_SAFE_INTEGER){toast("Precio inválido.",true);return;}
-  try{await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,category:values.category,description:values.description,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});
-  catch(e){toast(e.message,true);}
+  try{
+   await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,category:values.category,description:values.description,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});
+   toast("Producto guardado.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
  }
  if(event.target.id==="invitation-form"){
   event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
