@@ -1,6 +1,6 @@
 # NODALTRA Agro — arquitectura de plataforma
 
-**Estado:** integrado en la rama `feat/nodaltra-agro-operational-integration`. Las migraciones nuevas 036–039 y el Worker todavía requieren CI, revisión, aplicación en staging y release autorizado; no hay despliegue de producción. Esta arquitectura excluye la vertical de restaurantes.
+**Estado:** código de la red Agro/B2B integrado en `main` mediante PR #110. CI de API, modelos, PostgreSQL/RLS, SIAP y Koffein aprobada. Las migraciones 036–039 están versionadas, pero todavía no se han aplicado en staging ni en producción; el Worker productivo no se ha desplegado. Esta arquitectura excluye la vertical de restaurantes.
 
 ## 1. Decisión arquitectónica
 
@@ -19,13 +19,13 @@ NODALTRA debe operar como un **modular monolith multi-tenant con contratos de do
 | Contexto | Responsabilidad | Estado del núcleo |
 |---|---|---|
 | Identidad y tenancy | organizaciones, sucursales, membresías, scopes y permisos | existente |
-| Producción | unidades, ciclos agrícolas/pecuarios, capacidad, cosecha/producción | migration 027 + API |
-| Lote e inventario | disponibilidad, reservas, ventas, mermas y estados | migration 027 + invariantes SQL |
-| Calidad y trazabilidad | inspecciones, evidencias y eventos append-only | migration 027 + API |
+| Producción | unidades, ciclos agrícolas/pecuarios, capacidad, cosecha/producción | migrations 027–028 + API |
+| Lote e inventario | disponibilidad, reservas, ventas, mermas y estados | migrations 027–028 + funciones transaccionales SQL |
+| Calidad y trazabilidad | inspecciones, evidencias y eventos append-only | migrations 027–028 + API |
 | Inteligencia económica | referencias oficiales, indicadores, cotizaciones y series | main + staging |
 | Mercado B2B | catálogo/ofertas, demandas, matching explicable y pedidos | existente + Agro |
 | Cumplimiento logístico | transportistas, envíos, eventos y rutas | logística existente |
-| Integración de cumplimiento | enlaza reserva/lote/pedido con el envío y publica estado al comprador | migration 029 + API |
+| Integración de cumplimiento | enlaza reserva/lote/pedido con el envío y publica estado al comprador | migration 036 + API |
 | Conciliación | registro de pagos y conciliación manual | existente; sin ejecución de pagos |
 
 Los módulos son paquetes desplegados juntos inicialmente, pero con interfaces y tablas propiedad de cada contexto. Extraer un servicio requiere evidencia de carga, ownership independiente y contrato versionado.
@@ -83,11 +83,11 @@ El diseño de trazabilidad se guía por los principios de sistemas a lo largo de
 
 ## 8. Criterios de aceptación del corte
 
-- [ ] CI verde en las tres suites (API, architecture/PostgreSQL, SIAP).
-- [ ] Reserva → aceptación → envío → seguimiento → entrega → cierre probados en PostgreSQL 16.
-- [ ] Buyer read isolation y seller write isolation probados.
-- [ ] Migración 029 aplicada y comprobada en staging (RLS, políticas, triggers, no datos ficticios).
-- [ ] UI muestra el cumplimiento y permite al vendedor vincular el envío sin editar estados directamente.
+- [x] CI verde en las suites API, modelos de negocio, PostgreSQL/RLS, SIAP y contratos/arquitectura.
+- [x] Reserva → aceptación → envío → seguimiento → entrega → cierre probados en PostgreSQL 16 aislado por CI. La validación en staging con organizaciones de prueba aún está pendiente.
+- [x] Buyer read isolation y seller write isolation probados en PostgreSQL/RLS de CI.
+- [ ] Migraciones 036–039 aplicadas y comprobadas en staging (RLS, políticas, triggers, sin datos ficticios).
+- [x] UI muestra el cumplimiento y permite crear envíos/fulfillments; los estados avanzan por las APIs protegidas, no por edición directa de filas.
 - [ ] Cobertura geográfica piloto convertida a catálogo nacional antes de expansión.
 - [ ] Backup/restauración verificados antes de promover a producción.
 
