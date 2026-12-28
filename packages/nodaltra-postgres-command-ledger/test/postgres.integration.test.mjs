@@ -387,10 +387,15 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const signalRestricted='bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
     const consentNormal=JSON.stringify({storeReport:true,contactForFollowUp:true,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
     const consentRestricted=JSON.stringify({storeReport:true,contactForFollowUp:false,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
-    const signalSql="INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,product,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) VALUES "+
-      "('tenant-a','location-a',$1,$3,'buyer_unavailable','commercial','No encuentro comprador','No encuentro comprador para mi cosecha.','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','maíz','marketing','[]'::jsonb,'find_buyer',$4::jsonb,'tenant_only',false,'field_portal',repeat('a',64)),"+
-      "('tenant-a','location-a',$2,$3,'insecurity_or_extortion','security','Reporte de seguridad','Reporte privado de seguridad.','2026-12-28T10:05:00Z','MX-PUE','Tecamachalco','farmer','small','crop',NULL,'production','[]'::jsonb,'report_problem',$5::jsonb,'restricted',true,'field_portal',repeat('b',64))";
+    const signalSql="INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,follow_up_email,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,product,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) VALUES "+
+      "('tenant-a','location-a',$1,$3,'producer@example.com','buyer_unavailable','commercial','No encuentro comprador','No encuentro comprador para mi cosecha.','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','maíz','marketing','[]'::jsonb,'find_buyer',$4::jsonb,'tenant_only',false,'field_portal',repeat('a',64)),"+
+      "('tenant-a','location-a',$2,$3,NULL,'insecurity_or_extortion','security','Reporte de seguridad','Reporte privado de seguridad.','2026-12-28T10:05:00Z','MX-PUE','Tecamachalco','farmer','small','crop',NULL,'production','[]'::jsonb,'report_problem',$5::jsonb,'restricted',true,'field_portal',repeat('b',64))";
     await admin.query(signalSql,[signalNormal,signalRestricted,userA,consentNormal,consentRestricted]);
+    await assert.rejects(()=>admin.query(
+      "INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,follow_up_email,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) "+
+      "VALUES ('tenant-a','location-a','abababab-aaaa-4aaa-8aaa-abababababab',$1,NULL,'insecurity_or_extortion','security','Prueba','Prueba','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','production','[]'::jsonb,'report_problem',$2::jsonb,'tenant_only',false,'field_portal',repeat('c',64))",
+      [userA,consentRestricted]
+    ),error=>error.code==='23514');
     const normalSignalEvent='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const restrictedSignalEvent='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
     await admin.query("INSERT INTO nodaltra_producer_signal_events(tenant_id,location_id,event_id,signal_id,event_sequence,status,public_message,created_by) VALUES ('tenant-a','location-a',$1,$3,1,'reviewed','Estamos revisándolo.',$5),('tenant-a','location-a',$2,$4,1,'reviewed','Mensaje privado.',$5)",[normalSignalEvent,restrictedSignalEvent,signalNormal,signalRestricted,userA]);
@@ -399,8 +404,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     try{
       await reviewerClient.query("BEGIN");
       await reviewerClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[reviewerId]);
-      const reviewerSignals=await reviewerClient.query("SELECT signal_id,privacy_mode FROM nodaltra_producer_signals ORDER BY signal_id");
-      assert.deepEqual(reviewerSignals.rows,[{signal_id:signalNormal,privacy_mode:'tenant_only'}],"A scoped reviewer can read ordinary producer reports but not safety-sensitive reports.");
+      const reviewerSignals=await reviewerClient.query("SELECT signal_id,privacy_mode,follow_up_email FROM nodaltra_producer_signals ORDER BY signal_id");
+      assert.deepEqual(reviewerSignals.rows,[{signal_id:signalNormal,privacy_mode:'tenant_only',follow_up_email:'producer@example.com'}],"A scoped reviewer can read ordinary reports and only the explicitly consented contact channel, but not safety-sensitive reports.");
       const reviewerEvents=await reviewerClient.query("SELECT signal_id FROM nodaltra_producer_signal_events ORDER BY signal_id");
       assert.deepEqual(reviewerEvents.rows,[{signal_id:signalNormal}],"Safety-sensitive report messages are also restricted.");
       await reviewerClient.query("ROLLBACK");
