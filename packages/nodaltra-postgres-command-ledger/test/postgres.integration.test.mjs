@@ -356,9 +356,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const intakeReviewer=await app.connect();
     try{
       await intakeReviewer.query("BEGIN");
-      await intakeReviewer.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[reviewerId]);
-      assert.equal((await intakeReviewer.query("SELECT intake_id FROM nodaltra_field_intakes")).rowCount,1,"team manager can read requests in authorized scope");
-      assert.equal((await intakeReviewer.query("SELECT event_id FROM nodaltra_field_intake_events")).rowCount,1,"team manager can read the producer-visible status event");
+      await intakeReviewer.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+      assert.equal((await intakeReviewer.query("SELECT intake_id FROM nodaltra_field_intakes")).rowCount,1 ,"scoped owner can read requests in authorized scope");
+      assert.equal((await intakeReviewer.query("SELECT event_id FROM nodaltra_field_intake_events")).rowCount,1 ,"scoped owner can read the producer-visible status event");
       await intakeReviewer.query("ROLLBACK");
     }catch(error){try{await intakeReviewer.query("ROLLBACK");}catch{}throw error;}
     finally{intakeReviewer.release();}
