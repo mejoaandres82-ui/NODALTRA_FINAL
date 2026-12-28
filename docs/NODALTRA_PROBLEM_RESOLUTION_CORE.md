@@ -83,7 +83,7 @@ Experiencia / señal
   -> actualización del modelo y estrategia
 ```
 
-Una intervención propuesta no equivale a una acción aprobada. Una tarea completada no equivale a un problema resuelto. El caso solo puede pasar a `resolved` cuando existe al menos una evaluación de evolución y no quedan intervenciones ni tareas activas o bloqueadas. La evaluación sigue dejando explícito que la atribución causal no está establecida.
+Una intervención propuesta no equivale a una acción aprobada. Una tarea completada no equivale a un problema resuelto. El caso solo puede pasar a `resolved` cuando existe al menos una evaluación favorable o estable con confianza media/alta y no quedan intervenciones ni tareas activas o bloqueadas. La evaluación sigue dejando explícito que la atribución causal no está establecida.
 
 ## 4. Dominio de datos
 
@@ -134,7 +134,8 @@ pending -> in_progress -> completed
 
 - Bloquear requiere una razón.
 - Completar requiere una nota de resultado.
-- Los cambios se registran como eventos y se proyectan en la cronología del caso.
+- Los cambios de estado se registran como eventos y se proyectan en la cronología del caso.
+- Responsable y vencimiento quedan fijados al crear la tarea en v1; reasignar o reprogramar sin un flujo explícito de auditoría está bloqueado. Para cambiar el compromiso se crea una nueva tarea.
 - La finalización de una tarea no marca automáticamente como completada la intervención.
 
 ## 6. Evaluación de evolución
