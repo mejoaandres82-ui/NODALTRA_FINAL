@@ -9,6 +9,18 @@
 /index.html
   Cache-Control: no-cache
 
+/demo.html
+  Cache-Control: no-cache
+
+/demo.css
+  Cache-Control: public, max-age=300
+
+/demo.js
+  Cache-Control: public, max-age=300
+
+/demo-model.js
+  Cache-Control: public, max-age=300
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 

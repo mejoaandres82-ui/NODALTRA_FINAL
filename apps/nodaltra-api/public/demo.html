@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090d0d">
+  <meta name="description" content="Demo comercial interactiva de NODALTRA Agro Intelligence. Escenario simulado, sin datos reales ni escrituras.">
+  <title>NODALTRA — Demo Agro Intelligence</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+  <div class="demo-shell">
+    <header class="topbar">
+      <a class="brand" href="/demo.html" aria-label="NODALTRA demo, inicio">
+        <span class="brand-mark">N.</span>
+        <span class="brand-copy"><strong>NODALTRA</strong><small>AGRO INTELLIGENCE</small></span>
+      </a>
+      <nav class="top-nav" aria-label="Secciones de la demo">
+        <a href="#escenario">Escenario</a>
+        <a href="#flujo">Flujo de datos</a>
+        <a href="#inventario">Inventario</a><a href="#economia">Economía</a><a href="#compradores">Compradores</a>
+      </nav>
+      <div class="top-actions">
+        <span class="demo-pill"><i></i> DEMO · DATOS SIMULADOS</span>
+        <a class="access-link" href="/">Acceso a plataforma <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="eyebrow-line"></span> OPERACIÓN AGROPECUARIA CONECTADA</span>
+          <h1 id="page-title">De la producción a la <em>oportunidad comercial.</em></h1>
+          <p>Ordena la disponibilidad, entiende dónde aparece la merma y explora cómo una oferta puede conectarse con compradores. Todo en un solo recorrido.</p>
+          <div class="hero-tags">
+            <span><i></i> Productores</span>
+            <span><i></i> Disponibilidad</span>
+            <span><i></i> Red B2B</span>
+          </div>
+        </div>
+        <aside class="hero-note">
+          <span class="note-kicker">ENTORNO DE PRESENTACIÓN</span>
+          <strong>Explora sin riesgo.</strong>
+          <p>Los valores, compradores y resultados de esta página son escenarios de demostración. No se envía información ni se modifica ninguna cuenta.</p>
+          <span class="note-foot"><b>01</b> / ESCENARIO LOCAL EN EL NAVEGADOR</span>
+        </aside>
+      </section>
+
+      <section class="metrics" aria-label="Indicadores del escenario">
+        <article class="metric-card">
+          <div class="metric-label">VOLUMEN CAPTURADO <span>01</span></div>
+          <strong id="metric-harvest">180.0 t</strong>
+          <p>Cosecha del escenario</p>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">DISPONIBILIDAD ESTIMADA <span>02</span></div>
+          <strong id="metric-available">170.6 t</strong>
+          <p>Después de la merma indicada</p>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">MERMA ESTIMADA <span>03</span></div>
+          <strong id="metric-loss">9.4 t</strong>
+          <p id="metric-loss-note">5.2% del volumen</p>
+        </article>
+        <article class="metric-card metric-card--highlight">
+          <div class="metric-label">VALOR POTENCIAL <span>04</span></div>
+          <strong id="metric-value">$887,120</strong>
+          <p>MXN · cálculo ilustrativo, no cotización</p>
+        </article>
+      </section>
+
+      <section class="workbench" aria-label="Simulador operativo NODALTRA">
+        <div class="left-column">
+          <section class="panel scenario-panel" id="escenario" aria-labelledby="scenario-title">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">CONFIGURACIÓN DEL ESCENARIO</span>
+                <h2 id="scenario-title">Explora una cosecha</h2>
+                <p>Modifica los datos y observa cómo cambia el recorrido.</p>
+              </div>
+              <span class="step-count">01 — 03</span>
+            </div>
+
+            <form id="scenario-form">
+              <label class="field">
+                <span>¿Qué produces?</span>
+                <select id="crop" name="crop">
+                  <option value="corn">Maíz grano</option>
+                  <option value="sorghum">Sorgo</option>
+                  <option value="alfalfa">Alfalfa</option>
+                </select>
+                <small>Selecciona el producto del escenario.</small>
+              </label>
+
+              <label class="field">
+                <span class="field-row">Volumen de cosecha <output id="volume-output" for="volume">180.0 t</output></span>
+                <input id="volume" name="volume" type="range" min="1" max="500" step="1" value="180">
+                <span class="range-scale"><small>1 t</small><small>500 t</small></span>
+                <small>Indica cuánto producto tienes o esperas tener.</small>
+              </label>
+
+              <label class="field">
+                <span class="field-row">Merma estimada <output id="loss-output" for="loss">5.2%</output></span>
+                <input id="loss" name="loss" type="range" min="0" max="25" step="0.1" value="5.2">
+                <span class="range-scale"><small>0%</small><small>25%</small></span>
+                <small>Una estimación editable para entender el impacto de las pérdidas.</small>
+              </label>
+
+              <label class="field">
+                <span>Precio objetivo por tonelada (MXN)</span>
+                <div class="price-input"><span>$</span><input id="price" name="price" type="number" inputmode="numeric" min="1" max="20000" step="50" value="5200" required></div>
+                <small>Es un supuesto que tú defines; no es un precio de mercado.</small>
+              </label>
+
+              <div class="form-actions">
+                <button class="button button-quiet" type="button" data-action="reset">Restablecer</button>
+                <button class="button button-primary" type="submit">Actualizar escenario <span aria-hidden="true">→</span></button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel guide-panel" aria-labelledby="guide-title">
+            <div class="guide-head">
+              <span class="guide-icon" aria-hidden="true">?</span>
+              <div><span class="eyebrow">ASISTENTE DE ACOMPAÑAMIENTO</span><h2 id="guide-title">Te guiamos paso a paso</h2></div>
+            </div>
+            <p>No necesitas conocer términos técnicos. El sistema puede explicarte qué dato ingresar y para qué sirve.</p>
+            <button class="guide-toggle" type="button" data-action="guide" aria-expanded="false" aria-controls="guide-content">Ver explicación sencilla <span aria-hidden="true">＋</span></button>
+            <div class="guide-content" id="guide-content" hidden>
+              <ol>
+                <li><b>Producto.</b> Elige el cultivo que quieres ofrecer.</li>
+                <li><b>Volumen.</b> Escribe o ajusta cuántas toneladas tienes disponibles.</li>
+                <li><b>Merma.</b> Estima cuánto producto podría perderse antes de venderse.</li>
+                <li><b>Precio.</b> Introduce el precio que te gustaría recibir por tonelada.</li>
+                <li><b>Inventario.</b> Ajusta lo que ya tenías guardado y lo que está reservado para conocer un saldo estimado.</li>
+                <li><b>Costo.</b> Escribe cuánto te cuesta producir una tonelada. La comparación no incluye todos los gastos del negocio.</li>
+              </ol>
+              <p>Con esos datos NODALTRA calcula disponibilidad, saldo de inventario y contribución bruta ilustrativos. Las cifras no son registros reales ni utilidad neta. Nada se publica realmente.</p>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel flow-panel" id="flujo" aria-labelledby="flow-title">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">PROCESO VISIBLE · CONDICIONES EN TIEMPO REAL</span>
+              <h2 id="flow-title">Así viaja tu información</h2>
+              <p>Cada etapa cambia según los valores que ingresas.</p>
+            </div>
+            <span class="live-indicator"><i></i> INTERACTIVO</span>
+          </div>
+
+          <div class="flow-map" id="flow-map" aria-label="Diagrama del recorrido de una oferta">
+            <button type="button" class="flow-step is-complete is-selected" data-node="capture" aria-pressed="true">
+              <span class="flow-number">01</span><span class="flow-symbol">↳</span>
+              <strong>Productor</strong><small>Captura de cosecha</small><em class="flow-state">Recibido</em>
+            </button>
+            <button type="button" class="flow-step is-complete" data-node="stock" aria-pressed="false">
+              <span class="flow-number">02</span><span class="flow-symbol">▤</span>
+              <strong>Disponibilidad</strong><small>Volumen comercial</small><em class="flow-state">Calculada</em>
+            </button>
+            <button type="button" class="flow-step is-complete" data-node="loss" aria-pressed="false">
+              <span class="flow-number">03</span><span class="flow-symbol">⌁</span>
+              <strong>Merma estimada</strong><small>Revisión de pérdidas</small><em class="flow-state">En rango</em>
+            </button>
+            <button type="button" class="flow-step is-waiting" data-node="buyers" aria-pressed="false">
+              <span class="flow-number">04</span><span class="flow-symbol">◎</span>
+              <strong>Compradores</strong><small>Compatibilidad de oferta</small><em class="flow-state">Por evaluar</em>
+            </button>
+            <button type="button" class="flow-step is-waiting" data-node="delivery" aria-pressed="false">
+              <span class="flow-number">05</span><span class="flow-symbol">⇢</span>
+              <strong>Entrega</strong><small>Preparación logística</small><em class="flow-state">No iniciada</em>
+            </button>
+          </div>
+
+          <div class="flow-inspector" aria-live="polite">
+            <div class="inspector-heading"><span class="eyebrow">DETALLE DE LA ETAPA</span><span class="inspector-index" id="inspector-index">01 / 05</span></div>
+            <h3 id="inspector-title">Captura de producción</h3>
+            <p id="inspector-description">El productor registra el producto y el volumen disponible. En un entorno real, la operación se asociaría a su organización y a los permisos correspondientes.</p>
+            <div class="inspector-condition"><span>CONDICIÓN ACTUAL</span><strong id="inspector-condition">180 toneladas de maíz grano en el escenario.</strong></div>
+          </div>
+
+          <div class="flow-legend">
+            <span><i class="legend-dot legend-dot--done"></i> Etapa calculada</span>
+            <span><i class="legend-dot legend-dot--review"></i> Requiere atención</span>
+            <span><i class="legend-dot legend-dot--waiting"></i> Aún no iniciada</span>
+          </div>
+          <div class="publish-panel">
+            <div><strong>¿Quieres ver el siguiente paso?</strong><p>Simula la preparación de una oferta para los compradores compatibles.</p></div>
+            <button class="button button-primary" type="button" data-action="publish">Simular oferta <span aria-hidden="true">→</span></button>
+          </div>
+          <p class="simulation-feedback" id="simulation-feedback" role="status" aria-live="polite">Nada se ha publicado. Todos los cambios permanecen en esta página.</p>
+        </section>
+      </section>
+
+
+      <section class="extension-grid" aria-label="Escenarios complementarios">
+        <section class="panel extension-panel" id="inventario" aria-labelledby="inventory-title">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">CONTROL DE EXISTENCIAS · ESCENARIO</span>
+              <h2 id="inventory-title">Inventario agropecuario</h2>
+              <p>Explora cómo entradas, reservas y mermas cambian el saldo disponible.</p>
+            </div>
+            <span class="simulation-tag">SIMULADO</span>
+          </div>
+          <div class="inventory-controls">
+            <label class="field">
+              <span class="field-row">Existencia inicial <output id="opening-stock-output">40.0 t</output></span>
+              <input id="opening-stock" type="range" min="0" max="500" step="1" value="40">
+              <span class="range-scale"><small>0 t</small><small>500 t</small></span>
+              <small>Producto que ya estaba almacenado antes de esta cosecha.</small>
+            </label>
+            <label class="field">
+              <span class="field-row">Reservas y salidas <output id="reserved-stock-output">25.0 t</output></span>
+              <input id="reserved-stock" type="range" min="0" max="500" step="1" value="25">
+              <span class="range-scale"><small>0 t</small><small>500 t</small></span>
+              <small>Volumen separado o comprometido en este escenario.</small>
+            </label>
+          </div>
+          <div class="inventory-equation" aria-live="polite">
+            <div><span>Existencia inicial</span><strong id="inventory-open">40.0 t</strong></div>
+            <b aria-hidden="true">+</b>
+            <div><span>Entrada de cosecha</span><strong id="inventory-entry">180.0 t</strong></div>
+            <b aria-hidden="true">−</b>
+            <div><span>Merma estimada</span><strong id="inventory-loss">9.4 t</strong></div>
+            <b aria-hidden="true">−</b>
+            <div><span>Reservas y salidas</span><strong id="inventory-reserved">25.0 t</strong></div>
+          </div>
+          <div class="inventory-balance">
+            <div><span class="eyebrow">SALDO PROYECTADO</span><strong id="inventory-balance">185.6 t</strong></div>
+            <span id="inventory-status" class="inventory-status is-healthy">Disponible en escenario</span>
+          </div>
+          <p class="panel-footnote" id="inventory-explanation">El saldo se calcula con los supuestos editables. No es un conteo físico ni un registro persistido.</p>
+        </section>
+
+        <section class="panel extension-panel" id="economia" aria-labelledby="economy-title">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">INTELIGENCIA ECONÓMICA · ESCENARIO</span>
+              <h2 id="economy-title">Precio objetivo y costo</h2>
+              <p>Compara tus propios supuestos antes de considerar otros gastos.</p>
+            </div>
+            <span class="simulation-tag">SIMULADO</span>
+          </div>
+          <label class="field cost-field">
+            <span class="field-row">Costo declarado por tonelada (MXN) <output id="cost-output">$3,900 / t</output></span>
+            <div class="price-input"><span>$</span><input id="cost" type="number" inputmode="numeric" min="1" max="20000" step="50" value="3900" required></div>
+            <small>Introduce un costo estimado propio. El precio objetivo se modifica en el escenario principal.</small>
+          </label>
+          <div class="economy-metrics" aria-live="polite">
+            <article><span>CONTRIBUCIÓN / TONELADA</span><strong id="gross-contribution-unit">$1,300</strong></article>
+            <article><span>CONTRIBUCIÓN BRUTA ESTIMADA</span><strong id="gross-contribution-total">$221,780</strong></article>
+            <article><span>CONTRIBUCIÓN / PRECIO OBJETIVO</span><strong id="gross-margin-percent">25.0%</strong></article>
+          </div>
+          <div class="economic-status is-positive" id="economic-status">Contribución positiva en el escenario</div>
+          <p class="panel-footnote" id="economic-explanation">Cálculo con precio y costo declarados por el visitante. No es utilidad neta: no descuenta logística, financiamiento, impuestos ni otros costos.</p>
+        </section>
+      </section>
+
+      <section class="panel source-panel" aria-labelledby="sources-title">
+        <div>
+          <span class="eyebrow">FUENTES REALES · PLATAFORMA AUTENTICADA</span>
+          <h2 id="sources-title">Referencias oficiales, fuera de esta simulación</h2>
+          <p>La aplicación principal cuenta con consultas protegidas para inteligencia económica y pecuaria, con filtros por organización/sucursal y permiso de lectura. Conservan fuente, periodo, geografía y unidad de cada observación.</p>
+          <div class="source-chips"><span>SIAP · producción y valor</span><span>INEGI · INPC / INPP / IVF</span><span>SNIIM · referencias mayoristas</span></div>
+          <small>Esta página no consulta esos servicios ni muestra cotizaciones en vivo. Para consultar los datos disponibles y sus fechas de corte, entra a la plataforma con una cuenta autorizada.</small>
+        </div>
+        <a class="button button-outline" href="/">Abrir plataforma autenticada <span aria-hidden="true">↗</span></a>
+      </section>
+
+      <section class="panel buyers-panel" id="compradores" aria-labelledby="buyers-title">
+        <div class="panel-heading buyers-heading">
+          <div><span class="eyebrow">RED ECONÓMICA · ESCENARIO ILUSTRATIVO</span><h2 id="buyers-title">Compradores compatibles</h2><p id="buyers-summary">Ajusta el producto y volumen para explorar coincidencias simuladas. Los perfiles no son compradores reales.</p></div>
+          <span class="match-count" id="match-count">02 coincidencias</span>
+        </div>
+        <div class="buyer-grid" id="buyer-list">
+          <article class="buyer-card is-match"><span class="buyer-type">MAYOREO · DEMO</span><strong>Comprador mayorista A</strong><p>Maíz y sorgo · lote de 60 a 250 t</p><span class="buyer-status">Coincidencia potencial</span></article>
+          <article class="buyer-card is-match"><span class="buyer-type">ACOPIO · DEMO</span><strong>Acopiadora regional B</strong><p>Maíz · lote de 20 a 500 t</p><span class="buyer-status">Coincidencia potencial</span></article>
+          <article class="buyer-card"><span class="buyer-type">FORRAJE · DEMO</span><strong>Comprador pecuario C</strong><p>Sorgo y alfalfa · lote de 25 a 180 t</p><span class="buyer-status">Sin coincidencia</span></article>
+        </div>
+        <p class="buyers-footnote">Los compradores y rangos son ficticios. No representan empresas disponibles, demanda confirmada ni compromisos de compra.</p>
+      </section>
+
+      <section class="closing-strip">
+        <div><span class="eyebrow">NODALTRA AGRO INTELLIGENCE</span><h2>Más claridad para decidir. Más conexión para comercializar.</h2></div>
+        <a class="button button-outline" href="/">Entrar a la plataforma <span aria-hidden="true">↗</span></a>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>NODALTRA <b>/</b> DEMO COMERCIAL</span>
+      <span>Escenario local · Sin API · Sin escritura de datos</span>
+    </footer>
+  </div>
+  <script type="module" src="/demo.js"></script>
+</body>
+</html>
