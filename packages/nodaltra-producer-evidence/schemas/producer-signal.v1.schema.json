@@ -55,7 +55,7 @@
         "publishAnonymizedSummary": { "type": "boolean" }
       }
     },
-    "privacyMode": { "enum": ["restricted","tenant_only","anonymized_aggregate"] },
+    "privacyMode": { "enum": ["restricted","tenant_only"] },
     "safetySensitive": { "type": "boolean" },
     "captureChannel": { "enum": ["field_portal","assisted_interview","phone","whatsapp","organization_meeting","other"] },
     "relatedOperationRef": { "type": "string", "maxLength": 160 }
