@@ -34,7 +34,7 @@ test("los perfiles Agro habilitan operaciones propias y nunca activan Restaurant
   }
   for (const code of ["crop_producer","livestock_producer","mixed_agro_producer"]) {
     const profile = getBusinessModel(code);
-    for (const module of ["agro_production","agro_marketplace","agro_traceability","b2b_network"]) {
+    for (const module of ["agro_production","agro_marketplace","agro_traceability","b2b_network","logistics_dispatch"]) {
       assert.ok(profile.defaultModules.includes(module), code + " debe habilitar " + module);
     }
   }
