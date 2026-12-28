@@ -88,15 +88,20 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         has_table_privilege('nodaltra_app','public.nodaltra_problem_observations','UPDATE') AS observations_update,
         has_table_privilege('nodaltra_app','public.nodaltra_problem_interventions','UPDATE') AS interventions_update,
         has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','INSERT') AS assessments_insert,
-        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','UPDATE') AS assessments_update
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','UPDATE') AS assessments_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_tasks','INSERT') AS tasks_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_tasks','UPDATE') AS tasks_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_task_events','INSERT') AS task_events_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_task_events','UPDATE') AS task_events_update
     `);
     assert.deepEqual(problemPrivileges.rows[0], {
       cases_read:true,cases_insert:true,cases_update:true,
       models_insert:true,models_update:false,
       observations_insert:true,observations_update:false,
       interventions_update:true,
-      assessments_insert:true,assessments_update:false
-    }, 'problem resolution keeps editable case/intervention state separate from immutable model, observation and assessment evidence');
+      assessments_insert:true,assessments_update:false,
+      tasks_insert:true,tasks_update:true,task_events_insert:true,task_events_update:false
+    }, 'problem resolution keeps editable orchestration state separate from immutable causal, observation and event evidence');
 
     const problemRls = await admin.query(`
       SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
