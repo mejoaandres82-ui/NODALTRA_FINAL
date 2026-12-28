@@ -197,6 +197,77 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_inventory_movements(tenant_id,location_id,movement_id,ingredient_id,movement_type,quantity_delta,unit_cost_minor,idempotency_key,request_hash,actor_id) VALUES ('tenant-a','location-a','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','beans','receipt',1000,20,'seed:beans','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','admin')");
     await admin.query("INSERT INTO nodaltra_locations(tenant_id,location_id,name) VALUES ('tenant-a','location-a','Location A'),('tenant-a','location-a2','Location A2'),('tenant-b','location-b','Location B'),('tenant-c','location-c','Location C')");
     await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a','11111111-1111-4111-8111-111111111111',$1,'a@example.com','User A'),('tenant-b','22222222-2222-4222-8222-222222222222',$2,'b@example.com','User B')",[userA,userB]);
+    const causalModel = {
+      schemaVersion:1,problemCode:"maize.commercialization",title:"Comercialización de maíz",
+      summary:"Modelo inicial para integración y pruebas; relaciones hipotéticas.",
+      variables:[
+        {code:"farm_margin",name:"Margen por hectárea",kind:"state",unit:"MXN/ha",direction:"higher_is_better",signal:"lagging",measurementMethod:"Ingreso neto menos costos",cadence:"por ciclo"},
+        {code:"cash_available",name:"Efectivo disponible",kind:"stock",unit:"MXN",direction:"higher_is_better",signal:"leading",measurementMethod:"Saldo conciliado",cadence:"semanal"}
+      ],
+      causalLinks:[
+        {code:"margin_to_cash",from:"farm_margin",to:"cash_available",polarity:"positive",delay:"al liquidar ventas",evidenceStatus:"hypothesis",confidence:"low",rationale:"Hipótesis para probar en campo."}
+      ],
+      feedbackLoops:[
+        {code:"reinvestment_loop",members:["farm_margin","cash_available"],dynamics:"reinforcing",valence:"beneficial",evidenceStatus:"hypothesis",confidence:"low",rationale:"Hipótesis que requiere seguimiento multicíclo."}
+      ]
+    };
+    const causalJson=JSON.stringify(causalModel);
+    const causalHash=createHash('sha256').update(JSON.stringify(causalModel,Object.keys(causalModel).sort())).digest('hex');
+    const problemCaseA='aaaaaaaa-1111-4111-8111-111111111111';
+    const problemCaseB='bbbbbbbb-2222-4222-8222-222222222222';
+    const modelVersionA='cccccccc-3333-4333-8333-333333333333';
+    const interventionA='dddddddd-4444-4444-8444-444444444444';
+    await admin.query(
+      "INSERT INTO nodaltra_problem_cases(tenant_id,location_id,problem_case_id,problem_code,problem_domain,title,description,subject_type,severity,created_by,updated_by) VALUES ('tenant-a','location-a',$1,'maize.commercialization','commercial','Comercialización de maíz','Caso de prueba','product_cycle',3,$2,$2),('tenant-b','location-b',$3,'maize.commercialization','commercial','Comercialización de maíz B','Caso de prueba B','product_cycle',3,$4,$4)",
+      [problemCaseA,userA,problemCaseB,userB]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_problem_model_versions(tenant_id,location_id,problem_case_id,model_version_id,version_number,model_json,model_sha256,created_by) VALUES ('tenant-a','location-a',$1,$2,1,$3::jsonb,$4,$5)",
+      [problemCaseA,modelVersionA,causalJson,createHash('sha256').update(causalJson).digest('hex'),userA]
+    );
+    await admin.query(
+      "UPDATE nodaltra_problem_cases SET active_model_version=1,active_model_version_id=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND problem_case_id=$1",
+      [problemCaseA,modelVersionA]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_problem_case_events(tenant_id,location_id,problem_case_id,event_sequence,event_type,outcome,actor_id,event_summary) VALUES ('tenant-a','location-a',$1,1,'case_created','succeeded',$2,'Caso creado para prueba')",
+      [problemCaseA,userA]
+    );
+    const projectedProblemFlow=await admin.query(
+      "SELECT source_system,flow_key,stage_key,outcome FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-core' AND flow_key='problem_resolution' AND source_ref=$1)",
+      [problemCaseA]
+    );
+    assert.deepEqual(projectedProblemFlow.rows,[{source_system:'nodaltra-core',flow_key:'problem_resolution',stage_key:'case_created',outcome:'succeeded'}]);
+
+    const scopedProblemClient=await app.connect();
+    try{
+      await scopedProblemClient.query("BEGIN");
+      await scopedProblemClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+      assert.equal(Number((await scopedProblemClient.query("SELECT count(*) FROM nodaltra_problem_cases")).rows[0].count),1,'problem case visibility is limited to current tenant/location');
+      await assert.rejects(
+        scopedProblemClient.query("UPDATE nodaltra_problem_model_versions SET version_number=2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND problem_case_id=$1",[problemCaseA]),
+        /permission denied/
+      );
+      await scopedProblemClient.query("ROLLBACK");
+    }catch(error){try{await scopedProblemClient.query("ROLLBACK");}catch{}throw error;}
+    finally{scopedProblemClient.release();}
+
+    await admin.query(
+      "INSERT INTO nodaltra_problem_interventions(tenant_id,location_id,problem_case_id,intervention_id,model_version_id,title,intervention_type,proposed_mechanism,expected_effect,created_by,updated_by) VALUES ('tenant-a','location-a',$1,$2,$3,'Prueba de coordinación','commercial_coordination','Coordinar una cotización colectiva',$4::jsonb,$5,$5)",
+      [problemCaseA,interventionA,modelVersionA,JSON.stringify({variableCode:'farm_margin',direction:'increase',tolerance:0}),userA]
+    );
+    const selfApprovalClient=await app.connect();
+    try{
+      await selfApprovalClient.query("BEGIN");
+      await selfApprovalClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+      await assert.rejects(
+        selfApprovalClient.query("UPDATE nodaltra_problem_interventions SET status='approved',approved_by=$1,approved_at=now(),updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userA,interventionA]),
+        /different authenticated actor/
+      );
+      await selfApprovalClient.query("ROLLBACK");
+    }catch(error){try{await selfApprovalClient.query("ROLLBACK");}catch{}throw error;}
+    finally{selfApprovalClient.release();}
+
     await admin.query(
       "INSERT INTO nodaltra_supplier_accounts(tenant_id,location_id,supplier_id,display_name,status,verification_status,created_by) VALUES ('tenant-a','location-a','88888888-8888-4888-8888-888888888888','Supplier A','active','pending',$1)",
       [userA]
