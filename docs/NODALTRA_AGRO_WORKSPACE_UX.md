@@ -42,9 +42,9 @@ En la aplicación autenticada ya existen endpoints protegidos:
 - GET /api/ops/flow-events: observabilidad de eventos confirmados de la plataforma.
 - /api/economic/*: red económica existente para proveedores, compras, transportistas, rutas, envíos, pagos/conciliación y marketplace B2B. Sus límites contractuales se documentan en NODALTRA_ECONOMIC_NETWORK.md.
 
-La API apps/nodaltra-api/src/agro-network.mjs contiene controladores de unidades productivas, ciclos, lotes, pérdidas, calidad, trazabilidad, ofertas y demanda, pero **no está montada en el Worker actual apps/nodaltra-api/src/index.mjs**. No debe tratarse como conectada al usuario hasta integrar sus rutas, migraciones y pruebas.
+La API `apps/nodaltra-api/src/agro-network.mjs` ya está montada en `apps/nodaltra-api/src/index.mjs` bajo `/api/agro/network`, con sesión, tenant/location, RBAC, permisos de módulo, rate limiting y los bloqueos de Restaurant OS preservados. Las migraciones versionadas 036–039 están en Git y probadas en PostgreSQL aislado, pero todavía **no se han aplicado a ninguna base activa** ni desplegado el Worker.
 
-La red transaccional de productores/compradores se mantiene en el PR #83, pendiente de portación selectiva y renumeración de migraciones porque main ya usa los números 027–035. La experiencia guiada Acompaña se mantiene en el PR #91, pendiente de la misma resolución de dependencias y de comprobar configuración externa/cupo Workers AI. Estos PRs no se fusionan automáticamente en esta entrega.
+La red transaccional de productores/compradores fue portada selectivamente y fusionada en el PR #110. El PR #83 quedó cerrado como reemplazado. Acompaña (PR #91) sigue separado y pendiente de una validación de permisos, dependencias y costos/cuotas; Workers AI permanece apagado.
 
 ## Datos e indicadores: interpretación correcta
 
@@ -56,13 +56,13 @@ Los precios mayoristas SNIIM no son automáticamente precio en parcela. La compa
 
 ## Siguiente integración productiva
 
-1. Portar selectivamente la red de lotes/ciclos/mermas/ofertas del PR #83, empezando por registrar un mapa de dependencias y renumerar sus migraciones posteriores a 035.
+1. Ejecutar migraciones 036–039 únicamente en staging aislado, con backup/restore probado y dos tenants de prueba; validar el recorrido ciclo → lote → merma/calidad → oferta/demanda → reserva → envío → fulfillment → entrega y RLS antes de proponer release.
 2. Montar sus rutas en el Worker con permisos operations.read, operations.manage, b2b.read y b2b.manage, preservando RLS, tenant/location, idempotencia y el bloqueo de rutas de restaurante.
 3. Reemplazar en /campo la simulación por formularios guiados y comandos idempotentes; conservar Acompaña con fallback determinista cuando Workers AI no esté disponible.
 4. Conectar primero fuentes públicas ya importadas (SIAP, SNIIM, INEGI); luego calendarizar nuevas ingestas con checksum, unidad, geografía y fecha de corte. NASA POWER, ET₀ FAO-56 y MET Norway requieren conectores y cache explícitos; no se deben presentar como integraciones activas hasta ejecutarlas y validar su frescura.
 5. Probar el flujo real con dos tenants en staging: registrar ciclo, labor, insumo, cosecha, merma, lote, oferta, reserva, transporte, entrega y trazabilidad. Confirmar RLS y ausencia de sobreventa.
 6. Validar con productores que los campos y términos se entienden; reducir pasos por tarea y habilitar lectura/dictado opcionales en la versión guiada.
 
-## Restricciones de esta entrega
+## Estado y límites de release
 
-No ejecuta migraciones, no escribe a la base, no modifica producción, no activa cron/Workers AI/R2/servicios pagados, no contacta compradores ni crea pedidos reales. Es una interfaz interactiva de alcance demostrativo en la rama de UX; no es todavía la digitalización transaccional completa.
+El código autenticado de la red Agro/B2B ya está fusionado en `main` y sus pruebas pasan. Las migraciones 036–039 no se han aplicado a bases activas; el Worker de producción no se ha desplegado. La demo pública sigue usando datos sintéticos; el runtime necesita aplicar migraciones y publicar un release independiente para que los nuevos endpoints funcionen en producción. No se activan R2, Workers AI ni servicios pagados. No hay integración bancaria, facturación CFDI/PAC ni conexión oficial automática SENASICA/SINIIGA.
