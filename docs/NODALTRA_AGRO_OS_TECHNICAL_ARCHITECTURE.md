@@ -91,6 +91,19 @@ Reglas:
 
 Estos estados se observaron el 28 de diciembre de 2026. Deben volver a consultarse antes de cualquier merge o despliegue.
 
+### Integración encadenada de Acompaña + Evidence + Problem Resolution
+
+- Rama de trabajo: `feat/nodaltra-field-evidence-integration-20261228`.
+- Base: `feat/nodaltra-agro-os-foundation-20261228`, que contiene el modelo de dominio y el paquete `@nodaltra/producer-evidence`.
+- Incluye el paquete y API de Problem Resolution Core (migration 040), portados sobre main actual.
+- Acompaña se porta sobre el runtime actual; sus migraciones se renumeran 041–042 para no colisionar con 034–035 ya integradas.
+- Producer Voice/Evidence agrega migration 043 con reportes privados de productor, consentimiento diferenciado, control tenant/location, restricción especial de seguridad y eventos append-only.
+- El portal `/campo` incorpora el reporte guiado de problemas; el panel de organización incorpora una bandeja de solicitudes y señales de campo.
+- El asistente mantiene fallback determinista y permite sugerir los cinco flujos; Workers AI no se considera activo ni se habilita en esta rama.
+- La revisión PostgreSQL agrega casos para privacidad por tenant, ubicación y sensibilidad de seguridad.
+
+**Estado:** rama de integración en revisión; no fusionada a `main`, no aplicada a staging ni producción y sin despliegue del Worker. Los resultados de CI y el diff final deben revisarse antes de crear cualquier plan de release.
+
 ## 7. Secuencia de migraciones
 
 Main contiene migraciones 001–039. PR #111 propone 040. No crear una nueva migración con un número ocupado ni modificar migraciones ya publicadas. Toda nueva migración debe ser aditiva, checksum-tracked y probar:
