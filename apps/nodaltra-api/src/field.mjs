@@ -398,45 +398,106 @@ function summaryRows() {
 }
 function renderReview() {
   const definition=FLOW_DEFS[state.flow.type];
+  const isProblemReport=state.flow.type==="problem_report";
+  const securityIssue=state.flow.answers.issueCode==="insecurity_or_extortion";
+  const consent=isProblemReport
+    ? '<div class="field-consent-stack"><label class="field-consent"><input id="field-consent-store" type="checkbox"><span>Autorizo guardar este reporte para que el equipo autorizado de mi organización pueda revisarlo.</span></label>'+
+      '<label class="field-consent"><input id="field-consent-contact" type="checkbox"><span>Autorizo que me contacten para dar seguimiento. (Opcional)</span></label>'+
+      '<label class="field-consent"><input id="field-consent-research" type="checkbox"><span>Autorizo que mi reporte se use en análisis estadístico anónimo. (Opcional)</span></label>'+
+      (securityIssue?'<p class="field-small">Por tratarse de un tema de seguridad, el reporte tendrá acceso restringido y no se publicará.</p>':'<label class="field-consent"><input id="field-consent-publish" type="checkbox"><span>Autorizo que se publique un resumen anónimo, solo si también acepto el análisis estadístico anónimo. (Opcional)</span></label>')+
+      '</div>'
+    : '<label class="field-consent"><input id="field-consent" type="checkbox"><span>Autorizo enviar la información anterior, junto con el nombre y correo de mi cuenta, al equipo de mi organización en NODALTRA para que pueda dar seguimiento a mi solicitud.</span></label>';
   root.innerHTML=
     '<main class="field-page"><header class="field-top"><button class="field-back" data-action="cancel-flow" type="button">← Inicio</button><span class="field-step-label">REVISAR</span></header>'+
     '<section class="field-card"><span class="field-kicker">ANTES DE ENVIAR</span><h1>¿Así está bien?</h1><p>Revisa lo que nos contaste. Puedes volver y cambiar cualquier respuesta.</p>'+
-    '<div class="field-summary">'+summaryRows()+'</div>'+
-    '<label class="field-consent"><input id="field-consent" type="checkbox"><span>Autorizo enviar la información anterior, junto con el nombre y correo de mi cuenta, al equipo de mi organización en NODALTRA para que pueda dar seguimiento a mi solicitud.</span></label>'+
-    '<p class="field-small">No se publicará un producto ni se contratará transporte automáticamente. El equipo debe revisar y confirmar los siguientes pasos contigo.</p>'+
+    '<div class="field-summary">'+summaryRows()+'</div>'+consent+
+    '<p class="field-small">'+(isProblemReport?"Tu reporte es privado. No se mostrará a compradores ni se convertirá automáticamente en una reclamación o intervención.":"No se publicará un producto ni se contratará transporte automáticamente. El equipo debe revisar y confirmar los siguientes pasos contigo.")+'</p>'+
     '<button class="field-button field-button-primary" data-action="submit-intake" type="button">Enviar al equipo NODALTRA</button>'+
     '<button class="field-button field-button-secondary" data-action="previous-step" data-review="true" type="button">Volver a revisar</button>'+
     '<button class="field-save-link" data-action="save-draft" type="button">Guardar sin enviar</button></section>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
 }
 async function submitIntake(button) {
-  if (!$("#field-consent")?.checked) {
-    notify("Marca la autorización para enviar tu información.",true);
-    return;
+  const isProblemReport=state.flow.type==="problem_report";
+  if(isProblemReport){
+    if(!$("#field-consent-store")?.checked){notify("Autoriza guardar el reporte para poder enviarlo.",true);return;}
+    if($("#field-consent-publish")?.checked&&!$("#field-consent-research")?.checked){notify("Para publicar un resumen anónimo también debes autorizar el análisis estadístico anónimo.",true);return;}
+  }else if(!$("#field-consent")?.checked){
+    notify("Marca la autorización para enviar tu información.",true);return;
   }
-  if (state.busy) return;
+  if(state.busy)return;
   state.busy=true;
-  if (button) { button.disabled=true; button.textContent="Enviando…"; }
-  try {
-    const body={intakeId:state.flow.id,intakeType:state.flow.type,...state.flow.answers};
-    const result=await api("/api/field/intakes",{method:"POST",body:JSON.stringify(body)});
-    state.receipt=result.intake;
-    removeDraft(state.flow.id);
-    state.flow=null;
-    renderSuccess();
-  } catch(error) {
+  if(button){button.disabled=true;button.textContent="Enviando…";}
+  try{
+    let result;
+    if(isProblemReport){
+      const answers=state.flow.answers;
+      const issueCode=answers.issueCode;
+      const domains={
+        input_cost_high:"financial",price_below_cost:"commercial",buyer_unavailable:"commercial",
+        buyer_concentration:"commercial",payment_delayed:"financial",delivery_rejected:"commercial",
+        quality_deduction_disputed:"commercial",storage_unavailable:"logistics",packaging_shortage:"production",
+        forage_shortage:"animal_health",water_unavailable:"water_climate",transport_unavailable:"logistics",
+        credit_unavailable:"financial",insurance_claim_disputed:"financial",production_loss:"production",
+        equipment_unavailable:"production",technical_assistance_missing:"production",
+        sanitary_movement_restricted:"animal_health",insecurity_or_extortion:"security",
+        labor_unavailable:"labor_social",market_requirement_unmet:"commercial",other:"other"
+      };
+      const summaryLabels={
+        input_cost_high:"Costo elevado de insumos",price_below_cost:"Precio por debajo del costo",
+        buyer_unavailable:"Falta de comprador",buyer_concentration:"Pocas opciones de comprador",
+        payment_delayed:"Pago retrasado",delivery_rejected:"Producto no recibido",
+        quality_deduction_disputed:"Descuento o calidad en disputa",storage_unavailable:"Falta de almacenamiento",
+        packaging_shortage:"Falta de empaque",forage_shortage:"Falta de forraje",water_unavailable:"Problema de agua",
+        transport_unavailable:"Falta de transporte",credit_unavailable:"Falta de crédito",
+        insurance_claim_disputed:"Problema con seguro",production_loss:"Pérdida de producción",
+        equipment_unavailable:"Falta de equipo",technical_assistance_missing:"Falta de asistencia técnica",
+        sanitary_movement_restricted:"Restricción sanitaria",insecurity_or_extortion:"Problema de seguridad",
+        labor_unavailable:"Falta de mano de obra",market_requirement_unmet:"Requisito de mercado",
+        other:"Otra dificultad"
+      };
+      const safetySensitive=issueCode==="insecurity_or_extortion";
+      const signal={
+        schemaVersion:1,issueCode,domain:domains[issueCode]||"other",
+        summary:(summaryLabels[issueCode]||"Reporte de productor")+(answers.product?" · "+answers.product:""),
+        narrative:answers.details,
+        reportedAt:new Date().toISOString(),
+        geography:{stateCode:answers.stateCode,municipality:answers.municipality},
+        reporterContext:{participantRole:"not_disclosed",scale:"unknown",productionSector:"unknown",...(answers.product?{product:answers.product}:{})},
+        productionStage:answers.productionStage,
+        requestedSupport:answers.requestedSupport,
+        attemptedActions:[],
+        consent:{
+          storeReport:true,
+          contactForFollowUp:$("#field-consent-contact")?.checked===true,
+          useInAnonymizedResearch:$("#field-consent-research")?.checked===true,
+          publishAnonymizedSummary:$("#field-consent-publish")?.checked===true
+        },
+        privacyMode:safetySensitive?"restricted":"tenant_only",
+        safetySensitive,
+        captureChannel:"field_portal"
+      };
+      result=await api("/api/field/signals",{method:"POST",body:JSON.stringify({signalId:state.flow.id,signal})});
+      state.receipt={signalId:result.signal.signalId,intakeId:result.signal.signalId,status:result.signal.status};
+    }else{
+      const body={intakeId:state.flow.id,intakeType:state.flow.type,...state.flow.answers};
+      result=await api("/api/field/intakes",{method:"POST",body:JSON.stringify(body)});
+      state.receipt=result.intake;
+    }
+    removeDraft(state.flow.id);state.flow=null;renderSuccess();
+  }catch(error){
     notify(error.status===403
-      ?"Tu cuenta todavía no tiene permiso para enviar solicitudes. Pide al administrador de tu organización que habilite este acceso."
+      ?"Tu cuenta todavía no tiene permiso para enviar este reporte. Pide al administrador de tu organización que habilite este acceso."
       :error.message||"No se pudo enviar. Tu información sigue guardada en este teléfono.",true);
-    if (button) { button.disabled=false; button.textContent="Intentar enviar otra vez"; }
-  } finally { state.busy=false; }
+    if(button){button.disabled=false;button.textContent="Intentar enviar otra vez";}
+  }finally{state.busy=false;}
 }
 function renderSuccess() {
   root.innerHTML=
     '<main class="field-page"><header class="field-top"><span class="field-brand"><span class="field-mark">N.</span><span><strong>NODALTRA</strong><small>AYUDA PARA EL CAMPO</small></span></span></header>'+
     '<section class="field-card field-success"><div class="field-success-mark">✓</div><span class="field-kicker">INFORMACIÓN RECIBIDA</span><h1>Listo. Ya llegó tu solicitud.</h1>'+
     '<p>El equipo de tu organización puede revisar la información y dar seguimiento contigo.</p>'+
-    '<div class="field-receipt"><span>Folio de recepción</span><strong>'+esc(String(state.receipt?.intakeId||"").slice(0,8).toUpperCase())+'</strong><small>Estado: Recibido</small></div>'+
+    '<div class="field-receipt"><span>Folio de recepción</span><strong>'+esc(String(state.receipt?.intakeId||state.receipt?.signalId||"").slice(0,8).toUpperCase())+'</strong><small>Estado: Recibido</small></div>'+
     '<p class="field-small">Esto no significa que ya exista un comprador, una venta o un transporte confirmado. Te avisaremos cuando el equipo tenga una respuesta.</p>'+
     '<button class="field-button field-button-primary" data-action="home" type="button">Volver al inicio</button></section>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
