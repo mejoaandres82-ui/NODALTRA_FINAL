@@ -332,7 +332,7 @@ api.post("/cases/:caseId/status",async ctx => {
     if(!transitions[current.status]?.includes(status)) fail("INVALID_CASE_TRANSITION","La transición del caso no está permitida.",422);
     if(status==="resolved"){
       const [assessment,openWork]=await Promise.all([
-        client.query("SELECT 1 FROM public.nodaltra_problem_evolution_assessments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 LIMIT 1",[auth.tenantId,auth.locationId,caseId]),
+        client.query("SELECT 1 FROM public.nodaltra_problem_evolution_assessments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND observed_direction IN ('improving','stable') AND confidence IN ('high','medium') LIMIT 1",[auth.tenantId,auth.locationId,caseId]),
         client.query("SELECT (SELECT count(*) FROM public.nodaltra_problem_interventions WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND status IN ('proposed','approved','in_progress','blocked')) + (SELECT count(*) FROM public.nodaltra_problem_intervention_tasks WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND status IN ('pending','in_progress','blocked')) AS pending",[auth.tenantId,auth.locationId,caseId])
       ]);
       if(!assessment.rowCount || Number(openWork.rows[0].pending)>0) fail("CASE_NOT_READY_TO_RESOLVE","Para resolver el caso debe existir una evaluación de evolución y no debe quedar trabajo activo o bloqueado.",409);
@@ -440,7 +440,7 @@ api.post("/cases/:caseId/evaluations",async ctx => {
     let loop=null;
     if(feedbackLoopCode){
       loop=model.feedbackLoops.find(item=>item.code===feedbackLoopCode);
-      if(!loop) fail("UNKNOWN_FEEDBACK_LOOP","El ciclo de retroalimentación no existe en la versión activa.",422);
+      if(!loop) fail("UNKNOWN_FEEDBACK_LOOP","El ciclo de retroalimentación no existe en la versión causal de estas mediciones.",422);
     }
     const assessmentId=randomUUID();
     await client.query(
