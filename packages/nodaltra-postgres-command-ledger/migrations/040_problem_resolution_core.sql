@@ -245,9 +245,9 @@ BEGIN
   IF actor IS NULL OR NEW.updated_by IS DISTINCT FROM actor THEN
     RAISE EXCEPTION 'Task updates must be attributed to the authenticated actor' USING ERRCODE='42501';
   END IF;
-  IF ROW(NEW.tenant_id,NEW.location_id,NEW.problem_case_id,NEW.intervention_id,NEW.task_id,NEW.title,NEW.description,NEW.created_by,NEW.created_at)
+  IF ROW(NEW.tenant_id,NEW.location_id,NEW.problem_case_id,NEW.intervention_id,NEW.task_id,NEW.title,NEW.description,NEW.assigned_to,NEW.due_at,NEW.created_by,NEW.created_at)
      IS DISTINCT FROM
-     ROW(OLD.tenant_id,OLD.location_id,OLD.problem_case_id,OLD.intervention_id,OLD.task_id,OLD.title,OLD.description,OLD.created_by,OLD.created_at) THEN
+     ROW(OLD.tenant_id,OLD.location_id,OLD.problem_case_id,OLD.intervention_id,OLD.task_id,OLD.title,OLD.description,OLD.assigned_to,OLD.due_at,OLD.created_by,OLD.created_at) THEN
     RAISE EXCEPTION 'Task definition is immutable; create a new task to change its terms' USING ERRCODE='55000';
   END IF;
   IF NEW.status IS NOT DISTINCT FROM OLD.status AND
