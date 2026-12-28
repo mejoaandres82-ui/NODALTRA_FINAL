@@ -396,7 +396,7 @@ const PRODUCER_SIGNAL_LIST_SQL =
   "s.participant_role AS \"participantRole\",s.participant_scale AS \"participantScale\","+
   "s.production_sector AS \"productionSector\",s.product,s.production_stage AS \"productionStage\","+
   "s.impact,s.attempted_actions AS \"attemptedActions\",s.requested_support AS \"requestedSupport\","+
-  "s.privacy_mode AS \"privacyMode\",s.safety_sensitive AS \"safetySensitive\","+
+  "s.privacy_mode AS \"privacyMode\",s.safety_sensitive AS \"safetySensitive\",CASE WHEN s.consent->>'contactForFollowUp'='true' THEN s.follow_up_email ELSE NULL END AS \"followUpEmail\","+
   "COALESCE(e.status,'received') AS status,COALESCE(e.public_message,'') AS \"latestPublicMessage\","+
   "s.created_at AS \"createdAt\",COALESCE(e.created_at,s.created_at) AS \"updatedAt\" "+
   "FROM public.nodaltra_producer_signals s LEFT JOIN LATERAL ("+
@@ -408,14 +408,14 @@ app.post("/api/field/signals", async context => {
   const env = context.env || {};
   requireOrigin(context, env);
   const user = await requireUser(context, env);
-  await requireVerifiedEmail(context, env, user);
+  const verifiedEmail = await requireVerifiedEmail(context, env, user);
   const body = ensureBodyObject(await readJson(context, 16 * 1024));
   const request = normalizeProducerSignalRequest(body);
   const saved = await withAuthorizedScope(
     env,user,scopeHeaders(context),"field.intake.submit",
     (client, authorization) => storeProducerSignal(client,{
       tenantId:authorization.tenantId,locationId:authorization.locationId,
-      userId:user.userId,request
+      userId:user.userId,contactEmail:verifiedEmail,request
     })
   );
   return context.json({ok:true,signal:saved},saved.duplicate?200:201);
