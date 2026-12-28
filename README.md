@@ -37,6 +37,12 @@ El Preview de Cloudflare es manual y aislado; no promueve una versión a producc
 - [Inteligencia pecuaria](docs/NODALTRA_AGRO_LIVESTOCK_INTELLIGENCE.md)
 - [Canal de datos agropecuarios](docs/NODALTRA_AGRO_LIVESTOCK_DATA_PIPELINE.md)
 - [Red económica B2B](docs/NODALTRA_ECONOMIC_NETWORK.md)
+- [Modelo de dominio NODALTRA Agro OS](docs/NODALTRA_AGRO_OS_DOMAIN_MODEL.md)
+- [Flujos operativos Agro OS](docs/NODALTRA_AGRO_OS_WORKFLOWS.md)
+- [Arquitectura de producto Agro OS](docs/NODALTRA_AGRO_OS_PRODUCT_ARCHITECTURE.md)
+- [Arquitectura técnica Agro OS](docs/NODALTRA_AGRO_OS_TECHNICAL_ARCHITECTURE.md)
+- [Modelo de voz del productor y evidencia](docs/NODALTRA_PRODUCER_VOICE_EVIDENCE_MODEL.md)
+- [Contratos Producer Evidence](packages/nodaltra-producer-evidence/README.md)
 
 ## Accountant: límites de confianza y datos
 
