@@ -69,6 +69,7 @@ export async function runMigrations(pool,{appRole=null}={}){
     'nodaltra_flow_events','nodaltra_flow_run_refs',
     'nodaltra_problem_model_versions','nodaltra_problem_case_events',
     'nodaltra_problem_observations','nodaltra_problem_intervention_events',
+    'nodaltra_problem_intervention_task_events',
     'nodaltra_problem_evolution_assessments'
    ]);
    for(const row of tables.rows){
