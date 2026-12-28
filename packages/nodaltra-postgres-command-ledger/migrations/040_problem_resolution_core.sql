@@ -295,7 +295,7 @@ BEGIN
     tenant_id,location_id,problem_case_id,intervention_id,task_id,event_sequence,event_type,actor_id,summary,metadata
   ) VALUES (
     NEW.tenant_id,NEW.location_id,NEW.problem_case_id,NEW.intervention_id,NEW.task_id,next_sequence,
-    CASE WHEN TG_OP='INSERT' THEN 'created' WHEN NEW.status='in_progress' THEN 'started' ELSE NEW.status END,
+    CASE WHEN TG_OP='INSERT' THEN 'created' WHEN NEW.status='in_progress' THEN 'started' WHEN NEW.status='pending' THEN 'reopened' ELSE NEW.status END,
     COALESCE(NULLIF(current_setting('app.user_id',true),''),NEW.updated_by),
     CASE WHEN TG_OP='INSERT' THEN 'Tarea creada.' ELSE 'Estado de tarea: '||NEW.status||'.' END,
     jsonb_build_object('status',NEW.status,'assignedTo',NEW.assigned_to,'dueAt',NEW.due_at)
