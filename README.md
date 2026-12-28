@@ -52,6 +52,17 @@ Comandos principales:
 - Accountant Portal: instalar dependencias, npm run typecheck y npm run build desde products/accountant-os/apps/portal.
 - Accountant PostgreSQL: consultar el job accountant-postgres del workflow raíz para migraciones y pruebas aisladas.
 
+## NODALTRA Agro Operations
+
+La plataforma Agro digitaliza unidades productivas, ciclos, lotes, mermas, control de calidad, trazabilidad, operación pecuaria, oferta/demanda B2B, reservas y despachos. El runtime autenticado expone la red bajo `/api/agro/network`, con control de tenant/sucursal, permisos RBAC, RLS/FORCE RLS y reservas transaccionales vinculadas al ciclo B2B existente.
+
+Documentación operativa:
+- [Workspace Agro UX: módulos y mapa de conexiones](docs/NODALTRA_AGRO_WORKSPACE_UX.md)
+- [Arquitectura de plataforma Agro](docs/NODALTRA_AGRO_PLATFORM_ARCHITECTURE.md)
+- [Red de productores, compradores y cadena de suministro](docs/NODALTRA_AGRO_PRODUCER_BUYER_NETWORK.md)
+
+La integración actual agrega las migraciones versionadas 036–039 después de las migraciones 001–035 ya existentes. **No se han aplicado esas migraciones a producción ni se ha desplegado el Worker**; el release requiere pruebas en staging con dos tenants, backup verificado y autorización independiente. La vertical Restaurant OS permanece bloqueada.
+
 ## Alcance excluido
 
 La vertical de restaurantes/Restaurant OS permanece fuera del alcance activo de NODALTRA y no debe desplegarse, demostrarse ni incluirse en propuestas comerciales. Los artefactos históricos de Koffein se conservan por compatibilidad y trazabilidad; el README anterior está archivado en docs/archive/KOFFEIN_README_PRE_NODALTRA_CONSOLIDATION.md.
