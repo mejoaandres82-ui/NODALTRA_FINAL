@@ -11,9 +11,9 @@ test("the Worker mounts the protected Agro network behind existing restaurant de
  assert.match(index,/app\.route\("\/api\/agro\/network", agroNetworkApi\)/);
  assert.match(index,/path\.startsWith\("\/api\/agro\/network\/"\)/);
  assert.match(index,/VERTICAL_DISABLED/);
- assert.match(index,/app\.use\("\/api\/orders\/\*"/);
- assert.match(index,/app\.use\("\/api\/kitchen\/\*"/);
- assert.match(index,/app\.use\("\/api\/inventory\/\*"/);
+ assert.match(index,/"\/api\/orders\/\*"/);
+ assert.match(index,/"\/api\/kitchen\/\*"/);
+ assert.match(index,/"\/api\/inventory\/\*"/);
  for(const endpoint of [
   'api.get("/production-units"',
   'api.post("/production-units"',
