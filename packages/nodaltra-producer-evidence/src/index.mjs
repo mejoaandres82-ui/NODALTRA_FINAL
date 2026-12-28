@@ -84,6 +84,7 @@ function isoDateTime(value, field) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) {
     fail("INVALID_DATETIME", field + " debe ser una fecha y hora ISO 8601.");
   }
+  isoDate(value.slice(0, 10), field);
   return new Date(value).toISOString();
 }
 
