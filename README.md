@@ -37,6 +37,11 @@ El Preview de Cloudflare es manual y aislado; no promueve una versión a producc
 - [Inteligencia pecuaria](docs/NODALTRA_AGRO_LIVESTOCK_INTELLIGENCE.md)
 - [Canal de datos agropecuarios](docs/NODALTRA_AGRO_LIVESTOCK_DATA_PIPELINE.md)
 - [Red económica B2B](docs/NODALTRA_ECONOMIC_NETWORK.md)
+- [NODALTRA Acompaña: experiencia guiada para productores](docs/NODALTRA_ACOMPANA_SPEC.md)
+- [Arquitectura de agentes y permisos](docs/NODALTRA_AGENT_ARCHITECTURE.md)
+- [Problem Resolution Core](docs/NODALTRA_PROBLEM_RESOLUTION_CORE.md)
+- [Modelo de voz del productor y evidencia](docs/NODALTRA_PRODUCER_VOICE_EVIDENCE_MODEL.md)
+- [Contratos Producer Evidence](packages/nodaltra-producer-evidence/README.md)
 - [Modelo de dominio NODALTRA Agro OS](docs/NODALTRA_AGRO_OS_DOMAIN_MODEL.md)
 - [Flujos operativos Agro OS](docs/NODALTRA_AGRO_OS_WORKFLOWS.md)
 - [Arquitectura de producto Agro OS](docs/NODALTRA_AGRO_OS_PRODUCT_ARCHITECTURE.md)
@@ -67,7 +72,7 @@ Documentación operativa:
 - [Arquitectura de plataforma Agro](docs/NODALTRA_AGRO_PLATFORM_ARCHITECTURE.md)
 - [Red de productores, compradores y cadena de suministro](docs/NODALTRA_AGRO_PRODUCER_BUYER_NETWORK.md)
 
-La integración actual agrega las migraciones versionadas 036–039 después de las migraciones 001–035 ya existentes. **No se han aplicado esas migraciones a producción ni se ha desplegado el Worker**; el release requiere pruebas en staging con dos tenants, backup verificado y autorización independiente. La vertical Restaurant OS permanece bloqueada.
+La integración Agro/B2B en `main` agrega las migraciones 036–039 después de las migraciones 001–035. La siguiente integración en revisión encadena Problem Resolution Core (040), Acompaña (041–042) y Producer Voice/Evidence (043), con captura privada, consentimiento explícito y eventos append-only. **Ninguna de las migraciones 036–043 se declara aplicada a una base activa ni desplegada en el Worker**; el release requiere CI verde, staging aislado, pruebas con dos tenants, backup/restore verificado y autorización independiente. La vertical Restaurant OS permanece bloqueada.
 
 ## Alcance excluido
 
