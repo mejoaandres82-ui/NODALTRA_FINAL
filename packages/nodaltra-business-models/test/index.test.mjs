@@ -58,7 +58,7 @@ test("resuelve productor agrícola con canales y moneda MXN normalizados", () =>
   assert.equal(result.industryCode, "crop_producer");
   assert.equal(result.structureStatus, "implemented");
   assert.deepEqual(result.settings.channels, ["delivery","wholesale"]);
-  assert.deepEqual(result.enabledModules, ["agro_marketplace","agro_production","agro_traceability","b2b_network","identity_access"]);
+  assert.deepEqual(result.enabledModules, ["agro_marketplace","agro_production","agro_traceability","b2b_network","identity_access","logistics_dispatch"]);
 });
 
 test("permite clasificar una organización multi-sucursal sin afirmar que su gestión integral está completa", () => {
