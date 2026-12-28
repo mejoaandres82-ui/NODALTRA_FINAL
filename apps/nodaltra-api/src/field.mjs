@@ -84,7 +84,7 @@ const FLOW_DEFS = {
 };
 const fieldLabels = {
   product:"Producto", quantity:"Cantidad", unit:"Unidad", municipality:"Municipio",
-  state:"Estado", notes:"Detalle", observedOn:"Fecha", originMunicipality:"Municipio de salida",
+  state:"Estado", stateCode:"Estado", issueCode:"Situación", productionStage:"Etapa", requestedSupport:"Apoyo solicitado", notes:"Detalle", observedOn:"Fecha", originMunicipality:"Municipio de salida",
   originState:"Estado de salida", destinationMunicipality:"Municipio de destino",
   destinationState:"Estado de destino", neededOn:"Fecha necesaria", topic:"Tema", details:"Detalle"
 };
