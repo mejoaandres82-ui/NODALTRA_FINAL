@@ -45,3 +45,19 @@ test("the authenticated client exposes only Agro operations, traceability and or
  for(const form of ["agro-unit-form","agro-lot-form","agro-offer-form","agro-demand-form","agro-herd-form","agro-loss-form","agro-quality-form"]) assert.ok(client.includes(form), "Falta formulario "+form);
  assert.match(client,/api\("\/api\/agro\/economic-intelligence\?/);
 });
+
+test("the authenticated Agro interface connects cycle planning, lot linkage, order decisions and dispatch", async () => {
+ const client = await read("../src/client.mjs");
+ const router = await read("../src/agro-network.mjs");
+ assert.match(router,/api\.get\("\/cycles"/);
+ assert.match(router,/api\.post\("\/cycles"/);
+ assert.match(client,/id="agro-cycle-form"/);
+ assert.match(client,/api\("\/api\/agro\/network\/cycles"/);
+ assert.match(client,/name="productionCycleId"/);
+ assert.match(client,/data-agro-order-decision/);
+ assert.match(client,/data-agro-order-status/);
+ assert.match(client,/agro-shipment-form/);
+ assert.match(client,/api\("\/api\/economic\/shipments"/);
+ assert.match(client,/api\("\/api\/agro\/network\/fulfillments"/);
+ assert.match(client,/data-agro-fulfillment-status/);
+});
