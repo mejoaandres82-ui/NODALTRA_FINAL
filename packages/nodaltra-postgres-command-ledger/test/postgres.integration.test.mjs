@@ -300,6 +300,17 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       [problemCaseA]
     );
     assert.deepEqual(taskFlow.rows.map(row=>row.stage_key),['case_created','task_created','task_status_changed']);
+    const taskDefinitionClient=await app.connect();
+    try{
+      await taskDefinitionClient.query("BEGIN");
+      await taskDefinitionClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userB]);
+      await assert.rejects(
+        taskDefinitionClient.query("UPDATE nodaltra_problem_intervention_tasks SET assigned_to=$1,updated_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$3",[userA,userB,taskId]),
+        /Task definition is immutable/
+      );
+      await taskDefinitionClient.query("ROLLBACK");
+    }catch(error){try{await taskDefinitionClient.query("ROLLBACK");}catch{}throw error;}
+    finally{taskDefinitionClient.release();}
 
     await admin.query(
       "INSERT INTO nodaltra_supplier_accounts(tenant_id,location_id,supplier_id,display_name,status,verification_status,created_by) VALUES ('tenant-a','location-a','88888888-8888-4888-8888-888888888888','Supplier A','active','pending',$1)",
