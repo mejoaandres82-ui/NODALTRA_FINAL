@@ -42,6 +42,12 @@ test("normalizes a private producer report with a valid UUID and no personal ide
   assert.equal("phone" in request.signal, false);
 });
 
+test("rejects undeclared top-level fields instead of persisting ungoverned metadata", () => {
+  const input = valid();
+  input.email = "person@example.com";
+  assert.throws(() => normalizeProducerSignalRequest(input), { code: "UNKNOWN_BODY_FIELD" });
+});
+
 test("rejects a non-UUID report identifier and missing consent", () => {
   const input = valid();
   input.signalId = "bad";
