@@ -307,7 +307,7 @@ app.post("/api/agents/assist", async context => {
     }
     if (name === "get_public_buyer_demand") {
       return withAuthorizedScope(env,user,scope,"agro.public_demand.read",async client=>{
-        const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+        const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-PUE";
         if (!/^MX-[A-Z]{3}$/.test(stateCode)) return {ok:false,message:"La clave geográfica no es válida."};
         const search=typeof args.query==="string"?args.query.trim().slice(0,100):"";
         const categories=new Set(["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"]);
@@ -333,7 +333,7 @@ app.post("/api/agents/assist", async context => {
     }
     if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
       const permission=permissions.has("agro.reference.read")?"agro.reference.read":"operations.read";
-      const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-QRO";
+      const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-PUE";
       if (!/^MX-[A-Z]{3}$/.test(stateCode)) return { ok:false, message:"La clave geográfica no es válida." };
       return withAuthorizedScope(env,user,scope,permission,async client=>{
         if (name === "get_agro_economic_reference") {
