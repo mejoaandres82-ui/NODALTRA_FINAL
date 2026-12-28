@@ -745,11 +745,10 @@ app.post("/api/platform/bootstrap", async context => {
   const roleId = randomUUID();
   const bindingId = randomUUID();
   const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "field.sensitive.read", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
+    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "field.sensitive.read", "agro.reference.read", "agro.public_demand.read", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
     { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "field.intake.submit", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
     { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
     { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
-    { roleId: randomUUID(), code: "producer", name: "Productor", permissions: ["field.intake.submit", "agro.reference.read", "agro.public_demand.read"] }
   ];
   await withTransaction(getPool(context.env || {}), async client => {
     await client.query("SELECT set_config('app.user_id',$1,true)", [user.userId]);
@@ -776,6 +775,16 @@ app.post("/api/platform/bootstrap", async context => {
           [tenantId,role.roleId,code]
         );
       }
+    }
+    const producerRole=await client.query(
+      "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES($1,$2,'producer','Productor',true) ON CONFLICT (tenant_id,code) DO UPDATE SET name=EXCLUDED.name RETURNING role_id",
+      [tenantId,randomUUID()]
+    );
+    for(const permission of ["field.intake.submit","agro.reference.read","agro.public_demand.read"]){
+      await client.query(
+        "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+        [tenantId,producerRole.rows[0].role_id,permission]
+      );
     }
     await client.query(
       "INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES($1,$2,$3,$4,'tenant','*')",
