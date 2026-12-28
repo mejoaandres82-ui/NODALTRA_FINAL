@@ -217,7 +217,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       ]
     };
     const causalJson=JSON.stringify(causalModel);
-    const causalHash=createHash('sha256').update(JSON.stringify(causalModel,Object.keys(causalModel).sort())).digest('hex');
     const problemCaseA='aaaaaaaa-1111-4111-8111-111111111111';
     const problemCaseB='bbbbbbbb-2222-4222-8222-222222222222';
     const modelVersionA='cccccccc-3333-4333-8333-333333333333';
