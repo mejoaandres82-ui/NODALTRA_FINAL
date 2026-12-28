@@ -77,6 +77,38 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       flow_read:true,flow_insert:true,flow_update:false,
       refs_read:true,refs_insert:true,refs_update:false
     }, 'flow projections and random identifier mappings are tenant-isolated append-only runtime tables');
+    const problemPrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','SELECT') AS cases_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','INSERT') AS cases_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','UPDATE') AS cases_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_model_versions','INSERT') AS models_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_model_versions','UPDATE') AS models_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_observations','INSERT') AS observations_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_observations','UPDATE') AS observations_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_interventions','UPDATE') AS interventions_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','INSERT') AS assessments_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','UPDATE') AS assessments_update
+    `);
+    assert.deepEqual(problemPrivileges.rows[0], {
+      cases_read:true,cases_insert:true,cases_update:true,
+      models_insert:true,models_update:false,
+      observations_insert:true,observations_update:false,
+      interventions_update:true,
+      assessments_insert:true,assessments_update:false
+    }, 'problem resolution keeps editable case/intervention state separate from immutable model, observation and assessment evidence');
+
+    const problemRls = await admin.query(`
+      SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relname=ANY($1)
+    `,[['nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments']]);
+    assert.equal(problemRls.rowCount,7,'all problem-resolution tables exist');
+    for(const row of problemRls.rows){
+      assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
+      assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
+    }
+
     const publicViews = await admin.query(`
       SELECT c.relname, COALESCE(array_to_string(c.reloptions, ','), '') AS options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -147,7 +179,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
