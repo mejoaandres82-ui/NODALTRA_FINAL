@@ -404,7 +404,7 @@ function renderReview() {
     ? '<div class="field-consent-stack"><label class="field-consent"><input id="field-consent-store" type="checkbox"><span>Autorizo guardar este reporte para que el equipo autorizado de mi organización pueda revisarlo.</span></label>'+
       '<label class="field-consent"><input id="field-consent-contact" type="checkbox"><span>Autorizo que me contacten para dar seguimiento. (Opcional)</span></label>'+
       '<label class="field-consent"><input id="field-consent-research" type="checkbox"><span>Autorizo que mi reporte se use en análisis estadístico anónimo. (Opcional)</span></label>'+
-      (securityIssue?'<p class="field-small">Por tratarse de un tema de seguridad, el reporte tendrá acceso restringido y no se publicará.</p>':'<label class="field-consent"><input id="field-consent-publish" type="checkbox"><span>Autorizo que se publique un resumen anónimo, solo si también acepto el análisis estadístico anónimo. (Opcional)</span></label>')+
+      (securityIssue?'<p class="field-small">Por tratarse de un tema de seguridad, el reporte tendrá acceso restringido y no se publicará.</p>':'<label class="field-consent"><input id="field-consent-publish" type="checkbox"><span>Autorizo que mi reporte pueda considerarse para un resumen estadístico anónimo, sujeto a revisión. Esto no lo publica ni comparte automáticamente. (Opcional)</span></label>')+
       '</div>'
     : '<label class="field-consent"><input id="field-consent" type="checkbox"><span>Autorizo enviar la información anterior, junto con el nombre y correo de mi cuenta, al equipo de mi organización en NODALTRA para que pueda dar seguimiento a mi solicitud.</span></label>';
   root.innerHTML=
