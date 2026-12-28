@@ -244,6 +244,20 @@ async function loadMyIntakes() {
   const current=$("#field-my-intakes");
   if(current)current.innerHTML=myIntakesMarkup();
 }
+async function loadMySignals() {
+  const node=$("#field-my-signals");
+  if(!node)return;
+  try{
+    const result=await api("/api/field/my-signals");
+    const labels={received:"Recibido",reviewed:"Revisado",referred:"Canalizado",closed:"Cerrado"};
+    const items=result.signals||[];
+    node.innerHTML=items.length
+      ? '<h3 class="field-small">Mis reportes de problemas</h3>'+items.map(item=>'<article class="field-request-card"><div><strong>'+esc(item.summary)+'</strong><small>Folio '+esc(String(item.signalId).slice(0,8).toUpperCase())+' · '+new Date(item.createdAt).toLocaleDateString("es-MX")+'</small></div><span class="field-request-status '+esc(item.status)+'">'+esc(labels[item.status]||item.status)+'</span>'+(item.latestPublicMessage?'<p>'+esc(item.latestPublicMessage)+'</p>':'')+'</article>').join("")
+      : '<p class="field-small">Todavía no has enviado reportes de problemas.</p>';
+  }catch{
+    node.innerHTML='<p class="field-small">No pudimos consultar tus reportes en este momento.</p>';
+  }
+}
 async function askAgent(message=null) {
   const input=$("#field-agent-input");
   const text=String(message??input?.value??"").trim();
@@ -302,13 +316,15 @@ function renderHome() {
     '<button class="field-action-card" data-flow="sale_request" type="button"><span class="field-action-icon">🌾</span><strong>Quiero vender</strong><span>Mi cosecha o mis productos.</span></button>'+
     '<button class="field-action-card" data-flow="production_record" type="button"><span class="field-action-icon">🧺</span><strong>Registrar producción</strong><span>Anotar cuánto produje.</span></button>'+
     '<button class="field-action-card" data-flow="transport_request" type="button"><span class="field-action-icon">🚚</span><strong>Necesito transporte</strong><span>Mover mis productos.</span></button>'+
-    '<button class="field-action-card" data-flow="support_request" type="button"><span class="field-action-icon">🤝</span><strong>Necesito ayuda</strong><span>Algo no me queda claro.</span></button></div></section>'+
-    '<section class="field-section"><h2>Mis solicitudes</h2><div id="field-my-intakes" class="field-my-requests">'+myIntakesMarkup()+'</div></section>'+
+    '<button class="field-action-card" data-flow="support_request" type="button"><span class="field-action-icon">🤝</span><strong>Necesito ayuda</strong><span>Algo no me queda claro.</span></button>'+
+    '<button class="field-action-card" data-flow="problem_report" type="button"><span class="field-action-icon">📝</span><strong>Reportar un problema</strong><span>Compartir una dificultad que estoy viviendo.</span></button></div></section>'+
+    '<section class="field-section"><h2>Mis solicitudes</h2><div id="field-my-intakes" class="field-my-requests">'+myIntakesMarkup()+'</div><div id="field-my-signals" class="field-my-requests"></div></section>'+
      (drafts.length?'<section class="field-section"><h2>Lo que dejaste pendiente</h2><p class="field-small">Estos borradores están guardados en este teléfono.</p><div class="field-drafts">'+drafts.map(item=>'<article class="field-draft"><div><strong>'+esc(FLOW_DEFS[item.type]?.title||"Borrador")+'</strong><small>Guardado '+new Date(item.updatedAt).toLocaleDateString("es-MX")+'</small></div><button class="field-button field-button-secondary" data-resume="'+esc(item.id)+'" type="button">Continuar</button></article>').join("")+'</div><p class="field-small">En un teléfono compartido, otras personas que puedan abrirlo también podrían ver estos borradores.</p></section>':'')+
     '<footer class="field-footer"><span>'+esc(state.scope.tenantName)+' · '+esc(state.scope.locationName)+'</span><button data-action="logout" type="button">Salir de mi cuenta</button></footer>'+
     '<button class="field-help-fab" data-action="help" type="button">Necesito ayuda</button>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
   loadMyIntakes();
+  loadMySignals();
 }
 function currentStep() {
   const definition=FLOW_DEFS[state.flow.type];
