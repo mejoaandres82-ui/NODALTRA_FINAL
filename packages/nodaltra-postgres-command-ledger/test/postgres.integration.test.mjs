@@ -339,6 +339,64 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+        const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
+    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
+    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a',$1,'manager','Manager',true)",[reviewerRole]);
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'team.manage'),('tenant-a',$1,'field.intake.submit')",[reviewerRole]);
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
+
+    const signalNormal='abababab-abab-4bab-8bab-abababababab';
+    const signalRestricted='bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
+    const consentNormal=JSON.stringify({storeReport:true,contactForFollowUp:true,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
+    const consentRestricted=JSON.stringify({storeReport:true,contactForFollowUp:false,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
+    const signalSql="INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,product,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) VALUES "+
+      "('tenant-a','location-a',$1,$3,'buyer_unavailable','commercial','No encuentro comprador','No encuentro comprador para mi cosecha.','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','maíz','marketing','[]'::jsonb,'find_buyer',$4::jsonb,'tenant_only',false,'field_portal',repeat('a',64)),"+
+      "('tenant-a','location-a',$2,$3,'insecurity_or_extortion','security','Reporte de seguridad','Reporte privado de seguridad.','2026-12-28T10:05:00Z','MX-PUE','Tecamachalco','farmer','small','crop',NULL,'production','[]'::jsonb,'report_problem',$5::jsonb,'restricted',true,'field_portal',repeat('b',64))";
+    await admin.query(signalSql,[signalNormal,signalRestricted,userA,consentNormal,consentRestricted]);
+    const normalSignalEvent='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const restrictedSignalEvent='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    await admin.query("INSERT INTO nodaltra_producer_signal_events(tenant_id,location_id,event_id,signal_id,event_sequence,status,public_message,created_by) VALUES ('tenant-a','location-a',$1,$3,1,'reviewed','Estamos revisándolo.',$5),('tenant-a','location-a',$2,$4,1,'reviewed','Mensaje privado.',$5)",[normalSignalEvent,restrictedSignalEvent,signalNormal,signalRestricted,userA]);
+
+    const reviewerClient=await app.connect();
+    try{
+      await reviewerClient.query("BEGIN");
+      await reviewerClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[reviewerId]);
+      const reviewerSignals=await reviewerClient.query("SELECT signal_id,privacy_mode FROM nodaltra_producer_signals ORDER BY signal_id");
+      assert.deepEqual(reviewerSignals.rows,[{signal_id:signalNormal,privacy_mode:'tenant_only'}],"A scoped reviewer can read ordinary producer reports but not safety-sensitive reports.");
+      const reviewerEvents=await reviewerClient.query("SELECT signal_id FROM nodaltra_producer_signal_events ORDER BY signal_id");
+      assert.deepEqual(reviewerEvents.rows,[{signal_id:signalNormal}],"Safety-sensitive report messages are also restricted.");
+      await reviewerClient.query("ROLLBACK");
+    }catch(error){try{await reviewerClient.query("ROLLBACK");}catch{}throw error;}
+    finally{reviewerClient.release();}
+
+    const producerOwnerClient=await app.connect();
+    try{
+      await producerOwnerClient.query("BEGIN");
+      await producerOwnerClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+      const ownerSignals=await producerOwnerClient.query("SELECT signal_id FROM nodaltra_producer_signals ORDER BY signal_id");
+      assert.deepEqual(ownerSignals.rows,[{signal_id:signalNormal},{signal_id:signalRestricted}]);
+      await producerOwnerClient.query("ROLLBACK");
+    }catch(error){try{await producerOwnerClient.query("ROLLBACK");}catch{}throw error;}
+    finally{producerOwnerClient.release();}
+
+    const otherTenantSignalClient=await app.connect();
+    try{
+      await otherTenantSignalClient.query("BEGIN");
+      await otherTenantSignalClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",[userB]);
+      const invisibleSignals=await otherTenantSignalClient.query("SELECT signal_id FROM nodaltra_producer_signals");
+      assert.equal(invisibleSignals.rowCount,0,"Another tenant cannot read producer reports.");
+      await otherTenantSignalClient.query("ROLLBACK");
+    }catch(error){try{await otherTenantSignalClient.query("ROLLBACK");}catch{}throw error;}
+    finally{otherTenantSignalClient.release();}
+
+    const producerEvidencePrivileges=await admin.query("SELECT has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','SELECT') AS signals_read,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','INSERT') AS signals_insert,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','UPDATE') AS signals_update,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','DELETE') AS signals_delete,has_table_privilege('nodaltra_app','public.nodaltra_producer_signal_events','INSERT') AS events_insert,has_table_privilege('nodaltra_app','public.nodaltra_producer_signal_events','UPDATE') AS events_update");
+    assert.deepEqual(producerEvidencePrivileges.rows[0],{signals_read:true,signals_insert:true,signals_update:false,signals_delete:false,events_insert:true,events_update:false});
+    await assert.rejects(()=>admin.query("UPDATE nodaltra_producer_signals SET summary='tampered' WHERE signal_id=$1",[signalNormal]),error=>error.code==='55000');
+    await assert.rejects(()=>admin.query("DELETE FROM nodaltra_producer_signal_events WHERE event_id=$1",[normalSignalEvent]),error=>error.code==='55000');
+
     const inviteToken = 'Z'.repeat(43);
     const inviteTokenHash = createHash('sha256').update(inviteToken).digest('hex');
     await admin.query("INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at) VALUES ('tenant-a','77777777-7777-4777-8777-777777777777','new@example.com',$1,'33333333-3333-4333-8333-333333333333','location','location-a',$2,now()+interval '7 days')",[inviteTokenHash,userA]);
