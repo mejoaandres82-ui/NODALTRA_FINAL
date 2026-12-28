@@ -339,7 +339,11 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
-        const intakeId='abababab-1111-4111-8111-abababababab';
+        const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
+    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
+    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
+    const intakeId='abababab-1111-4111-8111-abababababab';
     const intakeEventId='abababab-2222-4222-8222-abababababab';
     await admin.query(
       "INSERT INTO nodaltra_field_intakes(tenant_id,location_id,intake_id,created_by,created_by_email,created_by_name,intake_type,payload) VALUES ('tenant-a','location-a',$1,$2,'producer@example.com','Producer','sale_request',$3::jsonb)",
@@ -352,7 +356,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const intakeReviewer=await app.connect();
     try{
       await intakeReviewer.query("BEGIN");
-      await intakeReviewer.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userC]);
+      await intakeReviewer.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[reviewerId]);
       assert.equal((await intakeReviewer.query("SELECT intake_id FROM nodaltra_field_intakes")).rowCount,1,"team manager can read requests in authorized scope");
       assert.equal((await intakeReviewer.query("SELECT event_id FROM nodaltra_field_intake_events")).rowCount,1,"team manager can read the producer-visible status event");
       await intakeReviewer.query("ROLLBACK");
@@ -374,10 +378,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await assert.rejects(()=>admin.query("UPDATE nodaltra_field_intakes SET payload='{}'::jsonb WHERE intake_id=$1",[intakeId]),error=>error.code==='55000');
     await assert.rejects(()=>admin.query("DELETE FROM nodaltra_field_intake_events WHERE event_id=$1",[intakeEventId]),error=>error.code==='55000');
 
-    const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
-    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
-    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
-    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
     await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a',$1,'manager','Manager',true)",[reviewerRole]);
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'team.manage'),('tenant-a',$1,'field.intake.submit')",[reviewerRole]);
