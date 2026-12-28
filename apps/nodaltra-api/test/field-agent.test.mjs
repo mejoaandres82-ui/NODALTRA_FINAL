@@ -26,6 +26,7 @@ test("fallback distingue logística, producción y solicitud de ayuda", () => {
   assert.equal(fallbackFieldAssistant("Quiero registrar mi producción").suggestedFlow,"production_record");
   assert.equal(fallbackFieldAssistant("No entiendo cómo usar esto").suggestedFlow,"support_request");
   assert.equal(fallbackFieldAssistant("No encuentro comprador para mi maíz").suggestedFlow,"problem_report");
+  assert.equal(fallbackFieldAssistant("No encuentro comprador para mi maíz").suggestedFlow,"problem_report");
 });
 
 test("expone únicamente herramientas de dominio declaradas", () => {
