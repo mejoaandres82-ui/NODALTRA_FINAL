@@ -97,7 +97,7 @@ Estos estados se observaron el 28 de diciembre de 2026. Deben volver a consultar
 - Base: `feat/nodaltra-agro-os-foundation-20261228`, que contiene el modelo de dominio y el paquete `@nodaltra/producer-evidence`.
 - Incluye el paquete y API de Problem Resolution Core (migration 040), portados sobre main actual.
 - Acompaña se porta sobre el runtime actual; sus migraciones se renumeran 041–042 para no colisionar con 034–035 ya integradas.
-- Producer Voice/Evidence agrega migration 043 con reportes privados de productor, consentimiento diferenciado, control tenant/location, restricción especial de seguridad y eventos append-only.
+- Producer Voice/Evidence agrega migration 043 con reportes privados de productor, consentimiento diferenciado, correo de contacto separado cuando se autoriza, control tenant/location, restricción especial de seguridad y eventos append-only. La publicación anónima y los envíos automáticos no se implementan en esta etapa.
 - El portal `/campo` incorpora el reporte guiado de problemas; el panel de organización incorpora una bandeja de solicitudes y señales de campo.
 - El asistente mantiene fallback determinista y permite sugerir los cinco flujos; Workers AI no se considera activo ni se habilita en esta rama.
 - La revisión PostgreSQL agrega casos para privacidad por tenant, ubicación y sensibilidad de seguridad.
