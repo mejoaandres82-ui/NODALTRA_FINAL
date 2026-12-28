@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
+const read=path=>readFile(fileURLToPath(new URL(path,import.meta.url)),"utf8");
+
+test("the Worker mounts the protected Agro network behind existing restaurant deny rules",async()=>{
+ const [index,router]=await Promise.all([read("../src/index.mjs"),read("../src/agro-network.mjs")]);
+ assert.match(index,/import agroNetworkApi from "\.\/agro-network\.mjs"/);
+ assert.match(index,/app\.route\("\/api\/agro\/network", agroNetworkApi\)/);
+ assert.match(index,/path\.startsWith\("\/api\/agro\/network\/"\)/);
+ assert.match(index,/VERTICAL_DISABLED/);
+ assert.match(index,/app\.use\("\/api\/orders\/\*"/);
+ assert.match(index,/app\.use\("\/api\/kitchen\/\*"/);
+ assert.match(index,/app\.use\("\/api\/inventory\/\*"/);
+ for(const endpoint of [
+  'api.get("/production-units"',
+  'api.post("/production-units"',
+  'api.post("/cycles"',
+  'api.post("/lots"',
+  'api.post("/lots/:lotId/losses"',
+  'api.post("/lots/:lotId/quality-checks"',
+  'api.post("/offers"',
+  'api.post("/demand"',
+  'api.get("/demand/:demandId/matches"',
+  'api.post("/matches/:matchId/order"',
+  'api.get("/herds"',
+  'api.post("/herds/:herdId/health"'
+ ]) assert.ok(router.includes(endpoint), "Falta endpoint "+endpoint);
+ assert.match(router,/authorizeScope/);
+ assert.match(router,/assertBusinessModelModule/);
+ assert.match(router,/requireOrigin/);
+});
+
+test("the authenticated client exposes only Agro operations, traceability and organization controls",async()=>{
+ const client=await read("../src/client.mjs");
+ const start=client.indexOf("function renderShell(){"),end=client.indexOf("function businessModelModuleMarkup",start);
+ assert.ok(start>=0&&end>start);
+ const nav=client.slice(start,end);
+ assert.match(nav,/agro-network/);
+ assert.match(nav,/agro-market/);
+ assert.match(nav,/Flujos de datos/);
+ assert.doesNotMatch(nav,/orders_basic|kitchen_kds|inventory_ingredient_ledger|Orders|Kitchen|Inventory/);
+ for(const form of ["agro-unit-form","agro-lot-form","agro-offer-form","agro-demand-form","agro-herd-form","agro-loss-form","agro-quality-form"]) assert.ok(client.includes(form), "Falta formulario "+form);
+ assert.match(client,/api\("\/api\/agro\/economic-intelligence\?/);
+});
