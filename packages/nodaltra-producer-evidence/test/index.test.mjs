@@ -84,11 +84,19 @@ test("restringe reportes sensibles para seguridad", () => {
   assert.equal(normalizeProducerSignal(input).privacyMode, "restricted");
 });
 
-test("requiere consentimiento separado para análisis anónimo agregado", () => {
+test("rechaza el modo de almacenamiento agregado mientras no exista una proyección anónima separada", () => {
   const input = validSignal();
   input.privacyMode = "anonymized_aggregate";
-  input.consent.useInAnonymizedResearch = false;
-  assert.throws(() => normalizeProducerSignal(input), { code: "ANONYMIZED_RESEARCH_CONSENT_REQUIRED" });
+  assert.throws(() => normalizeProducerSignal(input), { code: "INVALID_ENUM" });
+});
+
+test("un código o dominio de seguridad no puede guardarse como reporte ordinario", () => {
+  const input = validSignal();
+  input.issueCode = "insecurity_or_extortion";
+  input.domain = "security";
+  input.safetySensitive = false;
+  input.privacyMode = "tenant_only";
+  assert.throws(() => normalizeProducerSignal(input), { code: "SAFETY_PRIVACY_REQUIRED" });
 });
 
 test("rechaza campos no declarados que podrían introducir PII sin gobernanza", () => {
