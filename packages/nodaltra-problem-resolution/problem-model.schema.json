@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/contracts/problem-model-v1.schema.json",
+  "title": "NODALTRA Problem Resolution Causal Model v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "problemCode", "title", "summary", "variables", "causalLinks", "feedbackLoops"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "problemCode": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "variables": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 80,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "name", "kind", "unit", "direction", "signal", "measurementMethod", "cadence"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "kind": { "enum": ["stock", "flow", "auxiliary", "state"] },
+          "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "direction": { "enum": ["higher_is_better", "lower_is_better", "contextual", "unknown"] },
+          "signal": { "enum": ["leading", "lagging", "contextual"] },
+          "measurementMethod": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "cadence": { "type": "string", "minLength": 1, "maxLength": 80 }
+        }
+      }
+    },
+    "causalLinks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 160,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "from", "to", "polarity", "delay", "evidenceStatus", "confidence", "rationale"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "polarity": { "enum": ["positive", "negative", "unknown"] },
+          "delay": { "type": "string", "maxLength": 120 },
+          "evidenceStatus": { "enum": ["direct_testimony", "multiple_testimonies", "documentary", "corroborated", "statistical", "derived", "hypothesis", "contradicted"] },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 }
+        }
+      }
+    },
+    "feedbackLoops": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "members", "dynamics", "valence", "evidenceStatus", "confidence", "rationale"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+          "members": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "type": "string" } },
+          "dynamics": { "enum": ["reinforcing", "balancing", "unknown"] },
+          "valence": { "enum": ["beneficial", "harmful", "mixed", "unknown"] },
+          "evidenceStatus": { "enum": ["direct_testimony", "multiple_testimonies", "documentary", "corroborated", "statistical", "derived", "hypothesis", "contradicted"] },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 }
+        }
+      }
+    }
+  }
+}
