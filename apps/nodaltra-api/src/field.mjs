@@ -50,6 +50,36 @@ const FLOW_DEFS = {
       { key:"topic", label:"¿Con qué necesitas ayuda?", help:"Elige la opción que se parezca más a lo que necesitas.", kind:"choice", required:true, options:[["ventas","Vender mi producto"],["produccion","Registrar mi producción"],["transporte","Conseguir transporte"],["uso","Usar NODALTRA"],["otro","Otra cosa"]] },
       { key:"details", label:"Cuéntanos un poco más", help:"Escribe o dicta qué pasó. No compartas contraseñas, datos bancarios ni documentos personales.", kind:"textarea", placeholder:"¿Qué necesitas resolver?" }
     ]
+  },
+  problem_report: {
+    title: "Reportar un problema del campo",
+    intro: "Cuéntanos qué está pasando. Puedes dejar el impacto económico sin estimar; no necesitas saber términos técnicos.",
+    steps: [
+      { key:"issueCode", label:"¿Qué situación quieres reportar?", help:"Elige lo que más se parezca a lo que te está ocurriendo.", kind:"choice", required:true, options:[
+        ["input_cost_high","Los insumos están demasiado caros"],["price_below_cost","Me pagan menos de lo que me cuesta producir"],
+        ["buyer_unavailable","No encuentro comprador"],["buyer_concentration","Tengo muy pocas opciones de comprador"],
+        ["payment_delayed","No me han pagado"],["delivery_rejected","No me recibieron el producto"],
+        ["quality_deduction_disputed","No estoy de acuerdo con un descuento o clasificación"],
+        ["storage_unavailable","No encuentro dónde almacenar"],["packaging_shortage","Me falta empaque o costales"],
+        ["forage_shortage","Me falta alimento o forraje"],["water_unavailable","Tengo problema de acceso al agua"],
+        ["transport_unavailable","No encuentro transporte"],["credit_unavailable","No consigo crédito"],
+        ["insurance_claim_disputed","Tengo un problema con un seguro"],["production_loss","Tuve una pérdida de producción"],
+        ["equipment_unavailable","Me falta maquinaria o refacciones"],["technical_assistance_missing","Necesito asesoría técnica"],
+        ["sanitary_movement_restricted","Tengo una restricción sanitaria o de movilización"],
+        ["insecurity_or_extortion","Tengo un problema de seguridad"],["labor_unavailable","Me falta personal para trabajar"],
+        ["market_requirement_unmet","No puedo cumplir un requisito de venta"],["other","Otra situación"]
+      ]},
+      { key:"product", label:"¿Qué producto o actividad está involucrada?", help:"Por ejemplo maíz, frijol, bovinos o leche. Puedes dejarlo sin responder.", kind:"text", placeholder:"Producto o actividad" },
+      { key:"productionStage", label:"¿En qué parte del trabajo ocurre?", help:"Elige la etapa donde se presenta el problema.", kind:"choice", required:true, options:[
+        ["inputs","Compra de insumos"],["production","Producción o crianza"],["harvest","Cosecha o salida"],["storage","Almacenamiento"],["transport","Transporte"],["marketing","Venta o comercialización"],["delivery","Entrega"],["payment","Pago"],["multiple","En varias etapas"],["unknown","No estoy seguro"]
+      ]},
+      { key:"stateCode", label:"¿En qué estado ocurre?", help:"Selecciona el estado. No necesitamos tu domicilio ni ubicación exacta.", kind:"choice", required:true, options:[["MX-PUE","Puebla"],["MX-QRO","Querétaro"],["MX-MEX","Estado de México"],["MX-VER","Veracruz"],["MX-GRO","Guerrero"],["MX-OAX","Oaxaca"],["MX-HID","Hidalgo"],["MX-TLA","Tlaxcala"],["MX-MOR","Morelos"],["MX-CDM","Ciudad de México"],["MX-JAL","Jalisco"],["MX-GUA","Guanajuato"],["MX-CHP","Chiapas"],["MX-MIC","Michoacán"],["MX-SON","Sonora"],["MX-SIN","Sinaloa"],["MX-CHH","Chihuahua"],["MX-DUR","Durango"],["MX-ZAC","Zacatecas"],["MX-AGU","Aguascalientes"],["MX-NAY","Nayarit"],["MX-COL","Colima"],["MX-TAM","Tamaulipas"],["MX-NLE","Nuevo León"],["MX-COA","Coahuila"],["MX-BCN","Baja California"],["MX-BCS","Baja California Sur"],["MX-ROO","Quintana Roo"],["MX-CAM","Campeche"],["MX-YUC","Yucatán"],["MX-TAB","Tabasco"],["MX-SLP","San Luis Potosí"]]},
+      { key:"municipality", label:"¿En qué municipio ocurre?", help:"Indica el municipio. No escribas una dirección exacta.", kind:"text", required:true, placeholder:"Nombre del municipio" },
+      { key:"requestedSupport", label:"¿Qué tipo de apoyo buscas?", help:"Elige la ayuda que más te serviría.", kind:"choice", required:true, options:[
+        ["information","Información"],["technical_assistance","Asistencia técnica"],["find_buyer","Encontrar comprador"],["find_supplier","Encontrar proveedor"],["find_transport","Encontrar transporte"],["payment_follow_up","Seguimiento de pago"],["financial_guidance","Orientación financiera"],["institutional_guidance","Orientación institucional"],["report_problem","Solo quiero dejar constancia"],["other","Otro tipo de apoyo"]
+      ]},
+      { key:"details", label:"Cuéntanos qué pasó", help:"Puedes escribir o dictar con tus propias palabras. No incluyas contraseñas, datos bancarios, nombres de presuntos responsables ni ubicaciones exactas.", kind:"textarea", required:true, placeholder:"¿Qué pasó, cuándo ocurrió y cómo te afecta?" }
+    ]
   }
 };
 const fieldLabels = {
