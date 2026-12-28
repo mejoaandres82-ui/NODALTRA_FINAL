@@ -1,4 +1,4 @@
-const FLOWS = new Set(["sale_request","production_record","transport_request","support_request"]);
+const FLOWS = new Set(["sale_request","production_record","transport_request","support_request","problem_report"]);
 const TOOL_NAMES = new Set([
   "get_agro_economic_reference",
   "get_livestock_reference",
@@ -17,7 +17,7 @@ export const FIELD_AGENT_SYSTEM_PROMPT = [
   "Las demandas B2B consultadas son solicitudes públicas y anonimizadas, no compradores verificados ni compromisos de compra. Los precios de SNIIM son referencias de mercado y no son automáticamente precios pagados al productor. INPC mide precios al consumidor; INPP mide precios al productor por agregados. No los confundas con cotizaciones en origen.",
   "SIAP, SIACON, INEGI y SNIIM tienen periodos, unidades y coberturas distintas. Menciona la fecha de corte y la fuente cuando uses sus datos.",
   "No solicites contraseñas, datos bancarios, identificaciones oficiales ni domicilios exactos. No pidas información que no sea necesaria.",
-  "Solo puedes sugerir uno de los cuatro flujos permitidos con suggest_field_flow. El usuario debe revisar, autorizar y enviar cualquier solicitud.",
+  "Solo puedes sugerir uno de los cinco flujos permitidos con suggest_field_flow. El usuario debe revisar, autorizar y enviar cualquier solicitud.",
   "No intentes llamar herramientas que no estén disponibles. No puedes ejecutar SQL, código, pagos, publicaciones ni acciones externas.",
   "Si no entiendes, pregunta una sola cosa concreta. Si la pregunta requiere decisión profesional, recomienda validación humana."
 ].join(" ");
@@ -49,7 +49,7 @@ function referenceTool(name, description) {
       parameters: {
         type: "object",
         properties: {
-          stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado. Para Querétaro usa MX-QRO; si no se especifica, usa MX-QRO." }
+          stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado. Para Puebla usa MX-PUE; si no se especifica, usa MX-PUE." }
         },
         additionalProperties: false
       }
@@ -58,8 +58,8 @@ function referenceTool(name, description) {
 }
 
 export const FIELD_AGENT_TOOLS = Object.freeze([
-  referenceTool("get_agro_economic_reference", "Consulta indicadores económicos oficiales e información de precios de mercado de Querétaro o del estado indicado."),
-  referenceTool("get_livestock_reference", "Consulta producción pecuaria SIAP, indicadores de precios y referencias de mercados de ganado."),
+  referenceTool("get_agro_economic_reference", "Consulta indicadores económicos oficiales e información de precios de mercado de Puebla o del estado indicado."),
+  referenceTool("get_livestock_reference", "Consulta producción pecuaria SIAP, indicadores de precios y referencias de mercados de ganado para Puebla o el estado indicado."),
   {
     type: "function",
     function: {
@@ -68,7 +68,7 @@ export const FIELD_AGENT_TOOLS = Object.freeze([
       parameters: {
         type: "object",
         properties: {
-          stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado; por defecto Querétaro (MX-QRO)." },
+          stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado; por defecto Puebla (MX-PUE)." },
           query: { type: "string", maxLength: 100, description: "Producto o especie para buscar, por ejemplo maíz, leche o bovino." },
           productCategory: { type: "string", enum: ["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"] }
         },
