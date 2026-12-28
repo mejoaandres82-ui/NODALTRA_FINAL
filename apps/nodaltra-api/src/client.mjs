@@ -193,12 +193,33 @@ function renderOperationsDashboard(data){
   '</section>';
 }
 
-function renderAgroNetwork({units=[],cycles=[],lots=[],offers=[],demands=[],herds=[],canProduce=false,canBuy=false}){
+function renderAgroNetwork({units=[],cycles=[],lots=[],offers=[],demands=[],herds=[],orders=[],fulfillments=[],shipments=[],canProduce=false,canBuy=false,canDispatch=false}){
  const unitOptions=units.map(x=>'<option value="'+esc(x.productionUnitId)+'">'+esc(x.name)+' · '+esc(x.municipalityName||x.stateName)+'</option>').join("");
  const cycleOptions=cycles.map(x=>'<option value="'+esc(x.productionCycleId)+'">'+esc(x.productName)+' · '+esc(x.cycleLabel||x.cycleType)+' · '+esc(x.status)+'</option>').join("");
  const cycleCards=cycles.map(x=>'<article class="list-card"><div><strong>'+esc(x.productName)+' · '+esc(x.cycleLabel||x.cycleType)+'</strong><small>'+esc(x.startsOn||"Inicio pendiente")+' → '+esc(x.expectedEndsOn||"Sin fecha estimada")+' · meta '+esc(x.plannedQuantity||"—")+' '+esc(x.quantityUnit||"")+' · '+esc(x.status)+'</small></div><span class="pill">'+esc(x.productCategory)+'</span></article>').join("");
  const lotOptions=lots.filter(x=>Number(x.quantityAvailable)>0).map(x=>'<option value="'+esc(x.productionLotId)+'">'+esc(x.lotCode)+' · '+esc(x.productName)+' · '+esc(x.quantityAvailable)+' '+esc(x.quantityUnit)+'</option>').join("");
  const offerCards=offers.map(x=>'<article class="list-card"><div><strong>'+esc(x.productName)+'</strong><small>'+esc(x.quantityAvailable)+' '+esc(x.quantityUnit)+' disponibles · '+esc(x.municipalityName||x.stateCode)+' · calidad '+esc(x.qualityStatus)+'</small></div><b>'+money(x.priceMinor,x.currency)+' / '+esc(x.quantityUnit)+'</b></article>').join("");
+ const shipmentByOrder=orderId=>shipments.filter(x=>x.sourceType==="b2b_order"&&x.sourceId===orderId&&x.direction==="outbound");
+ const orderCards=orders.map(order=>{
+  const seller=order.sellerTenantId===state.scope?.tenantId,buyer=order.buyerTenantId===state.scope?.tenantId;
+  const item=order.item||{},name=item.title||item.productName||order.listingId||"Producto";
+  let actions="";
+  if(seller&&order.status==="submitted")actions='<button class="button primary" data-agro-order-decision="accept" data-order-id="'+esc(order.orderId)+'">Aceptar pedido</button><button class="button secondary" data-agro-order-decision="reject" data-order-id="'+esc(order.orderId)+'">Rechazar</button>';
+  if(buyer&&["submitted","accepted"].includes(order.status))actions+='<button class="button secondary" data-agro-order-decision="cancel" data-order-id="'+esc(order.orderId)+'">Cancelar pedido</button>';
+  if(seller&&order.status==="accepted")actions+='<button class="button primary" data-agro-order-status="processing" data-order-id="'+esc(order.orderId)+'">Iniciar preparación →</button>';
+  if(seller&&order.status==="processing")actions+='<button class="button primary" data-agro-order-status="ready" data-order-id="'+esc(order.orderId)+'">Marcar listo →</button>';
+  if(buyer&&order.status==="delivered")actions+='<button class="button primary" data-agro-order-status="completed" data-order-id="'+esc(order.orderId)+'">Confirmar recepción →</button>';
+  const orderShipments=shipmentByOrder(order.orderId);
+  const readyShipments=orderShipments.filter(x=>x.status==="ready");
+  const newShipmentForm=seller&&order.status==="ready"&&canDispatch?'<form class="device-form agro-shipment-form" data-order-id="'+esc(order.orderId)+'"><h4>Preparar envío manual</h4><div class="form-grid"><label>Destinatario<input name="recipientName" maxlength="180" required placeholder="Nombre del comprador / centro"></label><label>Teléfono de recepción<input name="recipientPhone" maxlength="40" placeholder="Teléfono de contacto"></label></div><label>Dirección de entrega<input name="address" maxlength="300" required placeholder="Calle, número, comunidad o centro de acopio"></label><div class="form-grid"><label>Ciudad / municipio<input name="city" maxlength="120" required placeholder="Querétaro"></label><label>Estado<input name="state" maxlength="120" value="Querétaro"></label></div><div class="form-grid"><label>Tracking / folio de transporte<input name="trackingNumber" maxlength="120" placeholder="Opcional"></label><label>Entrega estimada<input name="expectedDeliveryAt" type="datetime-local"></label></div><button class="button secondary" type="submit">Crear envío listo →</button><small class="muted">No contrata transporte. Registra el traslado acordado por la organización.</small></form>':'';
+  const createFulfillmentForm=seller&&order.status==="ready"&&readyShipments.length?'<form class="device-form agro-fulfillment-form" data-order-id="'+esc(order.orderId)+'"><h4>Vincular lote reservado al envío</h4><label>Envío listo<select name="shipmentId">'+readyShipments.map(sh=>'<option value="'+esc(sh.shipmentId)+'">'+esc(sh.trackingNumber||sh.shipmentId)+' · '+esc(sh.status)+'</option>').join("")+'</select></label><div class="form-grid"><label>Cantidad a despachar<input name="quantity" inputmode="decimal" value="'+esc(order.quantity)+'" required></label><label>Unidad<input value="'+esc(item.unit||"kg")+'" disabled></label></div><input type="hidden" name="quantityUnit" value="'+esc(item.unit||"kg")+'"><button class="button primary" type="submit">Crear fulfillment trazable →</button></form>':'';
+  return '<article class="panel agro-order-panel"><header><div><span class="eyebrow">ORDEN B2B · '+(seller?"VENTA":"COMPRA")+'</span><h3>'+esc(name)+'</h3><p class="muted">'+esc(order.orderId)+' · '+esc(order.quantity)+' '+esc(item.unit||"")+' · '+money(order.totalMinor,order.currency)+'</p></div><span class="pill">'+esc(order.status)+'</span></header><div class="device-actions">'+actions+'</div>'+newShipmentForm+createFulfillmentForm+'</article>';
+ }).join("");
+ const fulfillmentCards=fulfillments.map(item=>{
+  const next=item.status==="ready"?"dispatched":item.status==="dispatched"?"in_transit":item.status==="in_transit"?"delivered":null;
+  const label=next==="dispatched"?"Registrar despacho":next==="in_transit"?"Marcar en tránsito":next==="delivered"?"Confirmar entrega":null;
+  return '<article class="list-card"><div><strong>'+esc(item.productName)+' · lote '+esc(item.lotCode)+'</strong><small>'+esc(item.quantity)+' '+esc(item.quantityUnit)+' · pedido '+esc(item.orderId)+'</small><small>Tracking '+esc(item.trackingNumber||"pendiente")+' · entrega '+esc(item.expectedDeliveryAt||"sin fecha")+'</small></div><span class="pill">'+esc(item.status)+'</span>'+(next?'<button class="button secondary" data-agro-fulfillment-status="'+next+'" data-shipment-id="'+esc(item.shipmentId)+'" data-order-id="'+esc(item.orderId)+'">'+label+'</button>':'')+'</article>';
+ }).join("");
  const demandCards=demands.map(x=>'<article class="list-card"><div><strong>'+esc(x.productName)+'</strong><small>'+esc(x.quantityRequested)+' '+esc(x.quantityUnit)+' · destino '+esc(x.destinationMunicipalityName||x.destinationStateCode)+' · '+esc(x.status)+'</small></div><button class="button secondary" data-agro-match-demand="'+esc(x.demandId)+'" type="button">Buscar oferta</button><div id="agro-matches-'+esc(x.demandId)+'" class="match-results"></div></article>').join("");
  const lotCards=lots.map(lot=>'<article class="panel agro-lot-panel"><header><div><span class="eyebrow">LOTE · '+esc(lot.lotCode)+'</span><h2>'+esc(lot.productName)+'</h2><p class="muted">'+esc(lot.quantityAvailable)+' '+esc(lot.quantityUnit)+' disponibles · '+esc(lot.quantityLost||"0")+' '+esc(lot.quantityUnit)+' mermados · calidad '+esc(lot.qualityStatus||"sin clasificar")+'</p></div><span class="pill">'+esc(lot.status)+'</span></header><div class="columns"><form class="device-form agro-loss-form" data-lot-id="'+esc(lot.productionLotId)+'"><h3>Registrar merma</h3><label>Tipo de pérdida<select name="eventType"><option value="weather">Clima</option><option value="drought">Sequía</option><option value="flood">Inundación</option><option value="pest">Plaga</option><option value="disease">Enfermedad</option><option value="mortality">Mortalidad</option><option value="spoilage">Descomposición</option><option value="storage">Almacenamiento</option><option value="transport">Transporte</option><option value="quality_rejection">Rechazo de calidad</option><option value="theft">Robo</option><option value="handling">Manejo</option><option value="other">Otro</option></select></label><div class="form-grid"><label>Cantidad perdida<input name="quantity" inputmode="decimal" min="0.000001" step="0.000001" required></label><label>Valor estimado MXN<input name="estimatedValueMxn" type="number" min="0" step="0.01" placeholder="Opcional"></label></div><label>Causa raíz<input name="rootCause" maxlength="500" required placeholder="Qué provocó la pérdida"></label><label>Acción correctiva<input name="correctiveAction" maxlength="500" placeholder="Qué evitará que vuelva a ocurrir"></label><button class="button secondary" type="submit">Guardar merma</button></form><form class="device-form agro-quality-form" data-lot-id="'+esc(lot.productionLotId)+'"><h3>Control de calidad</h3><div class="form-grid"><label>Resultado<select name="status"><option value="passed">Aprobado</option><option value="failed">Rechazado</option><option value="conditional">Condicional</option><option value="pending">Pendiente</option></select></label><label>Tipo de control<input name="checkType" maxlength="80" required placeholder="Visual, peso, laboratorio, sanitario"></label></div><label>Método<input name="method" maxlength="180" placeholder="Criterio o procedimiento"></label><label>Notas / evidencia<input name="notes" maxlength="1000" placeholder="Folio, referencia o hallazgos"></label><button class="button secondary" type="submit">Registrar calidad</button></form></div><button class="text-link" data-agro-trace="'+esc(lot.productionLotId)+'" type="button">Ver trazabilidad del lote →</button><div id="agro-trace-'+esc(lot.productionLotId)+'" class="match-results"></div></article>').join("");
  
@@ -222,7 +243,9 @@ const unitForm=canProduce?'<section class="panel"><header><div><span class="eyeb
   '<section class="panel"><header><div><span class="eyebrow">MERMA, CALIDAD Y TRAZABILIDAD</span><h2>Control operativo por lote</h2><p class="muted">Pérdidas con causa raíz, acción correctiva e inspecciones vinculadas a la trazabilidad.</p></div><b>'+lots.length+'</b></header><div class="panel-list">'+(lotCards||'<p class="empty">Registra un lote para activar sus controles.</p>')+'</div></section>'+
   herdForm+'<section class="panel"><header><div><span class="eyebrow">PECUARIA · OPERACIÓN DIARIA</span><h2>Hatos y registros operativos</h2><p class="muted">Sanidad, alimentación, peso, reproducción y movimientos.</p></div><b>'+herds.length+'</b></header><div class="panel-list">'+(herdCards||'<p class="empty">Registra un hato para activar los controles.</p>')+'</div></section>'+
   '<section class="columns">'+offerForm+'<div class="panel"><header><div><span class="eyebrow">MERCADO ABIERTO</span><h2>Oferta disponible</h2><p class="muted">Precio, unidad, origen y calidad.</p></div><button class="button secondary" data-action="refresh" type="button">↻ Actualizar</button></header><div class="panel-list">'+(offerCards||'<p class="empty">Todavía no hay ofertas publicadas.</p>')+'</div></div></section>'+
-  '<section class="panel"><header><div><span class="eyebrow">TABLERO DE DEMANDA</span><h2>Necesidades de compradores</h2><p class="muted">Busca coincidencias por producto, unidad, precio, zona y entrega.</p></div><b>'+demands.length+'</b></header><div class="panel-list">'+(demandCards||'<p class="empty">No hay demandas visibles.</p>')+'</div></section>';
+  '<section class="panel"><header><div><span class="eyebrow">TABLERO DE DEMANDA</span><h2>Necesidades de compradores</h2><p class="muted">Busca coincidencias por producto, unidad, precio, zona y entrega.</p></div><b>'+demands.length+'</b></header><div class="panel-list">'+(demandCards||'<p class="empty">No hay demandas visibles.</p>')+'</div></section>'+
+  '<section class="panel"><header><div><span class="eyebrow">COMERCIO B2B</span><h2>Pedidos de compra y venta</h2><p class="muted">Aceptación, preparación y coordinación de envíos entre organizaciones.</p></div><b>'+orders.length+'</b></header><div class="panel-list">'+(orderCards||'<p class="empty">No hay pedidos B2B en esta sucursal.</p>')+'</div></section>'+
+  '<section class="panel"><header><div><span class="eyebrow">CUMPLIMIENTO Y TRANSPORTE</span><h2>Entregas por lote</h2><p class="muted">Cada fulfillment está ligado a un pedido, una reserva de lote y un envío listo.</p></div><b>'+fulfillments.length+'</b></header><div class="panel-list">'+(fulfillmentCards||'<p class="empty">Aún no hay entregas vinculadas a pedidos B2B.</p>')+'</div></section>';
 }
 function renderAgroEconomicPage(data){
  const indicators=data.indicators||[],quotes=data.marketQuotes||[];
@@ -277,18 +300,21 @@ function filterAgroEconomicRows(){
 
 
 async function loadAgroNetworkTab(page){
- const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace");
- const [u,y,l,o,d,h]=await Promise.all([
+ const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace"),canDispatch=state.enabledModules.includes("logistics_dispatch");
+ const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
   canProduce?api("/api/agro/network/production-units"):Promise.resolve({productionUnits:[]}),
   canProduce?api("/api/agro/network/cycles"):Promise.resolve({cycles:[]}),
   canProduce?api("/api/agro/network/lots"):Promise.resolve({lots:[]}),
   canBuy?api("/api/agro/network/offers?state=MX-QRO"):Promise.resolve({offers:[]}),
   canBuy?api("/api/agro/network/demand"):Promise.resolve({demands:[]}),
-  canProduce?api("/api/agro/network/herds"):Promise.resolve({herds:[]})
+  canProduce?api("/api/agro/network/herds"):Promise.resolve({herds:[]}),
+  canBuy?api("/api/agro/network/fulfillments"):Promise.resolve({fulfillments:[]}),
+  canBuy?api("/api/economic/marketplace/orders"):Promise.resolve({orders:[]}),
+  canDispatch?api("/api/economic/shipments"):Promise.resolve({shipments:[]})
  ]);
   state.agroLots=l.lots||[];
   state.agroHerds=h.herds||[];
- page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],cycles:y.cycles||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],canProduce,canBuy});
+ page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],cycles:y.cycles||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],fulfillments:fulfillments.fulfillments||[],orders:orders.orders||[],shipments:shipments.shipments||[],canProduce,canBuy,canDispatch});
  $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
@@ -534,6 +560,32 @@ async function logout(){
 }
 
 root.addEventListener("submit",async event=>{
+ if(event.target.matches(".agro-shipment-form")){
+  event.preventDefault();
+  const form=event.target,v=Object.fromEntries(new FormData(form).entries()),orderId=form.dataset.orderId;
+  const order=await api("/api/economic/marketplace/orders");
+  const current=(order.orders||[]).find(x=>x.orderId===orderId);
+  if(!current){toast("No se encontró el pedido B2B en esta sucursal.",true);return;}
+  const shipmentBody={sourceType:"b2b_order",sourceId:orderId,direction:"outbound",recipientName:v.recipientName,recipientPhone:v.recipientPhone||null,address:{address:v.address,city:v.city,state:v.state||"Querétaro",country:"México"},trackingNumber:v.trackingNumber||null,expectedDeliveryAt:v.expectedDeliveryAt?new Date(v.expectedDeliveryAt).toISOString():null,idempotencyKey:crypto.randomUUID()};
+  try{
+   const created=await api("/api/economic/shipments",{method:"POST",body:JSON.stringify(shipmentBody)});
+   toast("Envío creado en estado listo. Ahora vincula el volumen reservado.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".agro-fulfillment-form")){
+  event.preventDefault();
+  const form=event.target,v=Object.fromEntries(new FormData(form).entries()),orderId=form.dataset.orderId;
+  try{
+   const orderResult=await api("/api/economic/marketplace/orders");
+   const order=(orderResult.orders||[]).find(x=>x.orderId===orderId);
+   if(!order){toast("No se encontró el pedido.",true);return;}
+   await api("/api/agro/network/fulfillments",{method:"POST",body:JSON.stringify({orderId,shipmentId:v.shipmentId,quantity:v.quantity,quantityUnit:v.quantityUnit,idempotencyKey:crypto.randomUUID()})});
+   toast("Entrega vinculada a la reserva y al envío.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}
+ }
+
  if(event.target.id==="login-form"){
   event.preventDefault();const form=new FormData(event.target);
   try{
@@ -719,6 +771,28 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
+ const decision=event.target.closest("[data-agro-order-decision]");
+ if(decision){
+  try{await api("/api/economic/marketplace/orders/"+encodeURIComponent(decision.dataset.orderId)+"/decision",{method:"POST",body:JSON.stringify({decision:decision.dataset.agroOrderDecision})});toast("Decisión del pedido registrada.");await loadTab();}
+  catch(e){toast(e.message,true);}return;
+ }
+ const orderStatus=event.target.closest("[data-agro-order-status]");
+ if(orderStatus){
+  try{await api("/api/economic/marketplace/orders/"+encodeURIComponent(orderStatus.dataset.orderId)+"/status",{method:"POST",body:JSON.stringify({status:orderStatus.dataset.agroOrderStatus})});toast("Estado del pedido actualizado.");await loadTab();}
+  catch(e){toast(e.message,true);}return;
+ }
+ const fulfillmentStatus=event.target.closest("[data-agro-fulfillment-status]");
+ if(fulfillmentStatus){
+  const next=fulfillmentStatus.dataset.agroFulfillmentStatus,orderId=fulfillmentStatus.dataset.orderId;
+  try{
+   await api("/api/economic/shipments/"+encodeURIComponent(fulfillmentStatus.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:next})});
+   if(next==="dispatched")await api("/api/economic/marketplace/orders/"+encodeURIComponent(orderId)+"/status",{method:"POST",body:JSON.stringify({status:"dispatched"})});
+   if(next==="delivered")await api("/api/economic/marketplace/orders/"+encodeURIComponent(orderId)+"/status",{method:"POST",body:JSON.stringify({status:"delivered"})});
+   toast(next==="delivered"?"Entrega confirmada.":"Avance logístico actualizado.");
+   await loadTab();
+  }catch(e){toast(e.message,true);}return;
+ }
+
  const traceButton=event.target.closest("[data-agro-trace]");
  if(traceButton){
   const lotId=traceButton.dataset.agroTrace;
