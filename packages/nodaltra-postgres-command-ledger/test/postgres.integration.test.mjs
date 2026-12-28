@@ -268,6 +268,35 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     }catch(error){try{await selfApprovalClient.query("ROLLBACK");}catch{}throw error;}
     finally{selfApprovalClient.release();}
 
+    const taskId='eeeeeeee-5555-4555-8555-555555555555';
+    const orchestrated=await admin.connect();
+    try{
+      await orchestrated.query("BEGIN");
+      await orchestrated.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userB]);
+      await orchestrated.query("UPDATE nodaltra_problem_interventions SET status='approved',approved_by=$1,approved_at=now(),updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userB,interventionA]);
+      await orchestrated.query("UPDATE nodaltra_problem_interventions SET status='in_progress',updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userB,interventionA]);
+      await orchestrated.query(
+        "INSERT INTO nodaltra_problem_intervention_tasks(tenant_id,location_id,problem_case_id,intervention_id,task_id,title,description,assigned_to,created_by,updated_by) VALUES ('tenant-a','location-a',$1,$2,$3,'Solicitar cotización','Contactar compradores elegibles',$4,$4,$4)",
+        [problemCaseA,interventionA,taskId,userB]
+      );
+      await orchestrated.query(
+        "UPDATE nodaltra_problem_intervention_tasks SET status='in_progress',updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$2",
+        [userB,taskId]
+      );
+      await orchestrated.query("COMMIT");
+    }catch(error){try{await orchestrated.query("ROLLBACK");}catch{}throw error;}
+    finally{orchestrated.release();}
+    const taskTimeline=await admin.query(
+      "SELECT event_type FROM nodaltra_problem_intervention_task_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$1 ORDER BY event_sequence",
+      [taskId]
+    );
+    assert.deepEqual(taskTimeline.rows.map(row=>row.event_type),['created','started']);
+    const taskFlow=await admin.query(
+      "SELECT stage_key FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-core' AND flow_key='problem_resolution' AND source_ref=$1) ORDER BY sequence",
+      [problemCaseA]
+    );
+    assert.deepEqual(taskFlow.rows.map(row=>row.stage_key),['case_created','task_created','task_status_changed']);
+
     await admin.query(
       "INSERT INTO nodaltra_supplier_accounts(tenant_id,location_id,supplier_id,display_name,status,verification_status,created_by) VALUES ('tenant-a','location-a','88888888-8888-4888-8888-888888888888','Supplier A','active','pending',$1)",
       [userA]
