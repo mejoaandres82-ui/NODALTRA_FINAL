@@ -7,7 +7,7 @@
   "required": ["schemaVersion","issueCode","domain","summary","narrative","reportedAt","geography","reporterContext","productionStage","consent","privacyMode","safetySensitive","captureChannel"],
   "properties": {
     "schemaVersion": { "const": 1 },
-    "issueCode": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+    "issueCode": { "type": "string", "enum": ["input_cost_high","price_below_cost","buyer_unavailable","buyer_concentration","payment_delayed","delivery_rejected","quality_deduction_disputed","storage_unavailable","packaging_shortage","forage_shortage","water_unavailable","transport_unavailable","credit_unavailable","insurance_claim_disputed","production_loss","equipment_unavailable","technical_assistance_missing","sanitary_movement_restricted","insecurity_or_extortion","labor_unavailable","market_requirement_unmet","other"] },
     "domain": { "enum": ["production","commercial","financial","water_climate","plant_health","animal_health","logistics","security","labor_social","regulatory","institutional","other"] },
     "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
     "narrative": { "type": "string", "minLength": 1, "maxLength": 6000 },
@@ -33,6 +33,7 @@
     "productionStage": { "enum": ["inputs","land_preparation","planting","production","harvest","storage","transport","marketing","delivery","payment","post_sale","multiple","unknown"] },
     "impact": {
       "type": "object", "additionalProperties": false,
+      "required": ["kind","certainty"],
       "properties": {
         "kind": { "enum": ["money","quantity","time","animals","area","other"] },
         "value": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,6})?$" },
