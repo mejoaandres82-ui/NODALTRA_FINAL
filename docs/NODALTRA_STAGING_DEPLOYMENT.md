@@ -9,7 +9,7 @@ El workflow publica exclusivamente:
 - Hyperdrive: nodaltra-postgres-staging
 - Rol PostgreSQL runtime: nodaltra_staging_runtime, miembro de nodaltra_app
 
-El workflow de staging corre pruebas en cada push, pero las operaciones remotas requieren una ejecución manual con confirm_staging=true. No despliega a nodaltra-api, no modifica el Hyperdrive productivo y no fusiona el PR.
+El workflow de staging corre pruebas en cada push. Las operaciones remotas solo se habilitan por dos vías explícitas: workflow_dispatch con confirm_staging=true cuando el archivo también esté disponible desde la rama por defecto, o un commit cuyo mensaje incluya exactamente [deploy-staging]. Un push ordinario nunca migra la base ni despliega. No despliega a nodaltra-api, no modifica el Hyperdrive productivo y no fusiona el PR.
 
 ## Preparación de GitHub
 
@@ -39,9 +39,9 @@ No cambies el Site URL ni la configuración Auth del proyecto productivo.
 
 1. Actions → NODALTRA isolated staging.
 2. Selecciona la rama feat/nodaltra-field-evidence-integration-20261228.
-3. Ejecuta manualmente y marca confirm_staging=true.
+3. En esta rama, autoriza una ejecución remota solo mediante un commit deliberado cuyo mensaje contenga [deploy-staging]. Cuando el workflow quede disponible en la rama por defecto, también se podrá usar workflow_dispatch y marcar confirm_staging=true.
 
-El flujo valida el destino, toma un snapshot cifrado, crea un login runtime separado, adopta migraciones históricas solo cuando el SQL coincide exactamente, aplica migraciones nuevas después del preflight, crea/reconcilia Hyperdrive con TLS verify-full, despliega el Worker y comprueba /healthz, la shell y /readyz.
+El flujo instala pg_dump/pg_restore 17 desde el repositorio oficial de PostgreSQL para coincidir con el servidor 17 de staging; valida el destino, toma un snapshot cifrado, crea un login runtime separado, adopta migraciones históricas solo cuando el SQL coincide exactamente, aplica migraciones nuevas después del preflight, crea/reconcilia Hyperdrive con TLS verify-full, despliega el Worker y comprueba /healthz, la shell y /readyz.
 
 nodaltra_app permanece NOLOGIN, NOSUPERUSER y NOBYPASSRLS. nodaltra_staging_runtime es LOGIN, INHERIT, NOSUPERUSER, NOBYPASSRLS y no posee tablas protegidas. La contraseña temporal se genera en cada ejecución, se guarda en Hyperdrive y nunca se imprime en logs.
 
