@@ -110,7 +110,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       NODALTRA_DEPLOY_TARGET: staging
       SUPABASE_URL: https://xsiwxnjrfnnlujgfctsn.supabase.co
-      APP_ORIGIN: https://nodaltra-api-staging.koffein.workers.dev
+      APP_ORIGIN: https://nodaltra-api-staging.nodaltra-mx.workers.dev
       CLOUDFLARE_HYPERDRIVE_CA_CERTIFICATE_ID: 8ea880d2-8c18-45b4-bd49-ee83160a3d15
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
       SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
@@ -296,7 +296,7 @@ jobs:
         if: steps.prerequisites.outputs.configured == 'true'
         working-directory: apps/nodaltra-api
         env:
-          WORKER_URL: https://nodaltra-api-staging.koffein.workers.dev
+          WORKER_URL: https://nodaltra-api-staging.nodaltra-mx.workers.dev
         run: node scripts/smoke-test-deployment.mjs
       - name: Upload encrypted staging backup and manifest
         if: always() && steps.prerequisites.outputs.configured == 'true' && steps.backup.outcome == 'success'
