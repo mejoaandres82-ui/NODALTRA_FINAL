@@ -14,7 +14,8 @@ const findings = entries.map(item => ({
   file: item.File || item.file || "unknown",
   line: item.StartLine || item.startLine || item.line || null,
   commit: item.Commit || item.commit || null,
-  date: item.Date || item.date || null
+  date: item.Date || item.date || null,
+  fingerprint: item.Fingerprint || item.fingerprint || null
 }));
 
 process.stdout.write(JSON.stringify({
