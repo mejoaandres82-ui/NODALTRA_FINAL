@@ -32,10 +32,33 @@ function Set-GitHubSecretFromMemory {
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$Value
     )
-    # gh reads the secret from STDIN; it is never placed in process arguments.
-    $Value | & gh secret set $Name --app actions --env $EnvironmentName --repo $Repository
-    if ($LASTEXITCODE -ne 0) {
-        throw "GitHub no pudo guardar el secreto '$Name'. Comprueba que tienes permisos Admin sobre el entorno."
+    # Send the exact secret bytes through STDIN; never place values in process arguments.
+    $ghPath = (Get-Command gh -ErrorAction Stop).Source
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $ghPath
+    $startInfo.Arguments = "secret set $Name --app actions --env $EnvironmentName --repo $Repository"
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    try {
+        if (-not $process.Start()) {
+            throw "No se pudo iniciar GitHub CLI."
+        }
+        $process.StandardInput.Write($Value)
+        $process.StandardInput.Close()
+        $stdout = $process.StandardOutput.ReadToEnd()
+        $stderr = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) {
+            throw "GitHub no pudo guardar el secreto '$Name'. Comprueba que tienes permisos Admin sobre el entorno. $stderr"
+        }
+    }
+    finally {
+        $process.Dispose()
     }
 }
 
