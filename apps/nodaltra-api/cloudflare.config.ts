@@ -5,7 +5,7 @@ const stagingHyperdriveId = process.env.CLOUDFLARE_STAGING_HYPERDRIVE_ID;
 
 export default defineConfig(({ mode, isPreview }) => {
   const staging = mode === "staging";
-  const production = staging !== true && isPreview !== true;
+  const productionOnly = staging !== true && isPreview !== true;
 
   const target = staging
     ? {
@@ -33,7 +33,7 @@ export default defineConfig(({ mode, isPreview }) => {
         }
       };
 
-  const requiresRuntimeBindings = staging || production;
+  const requiresRuntimeBindings = staging || productionOnly;
 
   return {
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,

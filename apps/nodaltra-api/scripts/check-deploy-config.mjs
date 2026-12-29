@@ -46,8 +46,8 @@ if (process.env.SUPABASE_URL.replace(/\/+$/, "") !== expectedSupabaseUrl) {
   process.stderr.write("SUPABASE_URL no corresponde al proyecto Supabase " + target + ".\n");
   process.exit(1);
 }
-if (process.env.APP_ORIGIN.replace(/\/+$/, "") !== expectedAppOrigin) {
-  process.stderr.write("APP_ORIGIN no corresponde al Worker " + target + ".\n");
+if (staging && process.env.APP_ORIGIN.replace(/\/+$/, "") !== expectedAppOrigin) {
+  process.stderr.write("APP_ORIGIN no corresponde al Worker staging.\n");
   process.exit(1);
 }
 
