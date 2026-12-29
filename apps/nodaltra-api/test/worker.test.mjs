@@ -6,10 +6,45 @@ import { requireVerifiedEmail } from "../src/auth.mjs";
 const allowRateLimit = { limit: async () => ({ success: true }) };
 const requestWithTestRateLimits = (input, init = {}, env = {}) => app.request(input, init, {
   AUTH_LOGIN_LIMITER: allowRateLimit,
+  AUTH_SESSION_LIMITER: allowRateLimit,
   MUTATION_LIMITER: allowRateLimit,
   ...env
 });
 
+test("refresh y logout fallan cerrado si falta AUTH_SESSION_LIMITER", async () => {
+  const response = await app.request("/api/auth/refresh", {
+    method: "POST",
+    headers: { origin: "https://app.example.com", "content-type": "application/json" },
+    body: JSON.stringify({})
+  }, { APP_ORIGIN: "https://app.example.com" });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "RATE_LIMIT_UNAVAILABLE");
+});
+
+test("refresh y logout usan el limitador independiente de sesiones", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/auth/refresh", {
+    method: "POST",
+    headers: { origin: "https://app.example.com", "cf-connecting-ip": "203.0.113.40" },
+    body: "{}"
+  }, { APP_ORIGIN: "https://app.example.com", AUTH_SESSION_LIMITER: {
+    limit: async ({ key }) => { keys.push(key); return { success: false }; }
+  } });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["auth-session:203.0.113.40"]);
+});
+
+test("la suspensión de miembros queda protegida por MUTATION_LIMITER", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/members/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/suspend", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.41" }
+  }, { MUTATION_LIMITER: {
+    limit: async ({ key }) => { keys.push(key); return { success: false }; }
+  } });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["mutations:203.0.113.41"]);
+});
 test("el login falla cerrado cuando falta AUTH_LOGIN_LIMITER", async () => {
   const response = await app.request("/api/auth/login", {
     method: "POST",
