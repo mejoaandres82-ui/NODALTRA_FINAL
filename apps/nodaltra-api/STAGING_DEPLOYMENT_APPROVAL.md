@@ -54,3 +54,14 @@ This file records the user's explicit authorization in the associated conversati
 - Runtime role bootstrap statements now explicitly cast formatting parameters to text. The equivalent CREATE ROLE and ALTER ROLE format expressions were tested read-only against staging.
 - Earlier attempt generated and uploaded the encrypted staging backup, then rolled back the role bootstrap transaction on SQLSTATE 42P18. Read-only inspection confirmed no `nodaltra_staging_runtime` role was created and `nodaltra_app` retained its restricted attributes.
 - This commit retriggers only the guarded staging workflow. No production changes or PR merge are authorized.
+
+
+## Approved staging retry after identity-separated runtime verification
+
+- User's existing authorization remains exclusively for isolated `staging` deployment.
+- Verification run 52436329097 passed completely on `c59fdaf4236d3eff6d3e20e570f5f09a6b55c040`; all three PR workflows also passed.
+- Staging database now has the reconciled migrations through `043_producer_voice_evidence.sql`; runtime role `nodaltra_staging_runtime` is LOGIN, NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE and only member of `nodaltra_app`.
+- The 11 required problem-resolution, field-intake and producer-evidence tables were independently read-checked for RLS, FORCE RLS, and at least one policy. Runtime reads/inserts were checked without granting access to `supabase_migrations`.
+- Verification script now uses the administrative connection only for migration-ledger inspection and the least-privilege runtime connection for RLS/grant checks.
+- Earlier staging attempt stopped after migrations because the verifier incorrectly queried the protected `supabase_migrations` schema with the runtime role. No Hyperdrive or Worker was created in that attempt.
+- This commit re-triggers the gated workflow to finish staging Hyperdrive provisioning and Worker deployment. No production resource changes and no PR merge are authorized.
