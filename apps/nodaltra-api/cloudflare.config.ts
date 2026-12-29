@@ -45,7 +45,10 @@ export default defineConfig(({ mode, isPreview }) => {
       assets: {
         htmlHandling: "none",
         notFoundHandling: "single-page-application",
-        runWorkerFirst: ["/api/*", "/healthz", "/readyz"]
+        // Route requests through the Worker first. The entrypoint serves API
+        // and health routes directly and delegates all other paths to ASSETS.
+        // This avoids SPA fallback swallowing non-navigation health requests.
+        runWorkerFirst: true
       },
       observability: {
         enabled: true,
