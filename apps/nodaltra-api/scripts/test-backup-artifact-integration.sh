@@ -48,6 +48,10 @@ SQL
 
 age-keygen -o "$TMP/identity.txt" 2>"$TMP/keygen.log"
 RECIPIENT="$(age-keygen -y "$TMP/identity.txt")"
+if [[ "$RECIPIENT" != age1pq1* ]]; then
+  echo "The backup integration test must generate a native post-quantum age recipient." >&2
+  exit 1
+fi
 export NODALTRA_BACKUP_ALLOW_TEST_DATABASE=1
 export SUPABASE_BACKUP_DATABASE_URL="$SOURCE_URL"
 export NODALTRA_BACKUP_AGE_RECIPIENT="$RECIPIENT"
