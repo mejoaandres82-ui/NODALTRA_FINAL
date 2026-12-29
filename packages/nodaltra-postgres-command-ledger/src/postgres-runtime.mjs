@@ -25,41 +25,195 @@ export async function createPostgresPool({connectionString=process.env.DATABASE_
  return new Pool({connectionString,max,connectionTimeoutMillis,idleTimeoutMillis,application_name:'nodaltra-control'});
 }
 
-/** Applies immutable, checksum-tracked SQL migrations under a PostgreSQL advisory lock. */
-export async function runMigrations(pool,{appRole=null}={}){
- if(!pool?.connect)throw new TypeError('Se requiere un pool PostgreSQL.');
- const client=await pool.connect();const applied=[];
- try{
+const LEGACY_LEDGER_FILES = Object.freeze({
+ '015_business_model_profiles.sql': '015_business_model_profiles.sql',
+ '016_operational_catalog_and_public_menu.sql': '016_operational_catalog_and_public_menu.sql',
+ '021_agro_reference_data_permissions.sql': '024_agro_reference_data_permissions.sql'
+});
+const LEDGER_ALIASES = Object.freeze({
+ '024_agro_reference_data_permissions.sql': ['021_agro_reference_data_permissions.sql']
+});
+const MANAGED_NAME_ALIASES = Object.freeze({
+ '032_agro_public_privilege_allowlist.sql': ['agro_public_privilege_allowlist_view_column_grants'],
+ '033_public_projection_refs.sql': ['agro_public_projection_opaque_references']
+});
+const normalizeMigrationSql = value => String(value ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+const migrationStem = filename => filename.replace(/\.sql$/i, '');
+
+/**
+ * Read-only inspection of the NODALTRA ledger and Supabase CLI migration history.
+ * It never applies SQL, rewrites checksums, or changes migration records.
+ */
+export async function inspectMigrationPlan(pool, { includeManagedHistory = true } = {}) {
+ if (!pool?.query) throw new TypeError('Se requiere una conexión PostgreSQL para el preflight.');
+ const relationResult = await pool.query("SELECT to_regclass('public.nodaltra_schema_migrations') IS NOT NULL AS ledger_exists, to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS managed_history_exists");
+ const ledgerExists = relationResult.rows?.[0]?.ledger_exists === true;
+ const managedHistoryExists = includeManagedHistory && relationResult.rows?.[0]?.managed_history_exists === true;
+ const ledgerRows = ledgerExists
+  ? (await pool.query('SELECT version, checksum FROM public.nodaltra_schema_migrations')).rows
+  : [];
+ const ledger = new Map(ledgerRows.map(row => [row.version, row.checksum]));
+ const managedNames = new Set();
+ for (const filename of MIGRATION_FILES) {
+  const stem = migrationStem(filename);
+  managedNames.add(stem);
+  managedNames.add('migration_' + stem);
+  for (const alias of MANAGED_NAME_ALIASES[filename] || []) managedNames.add(alias);
+ }
+ const managedRows = managedHistoryExists
+  ? (await pool.query('SELECT name, version, statements FROM supabase_migrations.schema_migrations WHERE name = ANY($1::text[])', [[...managedNames]])).rows
+  : [];
+ const plan = [];
+ const blockers = [];
+ const recognizedLegacy = [];
+ const unexpectedLedger = [];
+ const knownLedgerVersions = new Set([...MIGRATION_FILES, ...Object.keys(LEGACY_LEDGER_FILES)]);
+ for (const version of ledger.keys()) {
+  if (knownLedgerVersions.has(version)) continue;
+  const issue = { version, status: 'D_UNEXPECTED_LEDGER_ENTRY' };
+  unexpectedLedger.push(issue);
+  blockers.push(issue);
+ }
+ for (const [legacyVersion, expectedFile] of Object.entries(LEGACY_LEDGER_FILES)) {
+  const stored = ledger.get(legacyVersion);
+  if (!stored) continue;
+  const sql = await readFile(path.join(ROOT, 'migrations', expectedFile), 'utf8');
+  if (isMigrationChecksumCompatible(stored, sql)) {
+   recognizedLegacy.push({ version: legacyVersion, maps_to: expectedFile, status: 'B_RECOGNIZED_LEGACY_LEDGER' });
+  } else {
+   const issue = { version: legacyVersion, maps_to: expectedFile, status: 'C_LEGACY_CHECKSUM_MISMATCH' };
+   unexpectedLedger.push(issue);
+   blockers.push(issue);
+  }
+ }
+ for (const filename of MIGRATION_FILES) {
+  const sql = await readFile(path.join(ROOT, 'migrations', filename), 'utf8');
+  const checksum = getMigrationChecksum(sql);
+  const stored = ledger.get(filename);
+  if (stored !== undefined) {
+   if (isMigrationChecksumCompatible(stored, sql)) {
+    plan.push({ version: filename, checksum, status: 'B_APPLIED_LEDGER', source: 'nodaltra_schema_migrations' });
+   } else {
+    const issue = { version: filename, status: 'C_CHECKSUM_MISMATCH', expected_checksum: checksum, stored_checksum: String(stored).trim() };
+    plan.push(issue);
+    blockers.push(issue);
+   }
+   continue;
+  }
+  const alias = (LEDGER_ALIASES[filename] || []).find(name => ledger.has(name));
+  if (alias) {
+   const aliasChecksum = ledger.get(alias);
+   if (isMigrationChecksumCompatible(aliasChecksum, sql)) {
+    plan.push({ version: filename, checksum, status: 'B_APPLIED_LEDGER_ALIAS', source: alias });
+   } else {
+    const issue = { version: filename, source: alias, status: 'C_CHECKSUM_MISMATCH', expected_checksum: checksum, stored_checksum: String(aliasChecksum).trim() };
+    plan.push(issue);
+    blockers.push(issue);
+   }
+   continue;
+  }
+  const stem = migrationStem(filename);
+  const acceptableNames = new Set([stem, 'migration_' + stem, ...(MANAGED_NAME_ALIASES[filename] || [])]);
+  const sameName = managedRows.filter(row => acceptableNames.has(row.name));
+  const exactManaged = sameName.filter(row =>
+   Array.isArray(row.statements) &&
+   row.statements.some(statement => normalizeMigrationSql(statement) === normalizeMigrationSql(sql))
+  );
+  const conflictingNamed = sameName.filter(row =>
+   !Array.isArray(row.statements) ||
+   !row.statements.some(statement => normalizeMigrationSql(statement) === normalizeMigrationSql(sql))
+  );
+  if (conflictingNamed.length > 0) {
+   const issue = {
+    version: filename,
+    status: 'E_MANUAL_RECONCILIATION_REQUIRED',
+    managed_history_names: sameName.map(row => row.name),
+    conflicting_managed_versions: conflictingNamed.map(row => row.version)
+   };
+   plan.push(issue);
+   blockers.push(issue);
+  } else if (exactManaged.length > 0) {
+   plan.push({
+    version: filename,
+    checksum,
+    status: 'B_APPLIED_SUPABASE_HISTORY',
+    source: 'supabase_migrations.schema_migrations',
+    managed_versions: exactManaged.map(row => row.version)
+   });
+  } else if (sameName.length > 0) {
+   const issue = { version: filename, status: 'E_MANUAL_RECONCILIATION_REQUIRED', managed_history_names: sameName.map(row => row.name) };
+   plan.push(issue);
+   blockers.push(issue);
+  } else {
+   plan.push({ version: filename, checksum, status: 'A_NEW_MIGRATION', source: 'pending' });
+  }
+ }
+ const summary = {
+  total: plan.length,
+  applied: plan.filter(item => item.status.startsWith('B_')).length,
+  pending: plan.filter(item => item.status === 'A_NEW_MIGRATION').length,
+  checksum_mismatches: plan.filter(item => item.status.startsWith('C_')).length,
+  unexpected_history: unexpectedLedger.length,
+  manual_reconciliation: plan.filter(item => item.status.startsWith('E_')).length
+ };
+ return {
+  ok: blockers.length === 0,
+  database: { ledger_exists: ledgerExists, managed_history_available: managedHistoryExists },
+  summary,
+  migrations: plan,
+  recognized_legacy: recognizedLegacy,
+  unexpected_ledger: unexpectedLedger,
+  blockers
+ };
+}
+
+/** Applies only new, reconciled SQL migrations under an advisory lock. */
+export async function runMigrations(pool, { appRole = null } = {}) {
+ if (!pool?.connect) throw new TypeError('Se requiere un pool PostgreSQL.');
+ const client = await pool.connect();
+ const applied = [];
+ const adopted = [];
+ try {
   await client.query("SELECT pg_advisory_lock(hashtext('nodaltra.schema.migrations.v1'))");
-  await client.query(`CREATE TABLE IF NOT EXISTS nodaltra_schema_migrations(
-   version text PRIMARY KEY, checksum char(64) NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
-  )`);
-  for(const version of MIGRATION_FILES){
-   const sql=await readFile(path.join(ROOT,'migrations',version),'utf8');
-   const checksum=getMigrationChecksum(sql);
-   const prior=await client.query('SELECT checksum FROM nodaltra_schema_migrations WHERE version=$1',[version]);
-   if(prior.rowCount){
-    if(!isMigrationChecksumCompatible(prior.rows[0].checksum,sql))throw Object.assign(new Error('El checksum de una migración aplicada cambió: '+version),{code:'MIGRATION_CHECKSUM_MISMATCH'});
+  const preflight = await inspectMigrationPlan(client);
+  if (!preflight.ok) {
+   throw Object.assign(
+    new Error('Preflight de migraciones bloqueado: hay checksums incompatibles, historial inesperado o intervenciones manuales. No se ejecutó ninguna migración.'),
+    { code: 'MIGRATION_PREFLIGHT_BLOCKED', details: preflight }
+   );
+  }
+  await client.query('CREATE TABLE IF NOT EXISTS public.nodaltra_schema_migrations(version text PRIMARY KEY, checksum char(64) NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())');
+  for (const item of preflight.migrations) {
+   if (item.status === 'B_APPLIED_LEDGER') continue;
+   if (item.status === 'B_APPLIED_SUPABASE_HISTORY' || item.status === 'B_APPLIED_LEDGER_ALIAS') {
+    await client.query('INSERT INTO public.nodaltra_schema_migrations(version, checksum) VALUES($1, $2) ON CONFLICT(version) DO NOTHING', [item.version, item.checksum]);
+    adopted.push(item.version);
     continue;
    }
+   if (item.status !== 'A_NEW_MIGRATION') continue;
+   const sql = await readFile(path.join(ROOT, 'migrations', item.version), 'utf8');
    await client.query('BEGIN');
-   try{
+   try {
     await client.query(sql);
-    await client.query('INSERT INTO nodaltra_schema_migrations(version,checksum) VALUES($1,$2)',[version,checksum]);
-    await client.query('COMMIT');applied.push(version);
-   }catch(error){await client.query('ROLLBACK');throw error;}
+    await client.query('INSERT INTO public.nodaltra_schema_migrations(version, checksum) VALUES($1, $2)', [item.version, item.checksum]);
+    await client.query('COMMIT');
+    applied.push(item.version);
+   } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+   }
   }
-  if(appRole!==null){
-   if(typeof appRole!=='string'||! /^[a-z_][a-z0-9_]{0,62}$/.test(appRole))throw new TypeError('NODALTRA_APP_DB_ROLE debe ser un identificador PostgreSQL simple.');
-   const quoteIdent=value=>'"'+String(value).replace(/"/g,'""')+'"';
-   const role=quoteIdent(appRole);
-   await client.query('GRANT USAGE ON SCHEMA public TO '+role);
-   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_list_dispatch_scopes(integer) TO '+role);
-   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_list_members(text,text,uuid,boolean,integer) TO '+role);
-   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_suspend_member(text,text,uuid,uuid) TO '+role);
-   const tables=await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,9)='nodaltra_' AND tablename<>'nodaltra_schema_migrations' AND left(tablename,18)<>'nodaltra_agro_ref_'");
-   const readOnlyFunctionTables=new Set(['nodaltra_agro_order_reservations']);
-   const appendOnlyTables=new Set([
+  if (appRole !== null) {
+   if (typeof appRole !== 'string' || !/^[a-z_][a-z0-9_]{0,62}$/.test(appRole)) throw new TypeError('NODALTRA_APP_DB_ROLE debe ser un identificador PostgreSQL simple.');
+   const quoteIdent = value => '"' + String(value).replace(/"/g, '""') + '"';
+   const role = quoteIdent(appRole);
+   await client.query('GRANT USAGE ON SCHEMA public TO ' + role);
+   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_list_dispatch_scopes(integer) TO ' + role);
+   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_list_members(text,text,uuid,boolean,integer) TO ' + role);
+   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_suspend_member(text,text,uuid,uuid) TO ' + role);
+   const tables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,9)='nodaltra_' AND tablename<>'nodaltra_schema_migrations' AND left(tablename,18)<>'nodaltra_agro_ref_'");
+   const readOnlyFunctionTables = new Set(['nodaltra_agro_order_reservations']);
+   const appendOnlyTables = new Set([
     'nodaltra_domain_events','nodaltra_kitchen_ticket_transitions',
     'nodaltra_business_model_profile_revisions','nodaltra_shipment_events',
     'nodaltra_payment_events','nodaltra_b2b_order_events',
@@ -70,53 +224,52 @@ export async function runMigrations(pool,{appRole=null}={}){
     'nodaltra_flow_events','nodaltra_flow_run_refs',
     'nodaltra_problem_model_versions','nodaltra_problem_case_events',
     'nodaltra_problem_observations','nodaltra_problem_intervention_events',
-    'nodaltra_problem_intervention_task_events',
-    'nodaltra_problem_evolution_assessments',
+    'nodaltra_problem_intervention_task_events','nodaltra_problem_evolution_assessments',
     'nodaltra_field_intakes','nodaltra_field_intake_events',
     'nodaltra_producer_signals','nodaltra_producer_signal_events'
    ]);
-   for(const row of tables.rows){
-    const table='public.'+quoteIdent(row.tablename);
-    if(readOnlyFunctionTables.has(row.tablename)){
-     await client.query('GRANT SELECT ON TABLE '+table+' TO '+role);
-     await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE '+table+' FROM '+role);
-    }else if(appendOnlyTables.has(row.tablename)){
-     await client.query('GRANT SELECT,INSERT ON TABLE '+table+' TO '+role);
-     await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE '+table+' FROM '+role);
-    }else{
-     await client.query('GRANT SELECT,INSERT,UPDATE ON TABLE '+table+' TO '+role);
-     await client.query('REVOKE DELETE,TRUNCATE ON TABLE '+table+' FROM '+role);
+   for (const row of tables.rows) {
+    const table = 'public.' + quoteIdent(row.tablename);
+    if (readOnlyFunctionTables.has(row.tablename)) {
+     await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
+     await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
+    } else if (appendOnlyTables.has(row.tablename)) {
+     await client.query('GRANT SELECT,INSERT ON TABLE ' + table + ' TO ' + role);
+     await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
+    } else {
+     await client.query('GRANT SELECT,INSERT,UPDATE ON TABLE ' + table + ' TO ' + role);
+     await client.query('REVOKE DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     }
    }
-   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_reserve_order(text,text,uuid,uuid,numeric,uuid,uuid) TO '+role);
-   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_apply_order_transition(text,text,uuid) TO '+role);
-   const agroReferenceTables=await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_'");
-   for(const row of agroReferenceTables.rows){
-    const table='public.'+quoteIdent(row.tablename);
-    await client.query('GRANT SELECT ON TABLE '+table+' TO '+role);
-    await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE '+table+' FROM '+role);
+   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_reserve_order(text,text,uuid,uuid,numeric,uuid,uuid) TO ' + role);
+   await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_apply_order_transition(text,text,uuid) TO ' + role);
+   const agroReferenceTables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_'");
+   for (const row of agroReferenceTables.rows) {
+    const table = 'public.' + quoteIdent(row.tablename);
+    await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
+    await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
    }
-   await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO '+role);
-   const sequences=await client.query("SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND left(sequencename,9)='nodaltra_'");
-   for(const row of sequences.rows)await client.query('GRANT USAGE,SELECT ON SEQUENCE public.'+quoteIdent(row.sequencename)+' TO '+role);
+   await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO ' + role);
+   const sequences = await client.query("SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND left(sequencename,9)='nodaltra_'");
+   for (const row of sequences.rows) await client.query('GRANT USAGE,SELECT ON SEQUENCE public.' + quoteIdent(row.sequencename) + ' TO ' + role);
   }
-  return {applied,versions:[...MIGRATION_FILES]};
- }finally{
-  try{await client.query("SELECT pg_advisory_unlock(hashtext('nodaltra.schema.migrations.v1'))");}catch{}
+  return { applied, adopted, versions: [...MIGRATION_FILES], preflight: preflight.summary };
+ } finally {
+  try { await client.query("SELECT pg_advisory_unlock(hashtext('nodaltra.schema.migrations.v1'))"); } catch {}
   client.release();
  }
 }
 
-export async function assertMigrationsCurrent(pool){
- const result=await pool.query('SELECT version,checksum FROM nodaltra_schema_migrations');
- const applied=new Map(result.rows.map(row=>[row.version,row.checksum]));
- const missing=MIGRATION_FILES.filter(version=>!applied.has(version));
- if(missing.length)throw Object.assign(new Error('Faltan migraciones PostgreSQL: '+missing.join(', ')+'. Ejecuta npm run migrate en el paquete nodaltra-postgres-command-ledger.'),{code:'DATABASE_MIGRATIONS_PENDING',status:503});
- for(const version of MIGRATION_FILES){
-  const sql=await readFile(path.join(ROOT,'migrations',version),'utf8');
-  if(!isMigrationChecksumCompatible(applied.get(version),sql))throw Object.assign(new Error('El checksum de la migración no coincide: '+version),{code:'MIGRATION_CHECKSUM_MISMATCH',status:503});
+export async function assertMigrationsCurrent(pool) {
+ const preflight = await inspectMigrationPlan(pool, { includeManagedHistory: false });
+ const pending = preflight.migrations.filter(item => item.status !== 'B_APPLIED_LEDGER');
+ if (!preflight.ok || pending.length > 0) {
+  throw Object.assign(
+   new Error('El esquema PostgreSQL no está completamente migrado o requiere reconciliación.'),
+   { code: 'DATABASE_MIGRATIONS_PENDING', status: 503, details: preflight }
+  );
  }
- return {ready:true,migrations:MIGRATION_FILES.length};
+ return { ready: true, migrations: MIGRATION_FILES.length };
 }
 
 /** Refuses superuser or BYPASSRLS identities for the application runtime. */
