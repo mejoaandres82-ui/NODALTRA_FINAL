@@ -25,15 +25,15 @@ async function loadStatus() {
 async function loadTasks() {
   try {
     const { tasks } = await api("/api/tasks");
-    $("task-list").innerHTML = tasks.map(t=>`<div class="result"><div><strong>${esc(t.title)}</strong><small>${esc(t.organization_name)} · ${esc(t.segment)} · ${esc(t.task_type)}</small></div><button class="secondary" data-task-id="${t.id}">Complete</button></div>`).join("") || '<div class="notice">No pending actions.</div>';
-    $("task-list").querySelectorAll("[data-task-id]").forEach(btn=>btn.addEventListener("click",async()=>{await api(`/api/tasks/${btn.dataset.taskId}`,{method:"PATCH",body:JSON.stringify({status:"completed"})});loadTasks();}));
+    $("task-list").innerHTML = tasks.map(t=>`<div class="result"><div><strong>${esc(t.title)}</strong><small>${esc(t.organization_name)} · ${esc(t.segment)} · ${esc(t.task_type)}</small></div><button class="secondary" data-task-id="${esc(t.id)}">Complete</button></div>`).join("") || '<div class="notice">No pending actions.</div>';
+    $("task-list").querySelectorAll("[data-task-id]").forEach(btn=>btn.addEventListener("click",async()=>{await api(`/api/tasks/${encodeURIComponent(btn.dataset.taskId)}`,{method:"PATCH",body:JSON.stringify({status:"completed"})});loadTasks();}));
   } catch(e) { $("task-list").innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
 }
 async function loadLeads() {
   try {
     const { leads } = await api("/api/leads");
     $("lead-count").textContent = leads.length;
-    $("lead-rows").innerHTML = leads.map(l=>`<tr><td><strong>${esc(l.name)}</strong><br><small>${esc(l.city)}</small></td><td>${esc(l.segment)}</td><td>${esc(l.verification_status)}</td><td>${esc(l.relationship_status)}</td><td>${l.score ?? "—"}</td><td><button class="secondary" data-screen-id="${l.id}">AI screen</button></td></tr>`).join("") || '<tr><td colspan="6" class="empty">No CRM organizations yet. Search and manually add verified businesses.</td></tr>';
+    $("lead-rows").innerHTML = leads.map(l=>`<tr><td><strong>${esc(l.name)}</strong><br><small>${esc(l.city)}</small></td><td>${esc(l.segment)}</td><td>${esc(l.verification_status)}</td><td>${esc(l.relationship_status)}</td><td>${l.score ?? "—"}</td><td><button class="secondary" data-screen-id="${esc(l.id)}">AI screen</button></td></tr>`).join("") || '<tr><td colspan="6" class="empty">No CRM organizations yet. Search and manually add verified businesses.</td></tr>';
     $("lead-rows").querySelectorAll("[data-screen-id]").forEach(btn=>btn.addEventListener("click",()=>runScreening(btn.dataset.screenId,btn)));
   } catch (e) { $("lead-rows").innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)} — use Connect admin and enter ADMIN_TOKEN.</td></tr>`; }
 }
@@ -53,7 +53,7 @@ $("search-form").addEventListener("submit", async e => {
 async function runScreening(id, button) {
   button.disabled = true; button.textContent = "Screening…";
   try {
-    const data = await api(`/api/leads/${id}/screen`, { method:"POST", body:"{}" });
+    const data = await api(`/api/leads/${encodeURIComponent(id)}/screen`, { method:"POST", body:"{}" });
     alert(`AI score: ${data.screening.score}/100\\n${data.screening.rationale}\\nNext: ${data.recommendedNextStep}\\nHuman review required.`);
     await loadLeads();
   } catch (error) { alert(error.message); button.disabled = false; button.textContent = "AI screen"; }
