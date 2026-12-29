@@ -11,7 +11,7 @@ const expectedSupabaseUrl = staging
   ? "https://xsiwxnjrfnnlujgfctsn.supabase.co"
   : "https://upjnqzfwujoebzwekpiw.supabase.co";
 const expectedAppOrigin = staging
-  ? "https://nodaltra-api-staging.koffein.workers.dev"
+  ? "https://nodaltra"
   : "https://nodaltra-api.koffein.workers.dev";
 
 const required = [

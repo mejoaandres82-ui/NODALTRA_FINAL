@@ -5,7 +5,8 @@
 El workflow publica exclusivamente:
 - Supabase staging: xsiwxnjrfnnlujgfctsn
 - Cloudflare Worker: nodaltra-api-staging
-- Origen web: https://nodaltra-api-staging.koffein.workers.dev
+- Origen del navegador (APP_ORIGIN): https://nodaltra
+- URL técnica del Worker y smoke tests: https://nodaltra-api-staging.koffein.workers.dev
 - Hyperdrive: nodaltra-postgres-staging
 - Rol PostgreSQL runtime: nodaltra_staging_runtime, miembro de nodaltra_app
 
@@ -51,9 +52,11 @@ El asistente crea el entorno `staging` solo si aún no existe. **No despliega, n
 
 Antes de probar registro y confirmación de correo, añade este redirect a la allow-list de Auth del proyecto staging:
 
-https://nodaltra-api-staging.koffein.workers.dev/campo
+https://nodaltra/campo
 
 No cambies el Site URL ni la configuración Auth del proyecto productivo.
+
+El navegador y los enlaces de invitación usan APP_ORIGIN=https://nodaltra. La URL técnica del Worker sigue siendo https://nodaltra-api-staging.koffein.workers.dev para comprobaciones de infraestructura. El 29 de diciembre de 2026, Cloudflare muestra el Worker staging publicado en workers.dev pero no registra un dominio personalizado ni una ruta para nodaltra. El alias debe quedar conectado al Worker staging (o a un proxy same-origin hacia él) antes de considerar operativos el login y los enlaces de invitación; con el origen workers.dev, el control anti-CSRF configurado para https://nodaltra responderá 403.
 
 ## Ejecución
 
