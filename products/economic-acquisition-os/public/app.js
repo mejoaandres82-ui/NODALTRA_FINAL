@@ -1,8 +1,8 @@
-let token = sessionStorage.getItem("nodaltra_admin_token") || "";
+let token = "";
 const $ = (id) => document.getElementById(id);
 $("connect-admin")?.addEventListener("click", () => {
-  const value = prompt("Paste your ADMIN_TOKEN. It is stored only for this browser session.");
-  if (value) { token = value.trim(); sessionStorage.setItem("nodaltra_admin_token", token); loadLeads(); loadFlows(); }
+  const value = prompt("Enter your ADMIN_TOKEN. It stays in page memory only; reloading requires reconnecting.");
+  if (value) { token = value.trim(); loadLeads(); loadTasks(); loadFlows(); }
 });
 async function api(path, options = {}) {
   const response = await fetch(path, {
