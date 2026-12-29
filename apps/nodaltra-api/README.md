@@ -21,7 +21,7 @@ Variables y bindings:
 - \`HYPERDRIVE\`: binding de Hyperdrive.
 - \`SUPABASE_URL\`: \`https://upjnqzfwujoebzwekpiw.supabase.co\` (proyecto conectado para NODALTRA).
 - \`SUPABASE_PUBLISHABLE_KEY\`: la clave \`sb_publishable_...\` de ese proyecto. Se envía únicamente en el encabezado \`apikey\`; el JWT del usuario viaja por separado en \`Authorization: Bearer\`. Nunca sustituyas esta clave por \`sb_secret_\` ni por \`service_role\`.
-- \`APP_ORIGIN\`: origen HTTPS exacto del navegador; producción usa \`https://nodaltra-api.koffein.workers.dev\` y staging usa \`https://nodaltra\` (con el alias conectado al Worker staging).
+- \`APP_ORIGIN\`: origen HTTPS exacto del navegador; producción usa \`https://nodaltra-api.koffein.workers.dev\` y staging usa \`https://nodaltra.com\` (dominio personalizado vinculado al Worker staging).
 - \`BOOTSTRAP_SECRET\`: secreto de un solo uso de al menos 32 bytes.
 - \`CATALOG_SYNC_SECRET\`, \`CATALOG_SYNC_TENANT_ID\`, \`CATALOG_SYNC_LOCATION_ID\`: opcionales para sincronización firmada del catálogo.
 
@@ -118,7 +118,7 @@ El futuro inventario Agro tendrá su propio flujo de alta de mercancía/lote, un
 ## Velocidad y consistencia
 
 - La carga inicial del navegador es independiente de PostgreSQL. La shell SPA y sus archivos hashados se sirven desde Static Assets; las rutas `/api/*`, `/healthz` y `/readyz` ejecutan el Worker.
-- `APP_ORIGIN` debe coincidir exactamente con el origen público desde el que se sirve la SPA. Producción: `https://nodaltra-api.koffein.workers.dev`. Staging: `https://nodaltra`; el alias debe llegar al Worker `nodaltra-api-staging`, mientras que `WORKER_URL` continúa usando el hostname `workers.dev` para los smoke tests.
+- `APP_ORIGIN` debe coincidir exactamente con el origen público desde el que se sirve la SPA. Producción: `https://nodaltra-api.koffein.workers.dev`. Staging: `https://nodaltra.com`, vinculado como dominio personalizado al Worker `nodaltra-api-staging`; `WORKER_URL` continúa usando `https://nodaltra-api-staging.koffein.workers.dev` para smoke tests.
 - Hyperdrive pooling reduce el costo de conexiones; no coloca automáticamente el Worker junto a PostgreSQL. Cuando conozcamos región de DB, configurar placement explícito.
 - No cachear permisos, inventario, precios de confirmación, órdenes, caja ni estado de pagos.
 - La capa de consulta mantiene límites de filas, sentencias parametrizadas, tiempos máximos y payloads acotados; no hay ejecución de tickets KDS.

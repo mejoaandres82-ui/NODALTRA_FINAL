@@ -12,7 +12,7 @@ export default defineConfig(({ mode, isPreview }) => {
         workerName: "nodaltra-api-staging",
         hyperdriveId: stagingHyperdriveId,
         supabaseUrl: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
-        appOrigin: "https://nodaltra",
+        appOrigin: "https://nodaltra.com",
         rateLimitNamespace: {
           login: "1206102001",
           mutation: "1206102002",
