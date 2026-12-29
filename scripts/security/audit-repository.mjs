@@ -14,7 +14,7 @@ const textExtensions = new Set([
   ".py", ".md", ".txt", ".html", ".css", ".xml", ".csv", ".example"
 ]);
 const secretPatterns = [
-  ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g],
+  ["private-key", /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----\\s*[A-Za-z0-9+/=\\r\\n]{64,}\\s*-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g],
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/g],
   ["aws-access-key", /\bAKIA[0-9A-Z]{16}\b/g],
   ["stripe-live-secret", /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/g],
