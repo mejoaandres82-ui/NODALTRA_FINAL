@@ -1,11 +1,12 @@
 # NODALTRA Economic Acquisition OS
 
-Commercial intelligence and acquisition infrastructure for discovering, screening, qualifying and onboarding restaurants, producers, suppliers and strategic allies in Querétaro, Mexico.
+Commercial intelligence and acquisition infrastructure for discovering, screening, qualifying and onboarding producers, buyers, suppliers and strategic allies in Querétaro, Mexico.
 
 ## Current scope
 - Campaign: Querétaro municipality
 - Target: 1,000 researched organizations (target only; no seeded or fabricated leads)
-- Segments: restaurants, producers, suppliers, allies
+- Segments: producers, buyers, suppliers, allies
+- Restaurant discovery and CRM records are explicitly excluded from the active NODALTRA scope; any historical restaurant rows remain preserved but hidden from active lead/task APIs.
 - Runtime: Node.js 22+, native ESM and HTTP server
 - Storage: PostgreSQL
 - Providers: Google Places API (New), Gemini API, optional Instagram Graph API Business Discovery
@@ -43,7 +44,7 @@ Google Maps Platform content is not bulk-exported into the CRM. The Places conne
 - `PATCH /api/leads/:id`
 - `POST /api/leads/:id/activities`
 
-All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`.
+All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`. The browser keeps this shared token in page memory only; it is not stored in `localStorage` or `sessionStorage`. Reloading the page requires reconnecting. This shared-token architecture is a restricted single-operator workspace, not multi-user production authentication; do not expose it publicly without an HttpOnly session/identity provider and per-user authorization.
 
 ## Development
 - `npm test` runs unit tests.
