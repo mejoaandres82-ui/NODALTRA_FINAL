@@ -1,0 +1,9 @@
+f2a8b5a15726d7a2b0bdb656b785a5a31541e46b:apps/nodaltra-api/scripts/configure-staging-github-environment.ps1:generic-api-key:10
+01de74d53cdbdc541da98fe41558bffa8628981f:products/accountant-os/apps/api/test/onboarding-workflow.test.ts:private-key:53
+2e9dc06042a8f054b6a04795d4f274db0ef20a22:products/accountant-os/apps/api/test/onboarding-workflow.test.ts:private-key:53
+e8fc6fa93ad5367d3fad5e7f25b15ddf06a4a4a3:apps/nodaltra-agro/test/intelligence.test.mjs:generic-api-key:195
+bba649e0531e35fde9567c3e9f70c53c08d426a9:apps/nodaltra-agro/test/intelligence.test.mjs:generic-api-key:181
+bba649e0531e35fde9567c3e9f70c53c08d426a9:apps/nodaltra-agro/test/intelligence.test.mjs:generic-api-key:186
+bba649e0531e35fde9567c3e9f70c53c08d426a9:apps/nodaltra-agro/test/intelligence.test.mjs:generic-api-key:190
+bba649e0531e35fde9567c3e9f70c53c08d426a9:apps/nodaltra-agro/test/intelligence.test.mjs:generic-api-key:194
+03f4811223a54e3bacbac811be8417a69205ffae:apps/koffein-storefront/source-assets/koffein-digital-menu.v15.json:generic-api-key:1440
