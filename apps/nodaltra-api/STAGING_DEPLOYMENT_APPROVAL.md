@@ -36,3 +36,12 @@ This file records the user's explicit authorization in the associated conversati
 - Migration preflight reconciliation explicitly recognizes superseded history only when a separate exact current SQL record exists. The inverse case is covered by a test and still blocks.
 - No staging migration or resource change took place during verification-only runs.
 - This marker authorizes the gated workflow for the `staging` environment only. Do not merge this PR or change any production Worker, database or Hyperdrive configuration.
+
+
+## Authorized staging retry after age PQ compatibility correction
+
+- User authorization remains limited to the isolated staging environment.
+- Latest verification run 52435114736 completed successfully on `5031e65f638de591ceb98f2a500439259a75a395`.
+- The staging runner now installs official age v1.4.0 from the upstream release, verifies its published SHA-256 digest, and tests encryption to the configured post-quantum recipient before attempting the database backup.
+- Previous attempt stopped at backup encryption before runtime role creation, database migration, Hyperdrive provisioning, or Worker deployment.
+- This commit retriggers the approved `staging` workflow only. No production changes or PR merge are authorized.
