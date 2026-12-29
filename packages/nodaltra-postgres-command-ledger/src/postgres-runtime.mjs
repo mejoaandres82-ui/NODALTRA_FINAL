@@ -73,7 +73,9 @@ const migrationStem = filename => filename.replace(/\.sql$/i, '');
  */
 export async function inspectMigrationPlan(pool, { includeManagedHistory = true } = {}) {
  if (!pool?.query) throw new TypeError('Se requiere una conexión PostgreSQL para el preflight.');
- const relationResult = await pool.query("SELECT to_regclass('public.nodaltra_schema_migrations') IS NOT NULL AS ledger_exists, to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS managed_history_exists");
+ const relationResult = await pool.query(includeManagedHistory
+  ? "SELECT to_regclass('public.nodaltra_schema_migrations') IS NOT NULL AS ledger_exists, to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS managed_history_exists"
+  : "SELECT to_regclass('public.nodaltra_schema_migrations') IS NOT NULL AS ledger_exists, false AS managed_history_exists");
  const ledgerExists = relationResult.rows?.[0]?.ledger_exists === true;
  const managedHistoryExists = includeManagedHistory && relationResult.rows?.[0]?.managed_history_exists === true;
  const ledgerRows = ledgerExists
