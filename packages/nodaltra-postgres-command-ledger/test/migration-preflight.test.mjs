@@ -149,3 +149,25 @@ test('a mismatched legacy managed history still blocks when no exact current SQL
   assert.equal(migration.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
   assert.equal(report.ok, false);
 });
+
+
+test('runtime migration inspection does not probe the Supabase management schema', async () => {
+  let queriedRelationCheck = false;
+  const pool = {
+    async query(sql) {
+      if (sql.includes('to_regclass')) {
+        queriedRelationCheck = true;
+        assert.equal(sql.includes('supabase_migrations'), false);
+        return { rows: [{ ledger_exists: true, managed_history_exists: false }] };
+      }
+      if (sql.includes('public.nodaltra_schema_migrations')) {
+        return { rows: [] };
+      }
+      throw new Error('Runtime inspection must not access Supabase-managed migration history.');
+    }
+  };
+  const report = await inspectMigrationPlan(pool, { includeManagedHistory: false });
+  assert.equal(queriedRelationCheck, true);
+  assert.equal(report.database.managed_history_available, false);
+  assert.equal(report.summary.manual_reconciliation, 0);
+});
