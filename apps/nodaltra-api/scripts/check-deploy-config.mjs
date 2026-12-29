@@ -11,8 +11,8 @@ const expectedSupabaseUrl = staging
   ? "https://xsiwxnjrfnnlujgfctsn.supabase.co"
   : "https://upjnqzfwujoebzwekpiw.supabase.co";
 const expectedAppOrigin = staging
-  ? "https://nodaltra-api-staging.koffein.workers.dev"
-  : "https://nodaltra-api.koffein.workers.dev";
+  ? "https://nodaltra-api-staging.nodaltra-mx.workers.dev"
+  : "https://nodaltra-api.nodaltra-mx.workers.dev";
 
 const required = [
   hyperdriveVariable,
