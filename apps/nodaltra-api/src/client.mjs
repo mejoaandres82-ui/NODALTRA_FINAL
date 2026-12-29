@@ -1,4 +1,7 @@
-import "./styles.css";
+if (location.pathname === "/campo" || location.pathname.startsWith("/campo/")) {
+  await import("./field.mjs");
+} else {
+  await import("./styles.css");
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
@@ -67,6 +70,7 @@ function renderShell(){
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
   {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
+  {label:"SERVICIO DE CAMPO",items:[...(state.scope?.permissions?.includes("team.manage")?[["field-service","◈","Solicitudes y reportes"]]:[])]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
@@ -74,6 +78,7 @@ function renderShell(){
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
  const tabs=[["overview","Inicio"]];
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
+ if(state.scope?.permissions?.includes("team.manage"))tabs.push(["field-service","Campo"]);
  if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
@@ -83,7 +88,7 @@ function renderShell(){
   '<div class="workspace-switch"><span class="eyebrow">UNIDAD / ORGANIZACIÓN</span><strong>'+esc(state.scope?.tenantName||"Organización")+'</strong><small><i></i>'+esc(state.scope?.locationName||"Sucursal")+'</small></div>'+
   '<nav class="nav-groups" aria-label="Navegación Agro">'+navMarkup+'</nav>'+
   '<div class="sidebar-bottom"><div class="runtime-state"><i></i><span><strong>Edge runtime</strong><small>POSTGRESQL · LIVE</small></span></div><div class="sidebar-profile"><span class="avatar">'+esc(initials)+'</span><span><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></span><button data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div>'+
-  '</aside><section class="workspace"><header class="topbar"><div class="topbar-left"><div class="breadcrumbs"><span>NODALTRA</span><b>›</b><span>Agro</span><b>›</b><strong id="breadcrumb-current">'+(state.tab==="overview"?"Inicio":state.tab)+'</strong></div><nav class="top-tabs" aria-label="Vistas">'+tabMarkup+'</nav></div>'+
+  '</aside><section class="workspace"><header class="topbar"><div class="topbar-left"><div class="breadcrumbs"><span>NODALTRA</span><b>›</b><span>Agro</span><b>›</b><strong id="breadcrumb-current">'+(state.tab==="overview"?"Inicio":state.tab==="field-service"?"Servicio de campo":state.tab)+'</strong></div><nav class="top-tabs" aria-label="Vistas">'+tabMarkup+'</nav></div>'+
   '<div class="topbar-actions"><label class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Buscar módulo…" aria-label="Buscar módulos"><kbd>⌘ K</kbd></label><label class="scope-control"><span>UNIDAD / SUCURSAL</span><select id="scope-select" aria-label="Organización y sucursal">'+options+'</select></label><button class="utility-button" data-action="refresh" type="button" title="Actualizar datos" aria-label="Actualizar datos">↻</button><div class="user"><div class="avatar">'+esc(initials)+'</div><div><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></div><button data-action="logout" class="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div></header><main id="page" class="page"><div class="loading"><span class="spinner"></span> Cargando espacio Agro…</div></main><footer class="footer"><span>NODALTRA / AGRO OPERATIONS</span><span id="updated-at">Sincronizando</span></footer></section></div>';
 }
 function businessModelModuleMarkup(model){
@@ -464,7 +469,32 @@ async function loadTab(){
     page.innerHTML=heading("MÓDULO NO DISPONIBLE","Red de mercado","El perfil no tiene habilitado el mercado agroalimentario.");return;
    }
    await loadAgroNetworkTab(page);
-  }else if(state.tab==="team"){
+  }else if(state.tab==="field-service"){
+    const [intakeData,signalData]=await Promise.all([api("/api/field/intakes"),api("/api/field/signals")]);
+    const intakes=intakeData.intakes||[],signals=signalData.signals||[];
+    const types={sale_request:"Solicitud de venta",production_record:"Registro de producción",transport_request:"Solicitud de transporte",support_request:"Solicitud de ayuda"};
+    const fieldLabels={product:"Producto",quantity:"Cantidad",unit:"Unidad",municipality:"Municipio",state:"Estado",notes:"Detalle",observedOn:"Fecha",originMunicipality:"Municipio de salida",originState:"Estado de salida",destinationMunicipality:"Municipio de destino",destinationState:"Estado de destino",neededOn:"Fecha necesaria",topic:"Tema",details:"Descripción"};
+    const statusLabels={received:"Recibida",reviewed:"En revisión",contacted:"Contactada",completed:"Atendida"};
+    const intakeCards=intakes.map(item=>{
+      const payload=item.payload||{};
+      const details=Object.entries(payload).map(([key,value])=>'<div class="lines"><span>'+esc(fieldLabels[key]||key)+'</span><strong>'+esc(value)+'</strong></div>').join("");
+      const next={received:["reviewed","Marcar en revisión"],reviewed:["contacted","Marcar contactado"],contacted:["completed","Marcar atendida"]}[item.status];
+      const followup=next?'<div class="field-intake-followup"><label>Mensaje visible para el productor</label><textarea data-intake-message="'+esc(item.intakeId)+'" rows="2" maxlength="500" placeholder="Escribe una respuesta opcional"></textarea><button class="button secondary" data-intake-next="'+next[0]+'" data-intake-id="'+esc(item.intakeId)+'">'+next[1]+' →</button></div>':'<p class="muted">Solicitud atendida.</p>';
+      return '<article class="order-card"><header><div><strong>'+esc(types[item.intakeType]||"Solicitud")+'</strong><small>'+esc(item.createdByName||"Productor")+' · '+esc(item.createdByEmail||"")+'</small></div><span class="status '+(item.status==="received"?"received":"accepted")+'">'+esc(statusLabels[item.status]||item.status)+'</span></header>'+details+(item.latestPublicMessage?'<div class="field-public-response"><strong>Último mensaje al productor</strong><p>'+esc(item.latestPublicMessage)+'</p></div>':"")+followup+'<footer><small>Folio '+esc(item.intakeId)+' · '+date(item.createdAt)+'</small></footer></article>';
+    }).join("");
+    const signalStatus={received:"Recibido",reviewed:"Revisado",referred:"Canalizado",closed:"Cerrado"};
+    const signalCards=signals.map(item=>{
+      const next={received:["reviewed","Marcar revisado"],reviewed:["referred","Canalizar"],referred:["closed","Cerrar reporte"]}[item.status];
+      const impact=item.impact&&typeof item.impact==="object"?Object.entries(item.impact).map(([k,v])=>k+": "+v).join(" · "):"";
+      const safeFlag=item.safetySensitive?'<span class="status cancelled">Acceso restringido</span>':"";
+      const followup=next?'<div class="field-intake-followup"><label>Mensaje visible para quien reportó (opcional)</label><textarea data-signal-message="'+esc(item.signalId)+'" rows="2" maxlength="500" placeholder="Escribe una respuesta"></textarea><button class="button secondary" data-signal-next="'+next[0]+'" data-signal-id="'+esc(item.signalId)+'">'+next[1]+' →</button></div>':'<p class="muted">Reporte cerrado.</p>';
+      return '<article class="order-card"><header><div><strong>'+esc(item.summary)+'</strong><small>'+esc(item.issueCode)+' · '+esc(item.stateCode)+' · '+esc(item.municipality)+' · '+date(item.reportedAt)+'</small></div><span class="status '+(item.status==="received"?"received":"accepted")+'">'+esc(signalStatus[item.status]||item.status)+'</span></header>'+safeFlag+'<p>'+esc(item.narrative)+'</p><div class="lines"><span>Etapa</span><strong>'+esc(item.productionStage)+'</strong></div><div class="lines"><span>Actividad</span><strong>'+esc(item.productionSector)+' · '+esc(item.product||"No especificado")+'</strong></div>'+(impact?'<div class="lines"><span>Impacto declarado</span><strong>'+esc(impact)+'</strong></div>':"")+(item.followUpEmail?'<div class="field-public-response"><strong>Contacto autorizado</strong><p>'+esc(item.followUpEmail)+'</p></div>':"")+(item.latestPublicMessage?'<div class="field-public-response"><strong>Respuesta del equipo</strong><p>'+esc(item.latestPublicMessage)+'</p></div>':"")+followup+'<footer><small>Folio '+esc(item.signalId)+' · Privacidad: '+esc(item.privacyMode)+'</small></footer></article>';
+    }).join("");
+    page.innerHTML=heading("ACOMPAÑAMIENTO","Servicio de campo","Solicitudes de apoyo y reportes privados de productores.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
+      '<section class="panel"><header><div><span class="eyebrow">01 / ACOMPAÑA</span><h2>Solicitudes recibidas</h2><p class="muted">Cada solicitud es visible dentro de esta organización y sucursal.</p></div><b>'+intakes.length+'</b></header><div class="panel-list">'+(intakeCards||'<p class="empty">Todavía no hay solicitudes de campo.</p>')+'</div></section>'+
+      '<section class="panel"><header><div><span class="eyebrow">02 / VOZ DEL PRODUCTOR</span><h2>Reportes e inconformidades</h2><p class="muted">Los reportes sensibles solo aparecen a responsables con permiso especial.</p></div><b>'+signals.length+'</b></header><div class="panel-list">'+(signalCards||'<p class="empty">Todavía no hay reportes privados.</p>')+'</div></section>';
+    $("#updated-at").textContent="Servicio de campo · "+(intakes.length+signals.length)+" registros";
+   }else if(state.tab==="team"){
    const [roleData,inviteData,memberData]=await Promise.all([api("/api/members/roles"),api("/api/members/invitations"),api("/api/members")]);
    const roles=roleData.roles||[],invitations=inviteData.invitations||[],members=memberData.members||[];
    const canManageTenant=state.scope?.permissions?.includes("platform.organization.manage");
@@ -897,6 +927,28 @@ root.addEventListener("click",async event=>{
   try{await api("/api/members/invitations/"+encodeURIComponent(revokeInvitationButton.dataset.revokeInvitation)+"/revoke",{method:"POST"});toast("Invitación revocada.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
+ const signalAdvance=event.target.closest("[data-signal-next]");
+ if(signalAdvance){
+  const signalId=signalAdvance.dataset.signalId;
+  const publicMessage=root.querySelector('[data-signal-message="'+signalId+'"]')?.value?.trim()||"";
+  signalAdvance.disabled=true;
+  try{
+   await api("/api/field/signals/"+encodeURIComponent(signalId)+"/events",{method:"POST",body:JSON.stringify({eventId:crypto.randomUUID(),status:signalAdvance.dataset.signalNext,publicMessage})});
+   toast("Seguimiento del reporte actualizado.");await loadTab();
+  }catch(error){signalAdvance.disabled=false;toast(error.message||"No se pudo actualizar el reporte.",true);}
+  return;
+ }
+ const intakeAdvance=event.target.closest("[data-intake-next]");
+ if(intakeAdvance){
+  const intakeId=intakeAdvance.dataset.intakeId;
+  const publicMessage=root.querySelector('[data-intake-message="'+intakeId+'"]')?.value?.trim()||"";
+  intakeAdvance.disabled=true;
+  try{
+   await api("/api/field/intakes/"+encodeURIComponent(intakeId)+"/events",{method:"POST",body:JSON.stringify({eventId:crypto.randomUUID(),status:intakeAdvance.dataset.intakeNext,publicMessage})});
+   toast("Seguimiento actualizado. El productor ya puede consultar el estado y tu mensaje.");await loadTab();
+  }catch(error){intakeAdvance.disabled=false;toast(error.message||"No se pudo actualizar la solicitud.",true);}
+  return;
+ }
  const revoke=event.target.closest("[data-revoke]");
  if(revoke&&confirm("¿Revocar esta terminal?")){
   try{await api("/api/devices/"+encodeURIComponent(revoke.dataset.revoke)+"/revoke",{method:"POST"});toast("Terminal revocada.");await loadTab();}
@@ -956,6 +1008,7 @@ async function enterWorkspace(preferredTab=null){
   const required=needed[state.tab];
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
   if(state.tab==="team"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
+  if(state.tab==="field-service"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
   if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace"))state.tab="overview";
@@ -984,3 +1037,4 @@ async function start(){
 }
 root.addEventListener("click",event=>{if(event.target.closest('[data-action="retry"]'))start();});
 void start();
+}

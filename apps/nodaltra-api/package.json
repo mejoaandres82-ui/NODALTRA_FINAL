@@ -9,10 +9,12 @@
   "scripts": {
     "dev": "cf dev",
     "build": "vite build",
-    "test": "node --check src/index.mjs && node --check src/economic-network.mjs && node --check src/agro-network.mjs && node --check public/demo.js && node --check public/demo-model.js && node --test",
+    "test": "node --check scripts/bootstrap-staging-runtime-role.mjs && node --check scripts/provision-staging-hyperdrive.mjs && node --check scripts/verify-staging-runtime.mjs && node --check src/index.mjs && node --check src/economic-network.mjs && node --check src/agro-network.mjs && node --check src/problem-resolution.mjs && node --check src/field-assistance.mjs && node --check src/field-events.mjs && node --check src/producer-signals.mjs && node --check src/field-agent.mjs && node --check src/field.mjs && node --check public/demo.js && node --check public/demo-model.js && node --test",
     "check:deploy": "node scripts/check-deploy-config.mjs",
     "deploy": "npm run check:deploy && cf deploy",
-    "check:budget": "node scripts/check-bundle-budget.mjs"
+    "check:budget": "node scripts/check-bundle-budget.mjs",
+    "backup:staging:test": "bash scripts/test-backup-staging-integration.sh",
+    "backup:staging:check": "bash -n scripts/backup-postgres-staging-to-artifact.sh scripts/restore-postgres-staging-from-artifact.sh scripts/test-backup-staging-integration.sh"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",
