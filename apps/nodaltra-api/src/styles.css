@@ -124,3 +124,7 @@ button:not(:disabled):active{transform:translateY(1px)}
  .agro-lot-panel .columns{grid-template-columns:1fr;padding:10px}
  .agro-order-panel .device-actions .button{flex:1}
 }
+
+.auth-recovery-link{display:block;width:max-content;margin:16px auto 0;padding:4px 8px;border:0;background:transparent;color:#435b9a;font:inherit;font-size:12px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.auth-recovery-link:hover{color:#243b76}
+.recovery-feedback{padding:11px 13px;border:1px solid #cbd7ed;border-radius:8px;background:#f4f7fc;color:#31476e;font-size:12px;line-height:1.5}

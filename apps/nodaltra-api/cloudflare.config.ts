@@ -37,7 +37,7 @@ export default defineConfig(({ isPreview }) => {
         ...(productionOnly ? {
           ...(hyperdriveId ? { HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }) } : {}),
           SUPABASE_URL: bindings.text("https://upjnqzfwujoebzwekpiw.supabase.co"),
-          APP_ORIGIN: bindings.text("https://nodaltra-api.koffein.workers.dev"),
+          APP_ORIGIN: bindings.text("https://nodaltra-api.nodaltra-mx.workers.dev"),
           SUPABASE_PUBLISHABLE_KEY: bindings.secret(),
           AUTH_LOGIN_LIMITER: bindings.rateLimit({
             namespace: "1206101001",

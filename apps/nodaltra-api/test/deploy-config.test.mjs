@@ -46,3 +46,16 @@ test("deploy preflight normalizes a trailing slash on HTTPS origins", () => {
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+import { readFileSync } from "node:fs";
+
+test("la identidad de producción usa exclusivamente el origen workers.dev de NODALTRA", () => {
+  const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../../../.github/workflows/nodaltra-cloudflare-api.yml", import.meta.url), "utf8");
+  const origin = "https://nodaltra-api.nodaltra-mx.workers.dev";
+  assert.ok(config.includes(`APP_ORIGIN: bindings.text("${origin}")`));
+  assert.ok(workflow.includes(`APP_ORIGIN: ${origin}`));
+  assert.ok(workflow.includes(`WORKER_URL: ${origin}`));
+  assert.equal(config.includes("koffein.workers.dev"), false);
+  assert.equal(workflow.includes("koffein.workers.dev"), false);
+});

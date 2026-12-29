@@ -68,7 +68,8 @@ export async function verifyAccessToken(token, env) {
     email: typeof verified.payload.email === "string" ? verified.payload.email : null,
     displayName: typeof verified.payload.user_metadata?.full_name === "string"
       ? verified.payload.user_metadata.full_name
-      : (typeof verified.payload.email === "string" ? verified.payload.email : "Usuario")
+      : (typeof verified.payload.email === "string" ? verified.payload.email : "Usuario"),
+    authMethods: Array.isArray(verified.payload.amr) ? verified.payload.amr : []
   };
 }
 
@@ -111,6 +112,83 @@ export async function login(context, env, { email, password }) {
   appendCookie(context, ACCESS_COOKIE, result.access_token, age);
   appendCookie(context, REFRESH_COOKIE, result.refresh_token, REFRESH_MAX_AGE);
   return { ok: true, expiresIn: age, user: { id: identity.userId, email: identity.email, displayName: identity.displayName } };
+}
+
+/**
+ * Sends a password recovery email without revealing whether the email is registered.
+ * The redirect is pinned to this Worker's own /campo route; clients cannot supply
+ * an arbitrary redirect destination.
+ */
+export async function requestPasswordRecovery(env, email) {
+  if (typeof email !== "string" || email.trim().length < 3 || email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    throw new AuthError("INVALID_RECOVERY_EMAIL", "Escribe un correo electrónico válido.", 422);
+  }
+  getJwks(env);
+  let redirectTo;
+  try {
+    redirectTo = new URL("/campo", cleanUrl(env.APP_ORIGIN)).toString();
+  } catch {
+    throw new AuthError("ORIGIN_NOT_CONFIGURED", "APP_ORIGIN no está configurado.", 503);
+  }
+  const response = await fetch(
+    authBase(env) + "/recover?redirect_to=" + encodeURIComponent(redirectTo),
+    {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ email: email.trim().toLowerCase() })
+    }
+  );
+  if (!response.ok) {
+    if (response.status === 429) throw new AuthError("AUTH_RATE_LIMITED", "Demasiados intentos. Espera antes de solicitar otro correo.", 429);
+    throw new AuthError("AUTH_PROVIDER_ERROR", "No se pudo solicitar la recuperación. Intenta nuevamente más tarde.", 503);
+  }
+  return { ok: true };
+}
+
+/**
+ * Completes a recovery using the short-lived access token delivered by Supabase.
+ * Recovery links arrive as a URL fragment; the client strips that fragment before
+ * making this request. Only OTP-authenticated tokens may enter this path.
+ */
+export async function completePasswordRecovery(env, { accessToken, password }) {
+  if (typeof password !== "string" || password.length < 12 || password.length > 128) {
+    throw new AuthError("WEAK_PASSWORD", "La contraseña debe tener entre 12 y 128 caracteres.", 422);
+  }
+  if (typeof accessToken !== "string" || accessToken.length < 40 || accessToken.length > 8192) {
+    throw new AuthError("RECOVERY_SESSION_INVALID", "El enlace de recuperación no es válido o ya expiró.", 401);
+  }
+  const identity = await verifyAccessToken(accessToken, env);
+  if (!identity.authMethods.some(method => method?.method === "otp")) {
+    throw new AuthError("RECOVERY_SESSION_REQUIRED", "Este enlace no corresponde a una recuperación de contraseña. Solicita uno nuevo.", 403);
+  }
+
+  const headers = {
+    apikey: env.SUPABASE_PUBLISHABLE_KEY,
+    authorization: "Bearer " + accessToken,
+    "content-type": "application/json"
+  };
+  const response = await fetch(authBase(env) + "/user", {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ password })
+  });
+  if (!response.ok) {
+    if (response.status === 429) throw new AuthError("AUTH_RATE_LIMITED", "Demasiados intentos. Espera antes de volver a intentarlo.", 429);
+    if (response.status === 422) throw new AuthError("WEAK_PASSWORD", "Supabase rechazó la contraseña. Usa una contraseña más larga y distinta a las anteriores.", 422);
+    if (response.status === 400 || response.status === 401) throw new AuthError("RECOVERY_SESSION_INVALID", "El enlace de recuperación no es válido o ya expiró. Solicita uno nuevo.", 401);
+    throw new AuthError("AUTH_PROVIDER_ERROR", "El proveedor de identidad no pudo actualizar la contraseña.", 503);
+  }
+
+  // A recovery link can be copied or exposed. Revoke refresh-token sessions after
+  // the password change; the user signs in again with the new password.
+  try {
+    await fetch(authBase(env) + "/logout?scope=global", {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: "Bearer " + accessToken }
+    });
+  } catch {}
+  return { ok: true };
 }
 
 export async function refresh(context, env, refreshToken) {

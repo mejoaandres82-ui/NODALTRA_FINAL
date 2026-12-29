@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, login, logout, readAccessToken, readRefreshToken, refresh, requireOrigin, requireUser, requireVerifiedEmail, verifyAccessToken } from "./auth.mjs";
+import { AuthError, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, verifyAccessToken, clearAuthCookies } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import economicNetworkApi from "./economic-network.mjs";
@@ -80,7 +80,7 @@ app.use("*", async (context, next) => {
     if (method === "POST") {
       let bindingName = null;
       let keyPrefix = null;
-      if (path === "/api/auth/login") {
+      if (path === "/api/auth/login" || path.startsWith("/api/auth/password-recovery/")) {
         bindingName = "AUTH_LOGIN_LIMITER";
         keyPrefix = "auth-login";
       } else if (
@@ -277,6 +277,27 @@ app.post("/api/auth/login", async context => {
   const result = await login(context, context.env || {}, { email: body.email, password: body.password });
   const scopes = await withTransaction(getPool(context.env || {}), client => getUserScopes(client, result.user.id));
   return context.json({ ...result, scopes });
+});
+
+app.post("/api/auth/password-recovery/request", async context => {
+  requireOrigin(context, context.env || {});
+  const body = ensureBodyObject(await readJson(context, 16 * 1024));
+  await requestPasswordRecovery(context.env || {}, body.email);
+  return context.json({
+    ok: true,
+    message: "Si la cuenta existe, recibirás un correo con instrucciones para recuperar el acceso."
+  });
+});
+
+app.post("/api/auth/password-recovery/complete", async context => {
+  requireOrigin(context, context.env || {});
+  const body = ensureBodyObject(await readJson(context, 16 * 1024));
+  await completePasswordRecovery(context.env || {}, {
+    accessToken: body.accessToken,
+    password: body.password
+  });
+  clearAuthCookies(context);
+  return context.json({ ok: true, message: "Contraseña actualizada. Inicia sesión nuevamente." });
 });
 
 app.post("/api/auth/refresh", async context => {

@@ -2,7 +2,7 @@ import "./styles.css";
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -43,7 +43,29 @@ async function acceptPendingInvitation(){
 }
 
 function showLogin(message=""){
- root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>OPERATIONS SYSTEM</small></span></div><div class="auth-copy"><span class="eyebrow">SISTEMAS QUE TRABAJAN CONTIGO</span><h1>La operación,<br><em>bajo control.</em></h1><p>Producción, lotes, costos, comercialización y trazabilidad en un solo espacio.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="login-form" class="auth-card"><span class="eyebrow">ACCESO SEGURO</span><h2>Iniciar sesión</h2><p class="muted">'+(pendingInvitation()?"Has recibido una invitación. Inicia sesión con el correo invitado confirmado.":"Ingresa con la cuenta de tu organización.")+'</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Correo electrónico<input name="email" type="email" autocomplete="username" maxlength="254" required></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label><button class="button primary full" type="submit">Entrar <span>→</span></button><small class="form-note">Cookies HttpOnly · Permisos validados en PostgreSQL</small></form></section></main>';
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>OPERATIONS SYSTEM</small></span></div><div class="auth-copy"><span class="eyebrow">SISTEMAS QUE TRABAJAN CONTIGO</span><h1>La operación,<br><em>bajo control.</em></h1><p>Producción, lotes, costos, comercialización y trazabilidad en un solo espacio.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="login-form" class="auth-card"><span class="eyebrow">ACCESO SEGURO</span><h2>Iniciar sesión</h2><p class="muted">'+(pendingInvitation()?"Has recibido una invitación. Inicia sesión con el correo invitado confirmado.":"Ingresa con la cuenta de tu organización.")+'</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Correo electrónico<input name="email" type="email" autocomplete="username" maxlength="254" required></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label><button class="button primary full" type="submit">Entrar <span>→</span></button><button class="auth-recovery-link" type="button" data-action="forgot-password">Olvidé mi contraseña</button><small class="form-note">Cookies HttpOnly · Permisos validados en PostgreSQL</small></form></section></main>';
+}
+
+function showRecoveryRequest(message="", email=""){
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>SECURE ACCOUNT RECOVERY</small></span></div><div class="auth-copy"><span class="eyebrow">RECUPERACIÓN DE ACCESO</span><h1>Volvamos<br><em>a entrar.</em></h1><p>Te enviaremos un enlace seguro al correo registrado de tu cuenta.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="password-recovery-request-form" class="auth-card"><span class="eyebrow">RECUPERAR CUENTA</span><h2>Restablecer contraseña</h2><p class="muted">Escribe el correo asociado a tu organización.</p>'+(message?'<p class="recovery-feedback">'+esc(message)+'</p>':'')+'<label>Correo electrónico<input name="email" type="email" autocomplete="username" maxlength="254" value="'+esc(email)+'" required></label><button class="button primary full" type="submit">Enviar enlace seguro</button><button class="auth-recovery-link" type="button" data-action="back-to-login">Volver a iniciar sesión</button></form></section></main>';
+}
+
+function showPasswordRecovery(message=""){
+ if(!state.recoverySession?.accessToken){showLogin("El enlace de recuperación no es válido. Solicita uno nuevo.");return;}
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>SECURE ACCOUNT RECOVERY</small></span></div><div class="auth-copy"><span class="eyebrow">VALIDACIÓN DE IDENTIDAD</span><h1>Protege<br><em>tu acceso.</em></h1><p>Define una contraseña nueva para tu cuenta de NODALTRA.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="password-recovery-complete-form" class="auth-card"><span class="eyebrow">NUEVA CONTRASEÑA</span><h2>Actualizar acceso</h2><p class="muted">Usa al menos 12 caracteres. Después volverás al inicio de sesión.</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Nueva contraseña<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirmar contraseña<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><button class="button primary full" type="submit">Guardar contraseña nueva</button></form></section></main>';
+}
+
+function readRecoveryFragment(){
+ const raw=location.hash.startsWith("#")?location.hash.slice(1):"";
+ if(!raw)return null;
+ const params=new URLSearchParams(raw);
+ const type=params.get("type");
+ const accessToken=params.get("access_token");
+ const hasError=params.has("error")||params.has("error_code");
+ if(type!=="recovery"&&!hasError)return null;
+ history.replaceState(null,"",location.pathname+location.search);
+ if(hasError)return {error:params.get("error_description")||"El enlace de recuperación expiró o no es válido."};
+ return accessToken?{accessToken}:{error:"El enlace de recuperación no contiene una sesión válida."};
 }
 
 function showBootstrap(){
@@ -587,6 +609,23 @@ root.addEventListener("submit",async event=>{
   }catch(e){toast(e.message,true);}
  }
 
+ if(event.target.id==="password-recovery-request-form"){
+  event.preventDefault();const form=new FormData(event.target);
+  try{
+   const result=await api("/api/auth/password-recovery/request",{method:"POST",body:JSON.stringify({email:form.get("email")})},false);
+   showRecoveryRequest(result.message||"Si la cuenta existe, recibirás un correo con instrucciones para recuperar el acceso.",form.get("email"));
+  }catch(e){showRecoveryRequest(e.message,form.get("email"));}
+ }
+ if(event.target.id==="password-recovery-complete-form"){
+  event.preventDefault();const form=new FormData(event.target),password=String(form.get("password")||""),confirmPassword=String(form.get("confirmPassword")||"");
+  if(password!==confirmPassword){showPasswordRecovery("Las contraseñas no coinciden.");return;}
+  if(password.length<12||password.length>128){showPasswordRecovery("La contraseña debe tener entre 12 y 128 caracteres.");return;}
+  try{
+   await api("/api/auth/password-recovery/complete",{method:"POST",body:JSON.stringify({accessToken:state.recoverySession?.accessToken,password})},false);
+   state.recoverySession=null;
+   showLogin("Contraseña actualizada. Inicia sesión con la contraseña nueva.");
+  }catch(e){showPasswordRecovery(e.message);}
+ }
  if(event.target.id==="login-form"){
   event.preventDefault();const form=new FormData(event.target);
   try{
@@ -772,6 +811,17 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
+ const recoveryAction=event.target.closest("[data-action]")?.dataset.action;
+ if(recoveryAction==="forgot-password"){
+  const email=$("#login-form")?.elements.email?.value||"";
+  showRecoveryRequest("",email.trim());
+  return;
+ }
+ if(recoveryAction==="back-to-login"){
+  state.recoverySession=null;
+  showLogin();
+  return;
+ }
  const decision=event.target.closest("[data-agro-order-decision]");
  if(decision){
   try{await api("/api/economic/marketplace/orders/"+encodeURIComponent(decision.dataset.orderId)+"/decision",{method:"POST",body:JSON.stringify({decision:decision.dataset.agroOrderDecision})});toast("Decisión del pedido registrada.");await loadTab();}
@@ -965,6 +1015,13 @@ async function enterWorkspace(preferredTab=null){
 }
 
 async function start(){
+ const recovery=readRecoveryFragment();
+ if(recovery){
+  if(recovery.error){showLogin(recovery.error);return;}
+  state.recoverySession=recovery;
+  showPasswordRecovery();
+  return;
+ }
  showLogin();
  try{
   const identity=await api("/api/auth/me");
