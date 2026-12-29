@@ -24,8 +24,10 @@ async function request(method, path, body) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.success) {
-    const codes = Array.isArray(payload?.errors) ? payload.errors.map(item => item.code).join(",") : "unknown";
-    throw new Error("Cloudflare Hyperdrive API rechazó " + method + " (" + response.status + ", codes: " + codes + "). Revisa el permiso Hyperdrive Edit del token.");
+    const errors = Array.isArray(payload?.errors) ? payload.errors : [];
+    const codes = errors.map(item => item.code).join(",") || "unknown";
+    const details = errors.map(item => String(item.message || "").replace(/[\\r\\n\\t]/g, " ").slice(0, 240)).filter(Boolean).join(" | ").slice(0, 600) || "Cloudflare no devolvió un detalle legible.";
+    throw new Error("Cloudflare Hyperdrive API rechazó " + method + " (" + response.status + ", codes: " + codes + "). Detalle: " + details);
   }
   return payload.result;
 }
