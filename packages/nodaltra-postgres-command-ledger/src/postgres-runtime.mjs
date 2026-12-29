@@ -34,26 +34,24 @@ const LEDGER_ALIASES = Object.freeze({
  '024_agro_reference_data_permissions.sql': ['021_agro_reference_data_permissions.sql']
 });
 const MANAGED_NAME_ALIASES = Object.freeze({
- '015_nodaltra_agro_business_profiles.sql': ['migration_015_business_model_profiles'],
- '016_nodaltra_product_catalog_metadata.sql': ['migration_016_operational_catalog_and_public_menu'],
  '021_agro_official_economic_intelligence.sql': ['017_agro_official_economic_intelligence'],
- '022_livestock_economic_intelligence.sql': ['018_livestock_economic_intelligence'],
  '023_agro_livestock_data_pipeline.sql': ['019_agro_livestock_data_pipeline'],
  '024_agro_reference_data_permissions.sql': ['migration_021_agro_reference_data_permissions'],
- '025_agro_livestock_ingestion_policy_hardening.sql': [
-  '020_agro_livestock_ingestion_policy_hardening',
-  '024_agro_livestock_ingestion_policy_hardening'
- ],
+ '025_agro_livestock_ingestion_policy_hardening.sql': ['024_agro_livestock_ingestion_policy_hardening'],
  '029_agro_runtime_privileges_and_public_views.sql': ['022_agro_runtime_privileges_and_public_views'],
  '030_agro_public_views_security_invoker.sql': ['023_agro_public_views_security_invoker'],
  '031_agro_public_view_select_only.sql': ['024_agro_public_view_select_only'],
  '032_agro_public_privilege_allowlist.sql': [
-  'agro_public_privilege_allowlist',
-  'agro_public_privilege_allowlist_view_column_grants'
+   'agro_public_privilege_allowlist_view_column_grants'
  ],
  '033_public_projection_refs.sql': ['agro_public_projection_opaque_references']
 });
 const EXTERNAL_MANAGED_HISTORY_NAMES = Object.freeze([
+ 'migration_015_business_model_profiles',
+ 'migration_016_operational_catalog_and_public_menu',
+ '018_livestock_economic_intelligence',
+ '020_agro_livestock_ingestion_policy_hardening',
+ 'agro_public_privilege_allowlist',
  'agri_saas_schema',
  'agri_operations_schema',
  'agri_accounting_connector',
