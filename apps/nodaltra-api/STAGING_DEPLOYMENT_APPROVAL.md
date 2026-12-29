@@ -74,3 +74,13 @@ This file records the user's explicit authorization in the associated conversati
 - The existing runtime role was verified to have no owned objects, no active sessions, only the expected `nodaltra_app` membership granted by `postgres`, and no elevated flags. The previous verifier failure did not create Hyperdrive or deploy the Worker.
 - Supabase's Postgres logs show that role password alteration is blocked as a privileged-role operation; the bootstrap now safely removes and recreates only this unused staging role after the strict checks, in one transaction. It never elevates the role, and any failed guard aborts the transaction.
 - This commit retriggers only the guarded staging workflow. No production change and no PR merge are authorized.
+
+
+## Re-authorized staging deployment after runtime preflight fix
+
+- The user's existing explicit authorization is still limited to isolated staging.
+- Staging database contains the complete migration ledger: 46 historical/current entries, including all 10 migrations 034–043; required field/evidence tables are present with RLS and FORCE RLS.
+- The dedicated `nodaltra_staging_runtime` role was created and verified as LOGIN/INHERIT, NOSUPERUSER, NOBYPASSRLS, without ownership of protected objects, and as a member only of `nodaltra_app`.
+- The previous attempt stopped only because the post-migration verifier probed `supabase_migrations`, an administrative schema intentionally inaccessible to the runtime verification path. The runtime-only preflight now checks only the NODALTRA ledger; a regression test enforces this separation.
+- Latest verification run 52438368652 and all three PR workflows completed successfully on `5f7b192140d256cf8541d460aa4efeb63779ba70`.
+- This marker retries the gated staging workflow. No merge to `main`, production database changes, or production Worker deployment are authorized.
