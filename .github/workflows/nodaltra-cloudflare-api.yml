@@ -73,13 +73,11 @@ jobs:
       - name: Enforce initial asset budgets
         working-directory: apps/nodaltra-api
         run: npm run check:budget
-      - name: Install backup verification tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client age
+      - name: Install PostgreSQL 17 backup verification tools
+        run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
       - name: Validate backup and restore shell scripts
         run: |
-          bash -n apps/nodaltra-api/scripts/backup-postgres-to-r2.sh apps/nodaltra-api/scripts/restore-postgres-from-r2.sh apps/nodaltra-api/scripts/backup-postgres-to-artifact.sh apps/nodaltra-api/scripts/restore-postgres-from-artifact.sh apps/nodaltra-api/scripts/test-backup-artifact.sh apps/nodaltra-api/scripts/test-backup-artifact-integration.sh
+          bash -n apps/nodaltra-api/scripts/install-postgresql-17-client.sh apps/nodaltra-api/scripts/backup-postgres-to-r2.sh apps/nodaltra-api/scripts/restore-postgres-from-r2.sh apps/nodaltra-api/scripts/backup-postgres-to-artifact.sh apps/nodaltra-api/scripts/restore-postgres-from-artifact.sh apps/nodaltra-api/scripts/test-backup-artifact.sh apps/nodaltra-api/scripts/test-backup-artifact-integration.sh
           bash apps/nodaltra-api/scripts/test-backup-artifact.sh
           bash apps/nodaltra-api/scripts/test-backup-artifact-integration.sh
       - name: PostgreSQL ledger and identity/RLS integration
@@ -206,11 +204,9 @@ jobs:
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Install PostgreSQL client and age
+      - name: Install PostgreSQL 17 client and age
         if: steps.preflight.outputs.enabled == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client age
+        run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
       - name: Create and verify encrypted backup
         if: steps.preflight.outputs.enabled == 'true'
         run: bash apps/nodaltra-api/scripts/backup-postgres-to-artifact.sh
