@@ -12,7 +12,7 @@ export default defineConfig(({ mode, isPreview }) => {
         workerName: "nodaltra-api-staging",
         hyperdriveId: stagingHyperdriveId,
         supabaseUrl: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
-        appOrigin: "https://nodaltra-api-staging.koffein.workers.dev",
+        appOrigin: "https://nodaltra-api-staging.nodaltra-mx.workers.dev",
         rateLimitNamespace: {
           login: "1206102001",
           mutation: "1206102002",
@@ -24,7 +24,7 @@ export default defineConfig(({ mode, isPreview }) => {
         workerName: "nodaltra-api",
         hyperdriveId: productionHyperdriveId,
         supabaseUrl: "https://upjnqzfwujoebzwekpiw.supabase.co",
-        appOrigin: "https://nodaltra-api.koffein.workers.dev",
+        appOrigin: "https://nodaltra-api.nodaltra-mx.workers.dev",
         rateLimitNamespace: {
           login: "1206101001",
           mutation: "1206101002",
