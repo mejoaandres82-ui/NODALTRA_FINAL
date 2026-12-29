@@ -116,12 +116,12 @@ export function fallbackFieldAssistant(message) {
   if (/(pérdida|merma|no me pagan|pago retrasado|precio bajo|no encuentro comprador|me rechazaron|no recibieron|inseguridad|extorsión|falta de agua|falta de forraje|insumos caros|problema con seguro|reporte|denunciar una dificultad)/.test(text)) {
     suggestedFlow = "problem_report";
     reply = "Puedo ayudarte a dejar un reporte privado sobre lo que está ocurriendo. Tú decides qué compartir y el equipo autorizado lo revisará; no se publicará automáticamente.";
+  } else if (/(flete|transporte|transportar|transportista|camión|camion|acarreo)/.test(text)) {
+    suggestedFlow = "transport_request";
+    reply = "Puedo ayudarte a preparar una solicitud de transporte. Revisaremos origen general, destino, producto y volumen; todavía no hay un transportista ni una tarifa confirmados.";
   } else if (/(vender|comprador|venta|comercializar|cosecha|colocar mi producto)/.test(text)) {
     suggestedFlow = "sale_request";
     reply = "Puedo ayudarte a preparar una solicitud para vender tu producción. El equipo revisará la información contigo; todavía no hay una venta ni un comprador confirmado.";
-
-    suggestedFlow = "problem_report";
-    reply = "Puedo ayudarte a dejar un reporte privado sobre lo que está ocurriendo. Tú decides qué compartir y el equipo autorizado lo revisará; no se publicará automáticamente.";
   } else if (/(produc|cosech|siembra|sembr|ganado|animal|registro)/.test(text)) {
     suggestedFlow = "production_record";
     reply = "Puedo ayudarte a compartir información de tu producción para que el equipo la revise. No modificará un inventario ni un registro oficial.";
