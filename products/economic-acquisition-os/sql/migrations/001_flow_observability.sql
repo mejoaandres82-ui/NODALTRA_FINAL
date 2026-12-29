@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS flow_run_refs (
 CREATE OR REPLACE FUNCTION resolve_acquisition_flow_run(p_kind text,p_source_ref uuid)
 RETURNS uuid
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE resolved uuid;
 BEGIN
   INSERT INTO flow_run_refs(source_kind,source_ref)
@@ -36,12 +36,12 @@ BEGIN
     WHERE source_kind=p_kind AND source_ref=p_source_ref;
   RETURN resolved;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION record_economic_acquisition_flow_event()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE
   v_run uuid;
   v_key text;

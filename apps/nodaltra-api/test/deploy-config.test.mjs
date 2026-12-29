@@ -20,6 +20,12 @@ function run(overrides = {}) {
   });
 }
 
+test("el Worker declara un rate limiter dedicado para refresh/logout", () => {
+  const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
+  assert.match(config, /AUTH_SESSION_LIMITER:\s*bindings\.rateLimit\(/);
+  assert.match(config, /namespace:\s*"1206101003"/);
+  assert.match(config, /simple:\s*\{\s*limit:\s*60,\s*period:\s*60\s*\}/);
+});
 test("deploy preflight accepts the configured Supabase project and publishable key type", () => {
   const result = run();
   assert.equal(result.status, 0, result.stderr);

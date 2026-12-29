@@ -70,14 +70,17 @@ Para restaurar, descarga el artefacto completo, extrae el dump cifrado y el mani
 
 ## Rate limiting
 
-The Worker declares two native Cloudflare Rate Limiting bindings:
+El Worker declara tres bindings nativos de Cloudflare Rate Limiting, separados por tipo de operación:
 
-- `AUTH_LOGIN_LIMITER`: 10 login attempts per 60 seconds per Cloudflare client IP.
-- `MUTATION_LIMITER`: 60 operaciones POST sensibles por 60 segundos y por IP de Cloudflare, compartiendo el bucket entre bootstrap, administración de perfiles, terminales e invitaciones. Las rutas de restaurante, comandos y el inventario de ingredientes se bloquean antes de llegar a autenticación o base de datos.
+- `AUTH_LOGIN_LIMITER`: 10 intentos de login/recuperación por 60 segundos y por IP Cloudflare.
+- `AUTH_SESSION_LIMITER`: 60 operaciones de refresh/logout por 60 segundos y por IP Cloudflare.
+- `MUTATION_LIMITER`: 60 operaciones que modifican estado por 60 segundos y por IP Cloudflare, incluyendo bootstrap, perfiles, dispositivos, invitaciones/suspensión de miembros, catálogo, red económica y red Agro.
 
-The middleware uses `cf-connecting-ip` supplied by Cloudflare and does not trust client-provided `X-Forwarded-For`. Requests over the threshold receive HTTP 429 with `Retry-After`. If a configured limiter fails, protected login/write paths fail closed with HTTP 503.
+El middleware aplica controles antes de autenticación/DB a POST, PUT, PATCH y DELETE. Si falta cualquier binding requerido o el servicio de rate limiting falla, las rutas protegidas fallan cerrado con HTTP 503. `/readyz` también marca la configuración como incompleta cuando falta alguno de los tres limitadores.
 
-Cloudflare's in-Worker rate limiter is approximate and scoped to each Cloudflare location, not a globally strict counter. Treat it as an abuse-resistance layer, not as authorization, account-level fraud control or a billing quota. Keep the provider's own authentication protections and add zone-level WAF rules when a production hostname is configured. Local unit tests may omit bindings; production configuration declares both bindings unconditionally.
+El middleware usa `cf-connecting-ip` suministrada por Cloudflare; no confía en `X-Forwarded-For` enviado por el cliente. Las solicitudes sobre el límite reciben HTTP 429 y `Retry-After`.
+
+El limitador de Cloudflare es aproximado y se evalúa por ubicación Cloudflare; no constituye un contador global estricto, autorización, protección antifraude por cuenta o cuota de facturación. Se deben conservar las protecciones del proveedor de identidad y valorar reglas WAF a nivel de zona cuando exista un hostname de producción. Las pruebas locales inyectan fixtures explícitos; la configuración del Worker declara los tres bindings.
 
 ## API
 

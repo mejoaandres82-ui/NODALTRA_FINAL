@@ -5,6 +5,13 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { app } from "../src/index.mjs";
 import { completePasswordRecovery, requestPasswordRecovery } from "../src/auth.mjs";
 
+const allowRateLimit = { limit: async () => ({ success: true }) };
+const requestWithTestRateLimits = (input, init = {}, env = {}) => app.request(input, init, {
+  AUTH_LOGIN_LIMITER: allowRateLimit,
+  MUTATION_LIMITER: allowRateLimit,
+  ...env
+});
+
 const makeToken = async ({ issuer, method = "otp" }) => {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const kid = randomUUID();
@@ -63,7 +70,7 @@ test("la solicitud de recuperación no enumera cuentas y usa el rate limiter de 
     return new Response("{}", { status: 200 });
   };
   try {
-    const response = await app.request("/api/auth/password-recovery/request", {
+    const response = await requestWithTestRateLimits("/api/auth/password-recovery/request", {
       method: "POST",
       headers: {
         origin: "https://nodaltra.example.com",
@@ -89,7 +96,7 @@ test("la solicitud de recuperación no enumera cuentas y usa el rate limiter de 
 });
 
 test("la solicitud de recuperación rechaza un Origin externo", async () => {
-  const response = await app.request("/api/auth/password-recovery/request", {
+  const response = await requestWithTestRateLimits("/api/auth/password-recovery/request", {
     method: "POST",
     headers: { origin: "https://attacker.invalid", "content-type": "application/json" },
     body: JSON.stringify({ email: "owner@example.com" })

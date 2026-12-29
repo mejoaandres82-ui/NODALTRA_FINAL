@@ -19,6 +19,22 @@ permissions:
 jobs:
   economic-acquisition:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: acquisition_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d acquisition_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/acquisition_test
     defaults:
       run:
         working-directory: products/economic-acquisition-os
@@ -29,6 +45,10 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Apply schema and active Agro/B2B segment migration on PostgreSQL 17
+        run: npm run db:migrate
+      - name: Verify legacy records are preserved while new restaurant records are rejected
+        run: node tests/scope-migration-postgres.mjs
       - name: Run tests
         run: npm test
 

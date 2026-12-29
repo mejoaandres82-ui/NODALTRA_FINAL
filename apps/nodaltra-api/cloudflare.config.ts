@@ -43,6 +43,10 @@ export default defineConfig(({ isPreview }) => {
             namespace: "1206101001",
             simple: { limit: 10, period: 60 }
           }),
+          AUTH_SESSION_LIMITER: bindings.rateLimit({
+            namespace: "1206101003",
+            simple: { limit: 60, period: 60 }
+          }),
           MUTATION_LIMITER: bindings.rateLimit({
             namespace: "1206101002",
             simple: { limit: 60, period: 60 }

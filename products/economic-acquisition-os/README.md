@@ -1,11 +1,12 @@
 # NODALTRA Economic Acquisition OS
 
-Commercial intelligence and acquisition infrastructure for discovering, screening, qualifying and onboarding restaurants, producers, suppliers and strategic allies in Querétaro, Mexico.
+Commercial intelligence and acquisition infrastructure for discovering, screening, qualifying and onboarding producers, buyers, suppliers and strategic allies in Querétaro, Mexico.
 
 ## Current scope
 - Campaign: Querétaro municipality
 - Target: 1,000 researched organizations (target only; no seeded or fabricated leads)
-- Segments: restaurants, producers, suppliers, allies
+- Segments: producers, buyers, suppliers, allies
+- Restaurant discovery and CRM records are explicitly excluded from the active NODALTRA scope; any historical restaurant rows remain preserved but hidden from active lead/task APIs.
 - Runtime: Node.js 22+, native ESM and HTTP server
 - Storage: PostgreSQL
 - Providers: Google Places API (New), Gemini API, optional Instagram Graph API Business Discovery
@@ -43,7 +44,7 @@ Google Maps Platform content is not bulk-exported into the CRM. The Places conne
 - `PATCH /api/leads/:id`
 - `POST /api/leads/:id/activities`
 
-All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`.
+All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`. The browser keeps this shared token in page memory only; it is not stored in `localStorage` or `sessionStorage`. Reloading the page requires reconnecting. This shared-token architecture is a restricted single-operator workspace, not multi-user production authentication; do not expose it publicly without an HttpOnly session/identity provider and per-user authorization.
 
 ## Development
 - `npm test` runs unit tests.
@@ -64,4 +65,4 @@ All API routes except health require `Authorization: Bearer <ADMIN_TOKEN>`.
 
 El feed de procesos persiste etapas de descubrimiento, alta y cualificación de productores, proveedores y aliados; evaluación de IA con revisión humana; y tareas operativas. El segmento de restaurantes no genera etapas en este mapa. Las referencias y los datos de contacto no se incluyen en el feed.
 
-Para instalaciones nuevas, la creación de `sql/schema.sql` incluye la tabla y sus triggers. Para una base ya existente, aplicar una sola vez `sql/migrations/001_flow_observability.sql` con el rol de migración autorizado. El endpoint requiere el mismo `ADMIN_TOKEN` que el resto del workspace. No atribuye acciones a una persona: el runtime actual usa una credencial compartida, no identidad multiusuario.
+El comando `npm run db:migrate` aplica el esquema y las migraciones idempotentes `001_flow_observability.sql` y `002_nodaltra_segment_scope.sql`. La segunda migración impide nuevos registros restauranteros y mantiene los registros históricos existentes sin borrarlos; el API activo no los devuelve ni permite calificarlos. El endpoint requiere el mismo `ADMIN_TOKEN` que el resto del workspace. No atribuye acciones a una persona: el runtime actual usa una credencial compartida, no identidad multiusuario.

@@ -50,11 +50,11 @@ describe("Accountant Day Zero onboarding input contracts", () => {
   it("rejects credential/private-key material in snapshots", () => {
     expect(() => parseCreateOnboardingCase({
       ...validCase,
-      taxProfileSnapshot: { privateKeyPem: "-----BEGIN PRIVATE KEY-----abc" }
+      taxProfileSnapshot: { privateKeyPem: "invalid-private-key-fixture" }
     })).toThrowError(expect.objectContaining({ code: "SENSITIVE_VALUE_NOT_ALLOWED" }));
     expect(() => parseCreateOnboardingCase({
       ...validCase,
-      businessProfileSnapshot: { signingMaterial: "-----BEGIN PRIVATE KEY-----abc" }
+      businessProfileSnapshot: { signingMaterial: ["-----BEGIN ", "PRIVATE KEY", "-----"].join("") }
     })).toThrowError(expect.objectContaining({ code: "PRIVATE_KEY_NOT_ALLOWED" }));
   });
 

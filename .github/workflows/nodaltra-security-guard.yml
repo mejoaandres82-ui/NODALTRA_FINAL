@@ -1,0 +1,84 @@
+name: NODALTRA security guard
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "products/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "docs/**"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "products/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-secret-review:
+    name: Static secret and unsafe-sink review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Scan repository working tree without printing secret values
+        run: node scripts/security/audit-repository.mjs --ci
+      - name: Scan pull request history for leaked secrets
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+      - name: Scan every reachable Git ref and commit for leaked secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$(find /tmp /home/runner/work/_temp -type f -path '*/gitleaks-*/gitleaks' -perm -u+x -print -quit 2>/dev/null || true)"
+          if [[ -z "$binary" ]]; then
+            echo "::error::Gitleaks binary from the pinned action was not found."
+            exit 1
+          fi
+          report="$RUNNER_TEMP/gitleaks-full-history.json"
+          set +e
+          "$binary" git --redact --exit-code=2 --log-opts="--all" --report-format=json --report-path="$report" .
+          scan_status=$?
+          set -e
+          if [[ -s "$report" ]]; then
+            node scripts/security/redact-gitleaks-report.mjs "$report"
+          else
+            echo "Gitleaks returned no report content."
+          fi
+          rm -f "$report"
+          if (( scan_status != 0 )); then exit "$scan_status"; fi
+      - name: Audit every active NODALTRA product dependency tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          for directory in \
+            apps/nodaltra-api \
+            products/economic-acquisition-os \
+            products/accountant-os/apps/api \
+            products/accountant-os/apps/portal
+          do
+            echo "::group::npm audit — $directory"
+            npm --prefix "$directory" install --package-lock-only --ignore-scripts --no-audit --no-fund
+            npm --prefix "$directory" audit --omit=dev --audit-level=low
+            echo "::endgroup::"
+          done

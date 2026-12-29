@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   state text NOT NULL DEFAULT 'Querétaro',
   country text NOT NULL DEFAULT 'MX',
   target_count integer NOT NULL DEFAULT 1000 CHECK (target_count > 0),
-  segments text[] NOT NULL DEFAULT ARRAY['restaurants','producers','suppliers','allies'],
+  segments text[] NOT NULL DEFAULT ARRAY['producers','buyers','suppliers','allies'] CONSTRAINT campaigns_active_nodaltra_segments_check CHECK (segments <@ ARRAY['producers','buyers','suppliers','allies']::text[]),
   status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 CREATE TABLE IF NOT EXISTS organizations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
-  segment text NOT NULL CHECK (segment IN ('restaurants','producers','suppliers','allies')),
+  segment text NOT NULL CONSTRAINT organizations_active_nodaltra_segments_check CHECK (segment IN ('producers','buyers','suppliers','allies')),
   city text NOT NULL DEFAULT 'Querétaro',
   state text NOT NULL DEFAULT 'Querétaro',
   country text NOT NULL DEFAULT 'MX',
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS discovery_runs (
   campaign_id uuid REFERENCES campaigns(id),
   provider text NOT NULL,
   query text NOT NULL,
-  segment text NOT NULL,
+  segment text NOT NULL CONSTRAINT discovery_runs_active_nodaltra_segments_check CHECK (segment IN ('producers','buyers','suppliers','allies')),
   status text NOT NULL DEFAULT 'started',
   result_count integer NOT NULL DEFAULT 0,
   error text,
@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS discovery_runs (
 INSERT INTO campaigns (slug, name, target_count)
 VALUES ('queretaro-1000', 'Querétaro Market Discovery — 1,000 organizations', 1000)
 ON CONFLICT (slug) DO NOTHING;
+
+UPDATE campaigns
+SET segments = ARRAY['producers','buyers','suppliers','allies']::text[]
+WHERE slug='queretaro-1000';
 
 CREATE INDEX IF NOT EXISTS organizations_segment_idx ON organizations(segment);
 CREATE INDEX IF NOT EXISTS organizations_status_idx ON organizations(relationship_status);
@@ -119,7 +123,7 @@ CREATE TABLE IF NOT EXISTS flow_run_refs (
 CREATE OR REPLACE FUNCTION resolve_acquisition_flow_run(p_kind text,p_source_ref uuid)
 RETURNS uuid
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE resolved uuid;
 BEGIN
   INSERT INTO flow_run_refs(source_kind,source_ref)
@@ -129,12 +133,12 @@ BEGIN
     WHERE source_kind=p_kind AND source_ref=p_source_ref;
   RETURN resolved;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION record_economic_acquisition_flow_event()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE
   v_run uuid;
   v_key text;

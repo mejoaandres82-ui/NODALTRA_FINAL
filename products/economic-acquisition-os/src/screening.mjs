@@ -1,4 +1,4 @@
-export const SEGMENTS = ["restaurants", "producers", "suppliers", "allies"];
+export const SEGMENTS = ["producers", "buyers", "suppliers", "allies"];
 export function validateOrganization(input) {
   const name = String(input.name || "").trim(), segment = String(input.segment || "").trim();
   if (!name) throw new Error("Organization name is required.");

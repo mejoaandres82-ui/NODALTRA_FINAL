@@ -1,8 +1,8 @@
-let token = sessionStorage.getItem("nodaltra_admin_token") || "";
+let token = "";
 const $ = (id) => document.getElementById(id);
 $("connect-admin")?.addEventListener("click", () => {
-  const value = prompt("Paste your ADMIN_TOKEN. It is stored only for this browser session.");
-  if (value) { token = value.trim(); sessionStorage.setItem("nodaltra_admin_token", token); loadLeads(); loadFlows(); }
+  const value = prompt("Enter your ADMIN_TOKEN. It stays in page memory only; reloading requires reconnecting.");
+  if (value) { token = value.trim(); loadLeads(); loadTasks(); loadFlows(); }
 });
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -14,6 +14,13 @@ async function api(path, options = {}) {
   return data;
 }
 function esc(value="") { return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function safeGoogleMapsUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    if (url.protocol !== "https:" || !["google.com", "www.google.com", "maps.google.com", "maps.app.goo.gl"].includes(url.hostname.toLowerCase())) return "";
+    return url.toString();
+  } catch { return ""; }
+}
 async function loadStatus() {
   try {
     const data = await fetch("/api/health").then(r=>r.json());
@@ -25,15 +32,15 @@ async function loadStatus() {
 async function loadTasks() {
   try {
     const { tasks } = await api("/api/tasks");
-    $("task-list").innerHTML = tasks.map(t=>`<div class="result"><div><strong>${esc(t.title)}</strong><small>${esc(t.organization_name)} · ${esc(t.segment)} · ${esc(t.task_type)}</small></div><button class="secondary" data-task-id="${t.id}">Complete</button></div>`).join("") || '<div class="notice">No pending actions.</div>';
-    $("task-list").querySelectorAll("[data-task-id]").forEach(btn=>btn.addEventListener("click",async()=>{await api(`/api/tasks/${btn.dataset.taskId}`,{method:"PATCH",body:JSON.stringify({status:"completed"})});loadTasks();}));
+    $("task-list").innerHTML = tasks.map(t=>`<div class="result"><div><strong>${esc(t.title)}</strong><small>${esc(t.organization_name)} · ${esc(t.segment)} · ${esc(t.task_type)}</small></div><button class="secondary" data-task-id="${esc(t.id)}">Complete</button></div>`).join("") || '<div class="notice">No pending actions.</div>';
+    $("task-list").querySelectorAll("[data-task-id]").forEach(btn=>btn.addEventListener("click",async()=>{await api(`/api/tasks/${encodeURIComponent(btn.dataset.taskId)}`,{method:"PATCH",body:JSON.stringify({status:"completed"})});loadTasks();}));
   } catch(e) { $("task-list").innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
 }
 async function loadLeads() {
   try {
     const { leads } = await api("/api/leads");
     $("lead-count").textContent = leads.length;
-    $("lead-rows").innerHTML = leads.map(l=>`<tr><td><strong>${esc(l.name)}</strong><br><small>${esc(l.city)}</small></td><td>${esc(l.segment)}</td><td>${esc(l.verification_status)}</td><td>${esc(l.relationship_status)}</td><td>${l.score ?? "—"}</td><td><button class="secondary" data-screen-id="${l.id}">AI screen</button></td></tr>`).join("") || '<tr><td colspan="6" class="empty">No CRM organizations yet. Search and manually add verified businesses.</td></tr>';
+    $("lead-rows").innerHTML = leads.map(l=>`<tr><td><strong>${esc(l.name)}</strong><br><small>${esc(l.city)}</small></td><td>${esc(l.segment)}</td><td>${esc(l.verification_status)}</td><td>${esc(l.relationship_status)}</td><td>${l.score ?? "—"}</td><td><button class="secondary" data-screen-id="${esc(l.id)}">AI screen</button></td></tr>`).join("") || '<tr><td colspan="6" class="empty">No CRM organizations yet. Search and manually add verified businesses.</td></tr>';
     $("lead-rows").querySelectorAll("[data-screen-id]").forEach(btn=>btn.addEventListener("click",()=>runScreening(btn.dataset.screenId,btn)));
   } catch (e) { $("lead-rows").innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)} — use Connect admin and enter ADMIN_TOKEN.</td></tr>`; }
 }
@@ -46,14 +53,14 @@ $("search-form").addEventListener("submit", async e => {
     const segment = $("search-segment").value;
     const data = await api("/api/discovery/places", { method:"POST", body:JSON.stringify({ query, segment, pageSize:10 }) });
     $("search-state").textContent = `${data.results.length} live results from Google Maps. Review in Google Maps; do not copy its name or address into CRM. Only Place IDs may be retained.`;
-    $("search-results").innerHTML = data.results.map((p,i)=>`<div class="result"><div><strong>${esc(p.displayName || "Unnamed place")}</strong><small>${esc(p.primaryType || "Type not supplied")} · Place ID: ${esc(p.placeId)}</small>${p.mapsUrl ? `<small><a target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Open in Google Maps</a></small>` : ""}</div><button data-index="${i}">Review / add</button></div>`).join("");
+    $("search-results").innerHTML = data.results.map((p,i)=>`<div class="result"><div><strong>${esc(p.displayName || "Unnamed place")}</strong><small>${esc(p.primaryType || "Type not supplied")} · Place ID: ${esc(p.placeId)}</small>${safeGoogleMapsUrl(p.mapsUrl) ? `<small><a target="_blank" rel="noopener noreferrer" href="${esc(safeGoogleMapsUrl(p.mapsUrl))}">Open in Google Maps</a></small>` : ""}</div><button data-index="${i}">Review / add</button></div>`).join("");
     $("search-results").querySelectorAll("button").forEach(btn=>btn.addEventListener("click",()=>addFromResult(data.results[Number(btn.dataset.index)],segment)));
   } catch (e) { $("search-state").textContent = e.message; }
 });
 async function runScreening(id, button) {
   button.disabled = true; button.textContent = "Screening…";
   try {
-    const data = await api(`/api/leads/${id}/screen`, { method:"POST", body:"{}" });
+    const data = await api(`/api/leads/${encodeURIComponent(id)}/screen`, { method:"POST", body:"{}" });
     alert(`AI score: ${data.screening.score}/100\\n${data.screening.rationale}\\nNext: ${data.recommendedNextStep}\\nHuman review required.`);
     await loadLeads();
   } catch (error) { alert(error.message); button.disabled = false; button.textContent = "AI screen"; }
