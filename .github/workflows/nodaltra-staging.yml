@@ -11,13 +11,19 @@ on:
       - "packages/nodaltra-problem-resolution/**"
       - ".github/workflows/nodaltra-staging.yml"
   workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Confirm the isolated staging deployment and staging database migrations."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: nodaltra-staging-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -80,20 +86,20 @@ jobs:
   staging:
     name: Preflight, backup and deploy staging only
     needs: verify
-    if: github.ref == 'refs/heads/feat/nodaltra-field-evidence-integration-20261228'
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_staging == true && github.ref == 'refs/heads/feat/nodaltra-field-evidence-integration-20261228'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: staging
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_STAGING_HYPERDRIVE_ID: ${{ vars.CLOUDFLARE_STAGING_HYPERDRIVE_ID }}
       NODALTRA_DEPLOY_TARGET: staging
       SUPABASE_URL: https://xsiwxnjrfnnlujgfctsn.supabase.co
       APP_ORIGIN: https://nodaltra-api-staging.koffein.workers.dev
+      CLOUDFLARE_HYPERDRIVE_CA_CERTIFICATE_ID: 8ea880d2-8c18-45b4-bd49-ee83160a3d15
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
       SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
-      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
       NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
     steps:
       - name: Check staging environment prerequisites without exposing values
@@ -101,7 +107,7 @@ jobs:
         shell: bash
         run: |
           missing=()
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_STAGING_HYPERDRIVE_ID SUPABASE_PUBLISHABLE_KEY SUPABASE_STAGING_MIGRATION_DATABASE_URL SUPABASE_STAGING_BACKUP_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_PUBLISHABLE_KEY SUPABASE_STAGING_MIGRATION_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
             if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
           done
           if (( ${#missing[@]} > 0 )); then
@@ -130,7 +136,6 @@ jobs:
         if: steps.prerequisites.outputs.configured == 'true'
         working-directory: apps/nodaltra-api
         run: |
-          node scripts/check-deploy-config.mjs
           node --input-type=module <<'NODE'
           const expectedRef = "xsiwxnjrfnnlujgfctsn";
           for (const name of ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]) {
@@ -150,13 +155,6 @@ jobs:
             }
           }
           NODE
-      - name: Check the runtime role is a login but remains restricted
-        if: steps.prerequisites.outputs.configured == 'true'
-        env:
-          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
-        run: |
-          result="$(psql "$NODALTRA_MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT CASE WHEN rolcanlogin AND NOT rolsuper AND NOT rolbypassrls THEN 'PASS' ELSE 'FAIL' END FROM pg_roles WHERE rolname='nodaltra_app'")"
-          [[ "$result" == "PASS" ]] || { echo "::error::El rol de runtime de staging necesita LOGIN, NOSUPERUSER y NOBYPASSRLS antes de desplegar."; exit 1; }
       - name: Install PostgreSQL and age tools
         if: steps.prerequisites.outputs.configured == 'true'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql-client age
@@ -168,10 +166,26 @@ jobs:
       - name: Create encrypted staging-only backup
         if: steps.prerequisites.outputs.configured == 'true'
         env:
-          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
           NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
           NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
         run: bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+      - name: Generate one-run staging runtime password
+        if: steps.prerequisites.outputs.configured == 'true'
+        id: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(48).toString("base64url"))')"
+          echo "::add-mask::$password"
+          echo "password=$password" >> "$GITHUB_OUTPUT"
+      - name: Bootstrap a dedicated staging login role
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/bootstrap-staging-runtime-role.mjs
       - name: Apply reconciled migrations to staging only
         if: steps.prerequisites.outputs.configured == 'true'
         env:
@@ -183,11 +197,26 @@ jobs:
         env:
           NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
         run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Verify staging runtime identity, migration ledger and RLS
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/verify-staging-runtime.mjs
+      - name: Create or reconcile the staging-only Hyperdrive
+        if: steps.prerequisites.outputs.configured == 'true'
+        id: hyperdrive
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/provision-staging-hyperdrive.mjs
       - name: Build and deploy the staging Worker
         if: steps.prerequisites.outputs.configured == 'true'
         working-directory: apps/nodaltra-api
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          CLOUDFLARE_STAGING_HYPERDRIVE_ID: ${{ steps.hyperdrive.outputs.hyperdrive_id }}
         run: |
           node --input-type=module <<'NODE'
           import { writeFileSync } from "node:fs";
@@ -195,8 +224,9 @@ jobs:
           if (!value?.startsWith("sb_publishable_")) throw new Error("La clave pública de staging no es válida.");
           writeFileSync(process.env.RUNNER_TEMP + "/nodaltra-staging-secrets.env", "SUPABASE_PUBLISHABLE_KEY=" + JSON.stringify(value) + "\n", { mode: 0o600 });
           NODE
+          npm run check:deploy
           ./node_modules/.bin/cf build --mode staging
-          ./node_modules/.bin/cf deploy --mode staging --force --secrets-file "$RUNNER_TEMP/nodaltra-staging-secrets.env" --message "NODALTRA staging ${{ github.sha }}"
+          ./node_modules/.bin/cf deploy --mode staging --secrets-file "$RUNNER_TEMP/nodaltra-staging-secrets.env" --message "NODALTRA staging ${{ github.sha }}"
       - name: Verify the staging Worker and PostgreSQL readiness
         if: steps.prerequisites.outputs.configured == 'true'
         working-directory: apps/nodaltra-api
@@ -204,7 +234,7 @@ jobs:
           WORKER_URL: https://nodaltra-api-staging.koffein.workers.dev
         run: node scripts/smoke-test-deployment.mjs
       - name: Upload encrypted staging backup and manifest
-        if: steps.prerequisites.outputs.configured == 'true'
+        if: always() && steps.prerequisites.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nodaltra-staging-postgres-backup-${{ github.run_id }}
