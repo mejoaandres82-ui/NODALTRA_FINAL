@@ -88,6 +88,9 @@ for (const file of files) {
       }
     }
     for (const [type, pattern] of manualReviewPatterns) {
+      // This file contains the literal signature strings used by the scanner,
+      // not executable DOM/shell sinks. Do not flag the detector itself.
+      if (file.rel === "scripts/security/audit-repository.mjs" && type === "react-raw-html") continue;
       pattern.lastIndex = 0;
       if (pattern.test(line)) {
         reviewFiles.set(type + ":" + file.rel, true);
