@@ -14,6 +14,13 @@ async function api(path, options = {}) {
   return data;
 }
 function esc(value="") { return String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function safeGoogleMapsUrl(value) {
+  try {
+    const url = new URL(String(value ?? ""));
+    if (url.protocol !== "https:" || !["google.com", "www.google.com", "maps.google.com", "maps.app.goo.gl"].includes(url.hostname.toLowerCase())) return "";
+    return url.toString();
+  } catch { return ""; }
+}
 async function loadStatus() {
   try {
     const data = await fetch("/api/health").then(r=>r.json());
@@ -46,7 +53,7 @@ $("search-form").addEventListener("submit", async e => {
     const segment = $("search-segment").value;
     const data = await api("/api/discovery/places", { method:"POST", body:JSON.stringify({ query, segment, pageSize:10 }) });
     $("search-state").textContent = `${data.results.length} live results from Google Maps. Review in Google Maps; do not copy its name or address into CRM. Only Place IDs may be retained.`;
-    $("search-results").innerHTML = data.results.map((p,i)=>`<div class="result"><div><strong>${esc(p.displayName || "Unnamed place")}</strong><small>${esc(p.primaryType || "Type not supplied")} · Place ID: ${esc(p.placeId)}</small>${p.mapsUrl ? `<small><a target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Open in Google Maps</a></small>` : ""}</div><button data-index="${i}">Review / add</button></div>`).join("");
+    $("search-results").innerHTML = data.results.map((p,i)=>`<div class="result"><div><strong>${esc(p.displayName || "Unnamed place")}</strong><small>${esc(p.primaryType || "Type not supplied")} · Place ID: ${esc(p.placeId)}</small>${safeGoogleMapsUrl(p.mapsUrl) ? `<small><a target="_blank" rel="noopener noreferrer" href="${esc(safeGoogleMapsUrl(p.mapsUrl))}">Open in Google Maps</a></small>` : ""}</div><button data-index="${i}">Review / add</button></div>`).join("");
     $("search-results").querySelectorAll("button").forEach(btn=>btn.addEventListener("click",()=>addFromResult(data.results[Number(btn.dataset.index)],segment)));
   } catch (e) { $("search-state").textContent = e.message; }
 });
