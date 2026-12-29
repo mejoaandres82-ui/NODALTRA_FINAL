@@ -116,7 +116,7 @@ async function handler(req, res) {
       if (!sets.length) return send(res, 400, { error:"No editable fields supplied." });
       values.push(id);
       const idParameter = values.length;
-      const { rows } = await query(`UPDATE organizations SET ${sets.join(",")}, updated_at=now() WHERE id=${idParameter} AND segment = ANY(${idParameter+1}::text[]) RETURNING *`, [...values, SEGMENTS]);
+      const { rows } = await query(`UPDATE organizations SET ${sets.join(",")}, updated_at=now() WHERE id=$${idParameter} AND segment = ANY($${idParameter+1}::text[]) RETURNING *`, [...values, SEGMENTS]);
       if (!rows[0]) return send(res, 404, { error:"Lead not found." });
       return send(res, 200, { lead:rows[0] });
     }
