@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { MIGRATION_FILES } from "../src/postgres-runtime.mjs";
 
 const runtime = await readFile(new URL("../src/postgres-runtime.mjs", import.meta.url), "utf8");
 const replacementProfile = await readFile(new URL("../migrations/015_nodaltra_agro_business_profiles.sql", import.meta.url), "utf8");

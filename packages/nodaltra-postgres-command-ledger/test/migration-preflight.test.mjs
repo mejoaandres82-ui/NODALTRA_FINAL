@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getMigrationChecksum, MIGRATION_FILES, inspectMigrationPlan } from '../src/postgres-runtime.mjs';
+import { MIGRATION_FILES, inspectMigrationPlan } from '../src/postgres-runtime.mjs';
+import { getMigrationChecksum } from '../src/migration-checksum.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 async function checksum(filename) {
