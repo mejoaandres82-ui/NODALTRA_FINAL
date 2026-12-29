@@ -208,9 +208,9 @@ jobs:
           pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
       - name: Run read-only staging migration preflight
         if: steps.prerequisites.outputs.configured == 'true'
-        env:
         run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
       - name: Create encrypted staging-only backup
+        id: backup
         if: steps.prerequisites.outputs.configured == 'true'
         env:
           NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
@@ -238,7 +238,6 @@ jobs:
         run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
       - name: Confirm migration plan is clear after apply
         if: steps.prerequisites.outputs.configured == 'true'
-        env:
         run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
       - name: Verify staging runtime identity, migration ledger and RLS
         if: steps.prerequisites.outputs.configured == 'true'
@@ -276,7 +275,7 @@ jobs:
           WORKER_URL: https://nodaltra-api-staging.koffein.workers.dev
         run: node scripts/smoke-test-deployment.mjs
       - name: Upload encrypted staging backup and manifest
-        if: always() && steps.prerequisites.outputs.configured == 'true'
+        if: always() && steps.prerequisites.outputs.configured == 'true' && steps.backup.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: nodaltra-staging-postgres-backup-${{ github.run_id }}
