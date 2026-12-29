@@ -1,0 +1,58 @@
+# NODALTRA staging: despliegue aislado
+
+## Destino y límites
+
+El workflow publica exclusivamente:
+- Supabase staging: xsiwxnjrfnnlujgfctsn
+- Cloudflare Worker: nodaltra-api-staging
+- Origen web: https://nodaltra-api-staging.koffein.workers.dev
+- Hyperdrive: nodaltra-postgres-staging
+- Rol PostgreSQL runtime: nodaltra_staging_runtime, miembro de nodaltra_app
+
+El workflow de staging corre pruebas en cada push, pero las operaciones remotas requieren una ejecución manual con confirm_staging=true. No despliega a nodaltra-api, no modifica el Hyperdrive productivo y no fusiona el PR.
+
+## Preparación de GitHub
+
+En GitHub → Settings → Environments → staging:
+
+1. Crea el secreto SUPABASE_STAGING_MIGRATION_DATABASE_URL con la URI de Supabase → Connect → Session pooler para nodaltra-staging:
+   - host *.pooler.supabase.com
+   - usuario postgres.xsiwxnjrfnnlujgfctsn
+   - puerto 5432
+   - base postgres
+   - TLS sslmode=require, verify-ca o verify-full
+   - sustituye el placeholder por la contraseña administrativa y codifica caracteres reservados de URI.
+2. El entorno staging necesita el secreto CLOUDFLARE_API_TOKEN y la variable CLOUDFLARE_ACCOUNT_ID. El token debe incluir Workers Scripts Edit y Hyperdrive Edit.
+3. La variable NODALTRA_STAGING_BACKUP_AGE_RECIPIENT debe contener el recipient público age1... cuya identidad privada se conserva fuera de GitHub.
+
+El workflow reutiliza la URI administrativa de staging para generar un snapshot PostgreSQL cifrado previo a la migración; no se necesita una segunda URI de backup. La clave SUPABASE_PUBLISHABLE_KEY es pública a nivel de cliente, pero se conserva como secreto de entorno para que el build no la incruste desde variables locales.
+
+## Supabase Auth
+
+Antes de probar registro y confirmación de correo, añade este redirect a la allow-list de Auth del proyecto staging:
+
+https://nodaltra-api-staging.koffein.workers.dev/campo
+
+No cambies el Site URL ni la configuración Auth del proyecto productivo.
+
+## Ejecución
+
+1. Actions → NODALTRA isolated staging.
+2. Selecciona la rama feat/nodaltra-field-evidence-integration-20261228.
+3. Ejecuta manualmente y marca confirm_staging=true.
+
+El flujo valida el destino, toma un snapshot cifrado, crea un login runtime separado, adopta migraciones históricas solo cuando el SQL coincide exactamente, aplica migraciones nuevas después del preflight, crea/reconcilia Hyperdrive con TLS verify-full, despliega el Worker y comprueba /healthz, la shell y /readyz.
+
+nodaltra_app permanece NOLOGIN, NOSUPERUSER y NOBYPASSRLS. nodaltra_staging_runtime es LOGIN, INHERIT, NOSUPERUSER, NOBYPASSRLS y no posee tablas protegidas. La contraseña temporal se genera en cada ejecución, se guarda en Hyperdrive y nunca se imprime en logs.
+
+## Criterios pendientes antes de un piloto real
+
+Un build correcto, una base migrada y /readyz exitoso no prueban aislamiento funcional entre empresas. Antes de abrir un piloto real deben comprobarse con tenants sintéticos:
+- dos tenants y sucursales distintos;
+- lecturas y escrituras cruzadas denegadas por RLS;
+- cada productor solo ve sus solicitudes y mensajes;
+- señales sensibles limitadas al autor y al rol autorizado;
+- confirmación real de correo en Supabase Auth;
+- restauración de un backup en una base desechable.
+
+No se cargan productores reales, no se publican ofertas ni se contactan compradores. Restaurant OS permanece fuera del alcance activo.
