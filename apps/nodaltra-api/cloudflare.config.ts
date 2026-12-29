@@ -5,7 +5,7 @@ const stagingHyperdriveId = process.env.CLOUDFLARE_STAGING_HYPERDRIVE_ID;
 
 export default defineConfig(({ mode, isPreview }) => {
   const staging = mode === "staging";
-  const productionOnly = staging !== true && isPreview !== true;
+  const productionOnly = staging !== true && isPreview !== true && (mode === 'production' || mode === undefined);
 
   const target = staging
     ? {
