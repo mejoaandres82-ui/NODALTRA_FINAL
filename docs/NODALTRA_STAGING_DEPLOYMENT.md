@@ -27,6 +27,26 @@ En GitHub → Settings → Environments → staging:
 
 El workflow reutiliza la URI administrativa de staging para generar un snapshot PostgreSQL cifrado previo a la migración; no se necesita una segunda URI de backup. La clave SUPABASE_PUBLISHABLE_KEY es pública a nivel de cliente, pero se conserva como secreto de entorno para que el build no la incruste desde variables locales.
 
+## Configuración asistida desde Windows PowerShell
+
+En la raíz del checkout de esta rama:
+
+1. Instala las herramientas locales: GitHub CLI y age. En Windows, age se instala con `winget install --id FiloSottile.age -e`.
+2. Autentica GitHub CLI con `gh auth login`. La cuenta debe ser administradora del repositorio para escribir secretos y variables del entorno.
+3. Ejecuta:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\apps\nodaltra-api\scripts\configure-staging-github-environment.ps1
+```
+
+El asistente genera la identidad privada age fuera del repositorio en `%LOCALAPPDATA%\NODALTRA\age\nodaltra-staging-identity.txt`, restringe su ACL al usuario actual y guarda el recipient público en GitHub. Conserva un respaldo seguro de esa identidad privada: será necesaria para descifrar los artefactos de backup. Nunca la subas a GitHub.
+
+El asistente obtiene del código el Account ID de Cloudflare y la clave publishable activa de Supabase. Solo solicita de forma oculta el API Token de Cloudflare y la URI administrativa del Session Pooler de staging. Valida que la URI use el host pooler, usuario `postgres.xsiwxnjrfnnlujgfctsn`, puerto 5432, base `postgres` y TLS. Envía los secretos a `gh secret set` mediante STDIN, sin colocarlos en argumentos; verifica los nombres guardados sin leer ni mostrar sus valores.
+
+El API Token de Cloudflare debe limitarse a esta cuenta y tener permisos de cuenta `Workers Scripts Write` y `Hyperdrive Write`. La cuenta verificada es `3c070791c83beccd83e0a5cdaa05902e`.
+
+El asistente crea el entorno `staging` solo si aún no existe. **No despliega, no migra la base y no activa el job remoto**. La ejecución de despliegue se autoriza por separado con un commit deliberado que incluya `[deploy-staging]` y un cambio real en una ruta monitorizada.
+
 ## Supabase Auth
 
 Antes de probar registro y confirmación de correo, añade este redirect a la allow-list de Auth del proyecto staging:
