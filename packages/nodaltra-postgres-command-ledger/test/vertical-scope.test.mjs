@@ -8,14 +8,15 @@ const replacementProfile = await readFile(new URL("../migrations/015_nodaltra_ag
 const replacementCatalog = await readFile(new URL("../migrations/016_nodaltra_product_catalog_metadata.sql", import.meta.url), "utf8");
 const enforcement = await readFile(new URL("../migrations/035_nodaltra_agro_profile_scope.sql", import.meta.url), "utf8");
 
-test("active migration manifest skips the historical restaurant profile and QR migrations", () => {
-  assert.match(runtime, /015_nodaltra_agro_business_profiles\.sql/);
-  assert.match(runtime, /016_nodaltra_product_catalog_metadata\.sql/);
-  assert.match(runtime, /035_nodaltra_agro_profile_scope\.sql/);
-  assert.doesNotMatch(runtime, /015_business_model_profiles\.sql/);
-  assert.doesNotMatch(runtime, /016_operational_catalog_and_public_menu\.sql/);
+test("active migration manifest excludes historical restaurant profile and QR migrations", () => {
+  assert.ok(MIGRATION_FILES.includes("015_nodaltra_agro_business_profiles.sql"));
+  assert.ok(MIGRATION_FILES.includes("016_nodaltra_product_catalog_metadata.sql"));
+  assert.ok(MIGRATION_FILES.includes("035_nodaltra_agro_profile_scope.sql"));
+  assert.equal(MIGRATION_FILES.includes("015_business_model_profiles.sql"), false);
+  assert.equal(MIGRATION_FILES.includes("016_operational_catalog_and_public_menu.sql"), false);
+  // Legacy names are used only to reconcile existing migration history, never executed.
+  assert.match(runtime, /const LEGACY_LEDGER_FILES/);
 });
-
 test("Agro profile migration creates tenant configuration without classifying existing tenants", () => {
   assert.match(replacementProfile, /CREATE TABLE IF NOT EXISTS public\.nodaltra_business_model_profiles/);
   assert.match(replacementProfile, /CREATE TABLE IF NOT EXISTS public\.nodaltra_business_model_profile_revisions/);
