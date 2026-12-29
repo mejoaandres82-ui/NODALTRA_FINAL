@@ -61,14 +61,20 @@ async function handler(req, res) {
       return send(res, 200, { task });
     }
     if (req.method === "GET" && url.pathname === "/api/leads") {
-      const leads = await listLeads({ segment:url.searchParams.get("segment") || undefined, status:url.searchParams.get("status") || undefined, limit:url.searchParams.get("limit") || 100 });
+      const segment = url.searchParams.get("segment") || undefined;
+      if (segment && !SEGMENTS.includes(segment)) return send(res, 400, { error:"Unsupported NODALTRA segment." });
+      const leads = await listLeads({ segment, status:url.searchParams.get("status") || undefined, limit:url.searchParams.get("limit") || 100 });
       return send(res, 200, { leads });
     }
     if (req.method === "POST" && url.pathname === "/api/discovery/places") {
       const input = await body(req);
-      const result = await searchPlaces({ query:String(input.query || "").trim(), pageSize:input.pageSize || 10 });
+      const searchQuery = String(input.query || "").trim().slice(0, 500);
+      const segment = String(input.segment || "producers").trim();
+      if (!searchQuery) return send(res, 400, { error:"A discovery query is required." });
+      if (!SEGMENTS.includes(segment)) return send(res, 400, { error:"Unsupported NODALTRA segment." });
+      const result = await searchPlaces({ query:searchQuery, pageSize:input.pageSize || 10 });
       // Provider results are deliberately transient; only place IDs may be retained by this app.
-      await query("INSERT INTO discovery_runs (provider,query,segment,status,result_count) VALUES ('google_places_new',$1,$2,'completed',$3)", [input.query, input.segment || "restaurants", result.results.length]);
+      await query("INSERT INTO discovery_runs (provider,query,segment,status,result_count) VALUES ('google_places_new',$1,$2,'completed',$3)", [searchQuery, segment, result.results.length]);
       return send(res, 200, result);
     }
     if (req.method === "POST" && url.pathname === "/api/research/instagram") {
@@ -86,7 +92,7 @@ async function handler(req, res) {
     const screenMatch = url.pathname.match(/^\/api\/leads\/([0-9a-f-]+)\/screen$/);
     if (req.method === "POST" && screenMatch) {
       const id = screenMatch[1];
-      const { rows } = await query("SELECT * FROM organizations WHERE id=$1", [id]);
+      const { rows } = await query("SELECT * FROM organizations WHERE id=$1 AND segment = ANY($2::text[])", [id, SEGMENTS]);
       if (!rows[0]) return send(res, 404, { error:"Lead not found." });
       const ai = await screenBusiness(rows[0]);
       const screening = normalizeScreening(ai);
@@ -97,6 +103,7 @@ async function handler(req, res) {
     if (req.method === "POST" && activityMatch) {
       const input = await body(req);
       const activity = await addActivity(activityMatch[1], String(input.kind || "note"), String(input.body || ""));
+      if (!activity) return send(res, 404, { error:"Lead not found in an active NODALTRA segment." });
       return send(res, 201, { activity });
     }
     if (req.method === "PATCH" && /^\/api\/leads\/[0-9a-f-]+$/.test(url.pathname)) {
@@ -108,7 +115,8 @@ async function handler(req, res) {
       for (const key of allowed) if (input[key] !== undefined) { values.push(input[key]); sets.push(`${key}=$${values.length}`); }
       if (!sets.length) return send(res, 400, { error:"No editable fields supplied." });
       values.push(id);
-      const { rows } = await query(`UPDATE organizations SET ${sets.join(",")}, updated_at=now() WHERE id=$${values.length} RETURNING *`, values);
+      const idParameter = values.length;
+      const { rows } = await query(`UPDATE organizations SET ${sets.join(",")}, updated_at=now() WHERE id=${idParameter} AND segment = ANY(${idParameter+1}::text[]) RETURNING *`, [...values, SEGMENTS]);
       if (!rows[0]) return send(res, 404, { error:"Lead not found." });
       return send(res, 200, { lead:rows[0] });
     }
