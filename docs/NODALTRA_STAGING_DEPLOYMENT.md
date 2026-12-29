@@ -5,8 +5,8 @@
 El workflow publica exclusivamente:
 - Supabase staging: xsiwxnjrfnnlujgfctsn
 - Cloudflare Worker: nodaltra-api-staging
-- Origen del navegador (APP_ORIGIN): https://nodaltra-api-staging.koffein.workers.dev
-- URL del Worker y smoke tests: https://nodaltra-api-staging.koffein.workers.dev
+- Origen del navegador (APP_ORIGIN): https://nodaltra-api-staging.nodaltra-mx.workers.dev
+- URL del Worker y smoke tests: https://nodaltra-api-staging.nodaltra-mx.workers.dev
 - Hyperdrive: nodaltra-postgres-staging
 - Rol PostgreSQL runtime: nodaltra_staging_runtime, miembro de nodaltra_app
 
@@ -52,11 +52,11 @@ El asistente crea el entorno `staging` solo si aún no existe. **No despliega, n
 
 Antes de probar registro y confirmación de correo, añade este redirect a la allow-list de Auth del proyecto staging:
 
-https://nodaltra-api-staging.koffein.workers.dev/campo
+https://nodaltra-api-staging.nodaltra-mx.workers.dev/campo
 
 No cambies el Site URL ni la configuración Auth del proyecto productivo.
 
-El dominio personalizado `nodaltra.com` queda en pausa: no se cambiaron los nameservers de Porkbun y se retiró su vinculación al Worker staging. La zona Cloudflare creada permanece `pending` y no recibe tráfico. El único origen activo para el navegador, Auth redirects y smoke tests de staging es `https://nodaltra-api-staging.koffein.workers.dev`. No se requiere ninguna acción en Porkbun para operar con workers.dev.
+El dominio personalizado `nodaltra.com` queda en pausa: no se cambiaron los nameservers de Porkbun y se retiró su vinculación al Worker staging. La zona Cloudflare creada permanece `pending` y no recibe tráfico. El único origen activo para el navegador, Auth redirects y smoke tests de staging es `https://nodaltra-api-staging.nodaltra-mx.workers.dev`. No se requiere ninguna acción en Porkbun para operar con workers.dev.
 
 ## Ejecución
 
