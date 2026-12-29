@@ -54,7 +54,7 @@ describe("Accountant Day Zero onboarding input contracts", () => {
     })).toThrowError(expect.objectContaining({ code: "SENSITIVE_VALUE_NOT_ALLOWED" }));
     expect(() => parseCreateOnboardingCase({
       ...validCase,
-      businessProfileSnapshot: { signingMaterial: "invalid-private-key-fixture" }
+      businessProfileSnapshot: { signingMaterial: ["-----BEGIN ", "PRIVATE KEY", "-----"].join("") }
     })).toThrowError(expect.objectContaining({ code: "PRIVATE_KEY_NOT_ALLOWED" }));
   });
 
