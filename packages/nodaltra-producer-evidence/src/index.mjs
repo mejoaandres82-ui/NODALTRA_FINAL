@@ -84,7 +84,11 @@ function isoDateTime(value, field) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !Number.isFinite(Date.parse(value))) {
     fail("INVALID_DATETIME", field + " debe ser una fecha y hora ISO 8601.");
   }
-  isoDate(value.slice(0, 10), field);
+  try {
+    isoDate(value.slice(0, 10), field);
+  } catch {
+    fail("INVALID_DATETIME", field + " debe contener una fecha real y una hora ISO 8601.");
+  }
   return new Date(value).toISOString();
 }
 
@@ -175,11 +179,11 @@ export function normalizeProducerSignal(input) {
   if (safetySensitive && privacyMode !== "restricted") {
     fail("SAFETY_PRIVACY_REQUIRED", "Un reporte sensible para la seguridad debe usar privacidad restricted.");
   }
-  if (input.consent.publishAnonymizedSummary === true && input.consent.useInAnonymizedResearch !== true) {
-    fail("ANONYMIZED_RESEARCH_CONSENT_REQUIRED", "El análisis o la publicación anónima requieren consentimiento específico.");
-  }
   if (safetySensitive && input.consent.publishAnonymizedSummary === true) {
     fail("SAFETY_PUBLICATION_FORBIDDEN", "Un reporte sensible para la seguridad no puede publicarse como resumen anónimo.");
+  }
+  if (input.consent.publishAnonymizedSummary === true && input.consent.useInAnonymizedResearch !== true) {
+    fail("ANONYMIZED_RESEARCH_CONSENT_REQUIRED", "El análisis o la publicación anónima requieren consentimiento específico.");
   }
 
   const attemptedActions = input.attemptedActions ?? [];
