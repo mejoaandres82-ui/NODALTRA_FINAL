@@ -55,7 +55,32 @@ jobs:
             echo "::error::Gitleaks binary from the pinned action was not found."
             exit 1
           fi
-          "$binary" git --redact --exit-code=2 --log-opts="--all" .
+          report="$RUNNER_TEMP/gitleaks-full-history.json"
+          set +e
+          "$binary" git --redact --exit-code=2 --log-opts="--all" --report-format=json --report-path="$report" .
+          scan_status=$?
+          set -e
+          if [[ -s "$report" ]]; then
+            node --input-type=module - "$report" <<'NODE'
+            import { readFileSync } from "node:fs";
+            const report = JSON.parse(readFileSync(process.argv[2], "utf8"));
+            const findings = (Array.isArray(report) ? report : report.findings || []).map(item => ({
+              rule: item.RuleID || item.ruleID || item.ruleId || "unknown",
+              file: item.File || item.file || "unknown",
+              line: item.StartLine || item.startLine || item.line || null,
+              commit: item.Commit || item.commit || null,
+              date: item.Date || item.date || null
+            }));
+            console.log(JSON.stringify({
+              fullHistoryFindings: findings.length,
+              findings
+            }, null, 2));
+            NODE
+          else
+            echo "Gitleaks returned no report content."
+          fi
+          rm -f "$report"
+          if (( scan_status != 0 )); then exit "$scan_status"; fi
       - name: Audit every active NODALTRA product dependency tree
         shell: bash
         run: |
