@@ -106,7 +106,7 @@ test('unknown Supabase managed history blocks migration until reviewed', async (
   assert.equal(report.unexpected_managed_history[0].status, 'D_UNEXPECTED_SUPABASE_HISTORY');
 });
 
-test('legacy restaurant migration names require exact SQL reconciliation before adoption', async () => {
+test('legacy restaurant migration names are preserved as external history while agro-only replacements remain pending', async () => {
   const report = await inspectMigrationPlan(fakePool({
     managed: [
       { name: 'migration_015_business_model_profiles', version: '20261223045540', statements: ['-- legacy restaurant profile SQL'] },
@@ -115,7 +115,11 @@ test('legacy restaurant migration names require exact SQL reconciliation before 
   }));
   const profile = report.migrations.find(item => item.version === '015_nodaltra_agro_business_profiles.sql');
   const catalog = report.migrations.find(item => item.version === '016_nodaltra_product_catalog_metadata.sql');
-  assert.equal(profile.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
-  assert.equal(catalog.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
-  assert.equal(report.ok, false);
+  assert.equal(profile.status, 'A_NEW_MIGRATION');
+  assert.equal(catalog.status, 'A_NEW_MIGRATION');
+  assert.deepEqual(
+    report.recognized_external_history.map(item => item.name).sort(),
+    ['migration_015_business_model_profiles', 'migration_016_operational_catalog_and_public_menu']
+  );
+  assert.equal(report.ok, true);
 });
