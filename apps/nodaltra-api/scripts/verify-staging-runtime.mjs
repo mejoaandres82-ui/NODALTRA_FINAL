@@ -15,18 +15,27 @@ const host = uri.hostname.toLowerCase();
 const pooler = host.endsWith(".pooler.supabase.com");
 if (host !== "db." + PROJECT_REF + ".supabase.co" && !pooler) throw new Error("El verificador rechazó un host que no pertenece a nodaltra-staging.");
 if (pooler && decodeURIComponent(uri.username) !== "postgres." + PROJECT_REF) throw new Error("La URI pooler no pertenece a nodaltra-staging.");
-uri.username = pooler ? RUNTIME_ROLE + "." + PROJECT_REF : RUNTIME_ROLE;
-uri.password = runtimePassword;
+const runtimeUri = new URL(uri.toString());
+runtimeUri.username = pooler ? RUNTIME_ROLE + "." + PROJECT_REF : RUNTIME_ROLE;
+runtimeUri.password = runtimePassword;
 
-const pool = new Pool({
+// The administrative postgres identity verifies the Supabase migration ledger.
+// The least-privilege runtime identity must not receive access to supabase_migrations.
+const adminPool = new Pool({
   connectionString: uri.toString(),
+  max: 1,
+  connectionTimeoutMillis: 15000,
+  application_name: "nodaltra-staging-admin-verify"
+});
+const runtimePool = new Pool({
+  connectionString: runtimeUri.toString(),
   max: 1,
   connectionTimeoutMillis: 15000,
   application_name: "nodaltra-staging-runtime-verify"
 });
 try {
-  const role = await assertRuntimeRoleSafe(pool);
-  const migrations = await assertMigrationsCurrent(pool);
+  const migrations = await assertMigrationsCurrent(adminPool);
+  const role = await assertRuntimeRoleSafe(runtimePool);
   const requiredTables = [
     "nodaltra_flow_events",
     "nodaltra_flow_run_refs",
@@ -40,7 +49,7 @@ try {
     "nodaltra_producer_signals",
     "nodaltra_producer_signal_events"
   ];
-  const rls = await pool.query(
+  const rls = await runtimePool.query(
     "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, " +
     "(SELECT count(*)::integer FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies " +
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
@@ -54,7 +63,7 @@ try {
     throw new Error("Falta cobertura RLS/FORCE RLS en las tablas nuevas de resolución, campo o evidencia.");
   }
 
-  const grants = await pool.query(
+  const grants = await runtimePool.query(
     "SELECT current_user AS role, pg_has_role(current_user, 'nodaltra_app', 'USAGE') AS inherits_app, " +
     "has_table_privilege(current_user, 'public.nodaltra_problem_cases', 'SELECT') AS can_read_cases, " +
     "has_table_privilege(current_user, 'public.nodaltra_field_intakes', 'INSERT') AS can_create_intakes, " +
@@ -77,5 +86,5 @@ try {
     database: PROJECT_REF
   }, null, 2) + "\n");
 } finally {
-  await pool.end();
+  await Promise.all([adminPool.end(), runtimePool.end()]);
 }
