@@ -39,7 +39,7 @@ No cambies el Site URL ni la configuración Auth del proyecto productivo.
 
 1. Actions → NODALTRA isolated staging.
 2. Selecciona la rama feat/nodaltra-field-evidence-integration-20261228.
-3. En esta rama, autoriza una ejecución remota solo mediante un commit deliberado cuyo mensaje contenga [deploy-staging]. Cuando el workflow quede disponible en la rama por defecto, también se podrá usar workflow_dispatch y marcar confirm_staging=true.
+3. En esta rama, autoriza una ejecución remota solo mediante un commit deliberado cuyo mensaje contenga [deploy-staging] y que incluya un cambio real dentro de una ruta monitorizada: apps/nodaltra-api/**, packages/nodaltra-postgres-command-ledger/**, packages/nodaltra-producer-evidence/**, packages/nodaltra-problem-resolution/** o .github/workflows/nodaltra-staging.yml. Un cambio exclusivamente documental no dispara el workflow. Cuando el workflow quede disponible en la rama por defecto, también se podrá usar workflow_dispatch y marcar confirm_staging=true.
 
 El flujo instala pg_dump/pg_restore 17 desde el repositorio oficial de PostgreSQL para coincidir con el servidor 17 de staging; valida el destino, toma un snapshot cifrado, crea un login runtime separado, adopta migraciones históricas solo cuando el SQL coincide exactamente, aplica migraciones nuevas después del preflight, crea/reconcilia Hyperdrive con TLS verify-full, despliega el Worker y comprueba /healthz, la shell y /readyz.
 
