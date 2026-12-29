@@ -87,3 +87,35 @@ test('legacy migration aliases are preserved and adopted by their current canoni
   assert.equal(item.status, 'B_APPLIED_LEDGER_ALIAS');
   assert.equal(report.recognized_legacy.length, 3);
 });
+
+
+test('known out-of-manifest Supabase history is reported explicitly and does not become a migration', async () => {
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [{ name: 'agri_saas_schema', version: '20261223185959', statements: ['-- external history'] }]
+  }));
+  assert.equal(report.ok, true);
+  assert.equal(report.recognized_external_history[0].name, 'agri_saas_schema');
+  assert.equal(report.summary.recognized_external_history, 1);
+});
+
+test('unknown Supabase managed history blocks migration until reviewed', async () => {
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [{ name: 'unknown_schema_patch', version: '20261227000000', statements: ['-- unknown'] }]
+  }));
+  assert.equal(report.ok, false);
+  assert.equal(report.unexpected_managed_history[0].status, 'D_UNEXPECTED_SUPABASE_HISTORY');
+});
+
+test('legacy restaurant migration names require exact SQL reconciliation before adoption', async () => {
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [
+      { name: 'migration_015_business_model_profiles', version: '20261223045540', statements: ['-- legacy restaurant profile SQL'] },
+      { name: 'migration_016_operational_catalog_and_public_menu', version: '20261223045541', statements: ['-- legacy restaurant catalog SQL'] }
+    ]
+  }));
+  const profile = report.migrations.find(item => item.version === '015_nodaltra_agro_business_profiles.sql');
+  const catalog = report.migrations.find(item => item.version === '016_nodaltra_product_catalog_metadata.sql');
+  assert.equal(profile.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
+  assert.equal(catalog.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
+  assert.equal(report.ok, false);
+});

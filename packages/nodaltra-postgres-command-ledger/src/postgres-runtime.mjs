@@ -34,17 +34,42 @@ const LEDGER_ALIASES = Object.freeze({
  '024_agro_reference_data_permissions.sql': ['021_agro_reference_data_permissions.sql']
 });
 const MANAGED_NAME_ALIASES = Object.freeze({
+ '015_nodaltra_agro_business_profiles.sql': ['migration_015_business_model_profiles'],
+ '016_nodaltra_product_catalog_metadata.sql': ['migration_016_operational_catalog_and_public_menu'],
+ '021_agro_official_economic_intelligence.sql': ['017_agro_official_economic_intelligence'],
+ '022_livestock_economic_intelligence.sql': ['018_livestock_economic_intelligence'],
+ '023_agro_livestock_data_pipeline.sql': ['019_agro_livestock_data_pipeline'],
+ '024_agro_reference_data_permissions.sql': ['migration_021_agro_reference_data_permissions'],
+ '025_agro_livestock_ingestion_policy_hardening.sql': [
+  '020_agro_livestock_ingestion_policy_hardening',
+  '024_agro_livestock_ingestion_policy_hardening'
+ ],
  '029_agro_runtime_privileges_and_public_views.sql': ['022_agro_runtime_privileges_and_public_views'],
  '030_agro_public_views_security_invoker.sql': ['023_agro_public_views_security_invoker'],
  '031_agro_public_view_select_only.sql': ['024_agro_public_view_select_only'],
- '032_agro_public_privilege_allowlist.sql': ['agro_public_privilege_allowlist_view_column_grants'],
+ '032_agro_public_privilege_allowlist.sql': [
+  'agro_public_privilege_allowlist',
+  'agro_public_privilege_allowlist_view_column_grants'
+ ],
  '033_public_projection_refs.sql': ['agro_public_projection_opaque_references']
 });
+const EXTERNAL_MANAGED_HISTORY_NAMES = Object.freeze([
+ 'agri_saas_schema',
+ 'agri_operations_schema',
+ 'agri_accounting_connector',
+ 'nodaltra_network_os',
+ 'nodaltra_network_runtime_privileges_and_rls',
+ 'nodaltra_postgres_function_search_path_hardening',
+ 'nodaltra_network_runtime_identity_table_grants',
+ 'nodaltra_agri_predictive_intelligence',
+ 'nodaltra_predictive_runtime_grants',
+ 'agri_harvest_scenarios'
+]);
 const normalizeMigrationSql = value => String(value ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
 const migrationStem = filename => filename.replace(/\.sql$/i, '');
 
 /**
- * Read-only inspection of the NODALTRA ledger and Supabase CLI migration history.
+ * Read-only inspection of the NODALTRA ledger and the complete Supabase CLI history.
  * It never applies SQL, rewrites checksums, or changes migration records.
  */
 export async function inspectMigrationPlan(pool, { includeManagedHistory = true } = {}) {
@@ -56,18 +81,24 @@ export async function inspectMigrationPlan(pool, { includeManagedHistory = true 
   ? (await pool.query('SELECT version, checksum FROM public.nodaltra_schema_migrations')).rows
   : [];
  const ledger = new Map(ledgerRows.map(row => [row.version, row.checksum]));
- const managedNames = new Set();
+ const managedRows = managedHistoryExists
+  ? (await pool.query('SELECT name, version, statements FROM supabase_migrations.schema_migrations ORDER BY version')).rows
+  : [];
+ const recognizedManagedNames = new Set(EXTERNAL_MANAGED_HISTORY_NAMES);
  for (const filename of MIGRATION_FILES) {
   const stem = migrationStem(filename);
-  managedNames.add(stem);
-  managedNames.add('migration_' + stem);
-  for (const alias of MANAGED_NAME_ALIASES[filename] || []) managedNames.add(alias);
+  recognizedManagedNames.add(stem);
+  recognizedManagedNames.add('migration_' + stem);
+  for (const alias of MANAGED_NAME_ALIASES[filename] || []) recognizedManagedNames.add(alias);
  }
- const managedRows = managedHistoryExists
-  ? (await pool.query('SELECT name, version, statements FROM supabase_migrations.schema_migrations WHERE name = ANY($1::text[])', [[...managedNames]])).rows
-  : [];
+ const recognizedExternalHistory = managedRows
+  .filter(row => EXTERNAL_MANAGED_HISTORY_NAMES.includes(row.name))
+  .map(row => ({ name: row.name, version: row.version, status: 'D_RECOGNIZED_EXTERNAL_MANAGED_HISTORY' }));
+ const unexpectedManagedHistory = managedRows
+  .filter(row => !recognizedManagedNames.has(row.name))
+  .map(row => ({ name: row.name, version: row.version, status: 'D_UNEXPECTED_SUPABASE_HISTORY' }));
  const plan = [];
- const blockers = [];
+ const blockers = [...unexpectedManagedHistory];
  const recognizedLegacy = [];
  const unexpectedLedger = [];
  const knownLedgerVersions = new Set([...MIGRATION_FILES, ...Object.keys(LEGACY_LEDGER_FILES)]);
@@ -156,7 +187,8 @@ export async function inspectMigrationPlan(pool, { includeManagedHistory = true 
   applied: plan.filter(item => item.status.startsWith('B_')).length,
   pending: plan.filter(item => item.status === 'A_NEW_MIGRATION').length,
   checksum_mismatches: plan.filter(item => item.status.startsWith('C_')).length,
-  unexpected_history: unexpectedLedger.length,
+  unexpected_history: unexpectedLedger.length + unexpectedManagedHistory.length,
+  recognized_external_history: recognizedExternalHistory.length,
   manual_reconciliation: plan.filter(item => item.status.startsWith('E_')).length
  };
  return {
@@ -165,7 +197,9 @@ export async function inspectMigrationPlan(pool, { includeManagedHistory = true 
   summary,
   migrations: plan,
   recognized_legacy: recognizedLegacy,
+  recognized_external_history: recognizedExternalHistory,
   unexpected_ledger: unexpectedLedger,
+  unexpected_managed_history: unexpectedManagedHistory,
   blockers
  };
 }
