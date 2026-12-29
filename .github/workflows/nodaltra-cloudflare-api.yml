@@ -109,8 +109,8 @@ jobs:
       CLOUDFLARE_HYPERDRIVE_ID: ${{ vars.CLOUDFLARE_HYPERDRIVE_ID }}
       SUPABASE_URL: https://upjnqzfwujoebzwekpiw.supabase.co
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-      APP_ORIGIN: https://nodaltra-api.koffein.workers.dev
-      WORKER_URL: https://nodaltra-api.koffein.workers.dev
+      APP_ORIGIN: https://nodaltra-api.nodaltra-mx.workers.dev
+      WORKER_URL: https://nodaltra-api.nodaltra-mx.workers.dev
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
