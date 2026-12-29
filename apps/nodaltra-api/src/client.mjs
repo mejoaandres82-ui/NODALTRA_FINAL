@@ -811,13 +811,13 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
- const action=event.target.closest("[data-action]")?.dataset.action;
- if(action==="forgot-password"){
+ const recoveryAction=event.target.closest("[data-action]")?.dataset.action;
+ if(recoveryAction==="forgot-password"){
   const email=$("#login-form")?.elements.email?.value||"";
   showRecoveryRequest("",email.trim());
   return;
  }
- if(action==="back-to-login"){
+ if(recoveryAction==="back-to-login"){
   state.recoverySession=null;
   showLogin();
   return;
