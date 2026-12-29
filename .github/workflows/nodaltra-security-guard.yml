@@ -41,11 +41,21 @@ jobs:
           node-version: "24"
       - name: Scan repository working tree without printing secret values
         run: node scripts/security/audit-repository.mjs --ci
-      - name: Scan complete Git history for leaked secrets
+      - name: Scan pull request history for leaked secrets
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
+      - name: Scan every reachable Git ref and commit for leaked secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$(find /tmp /home/runner/work/_temp -type f -path '*/gitleaks-*/gitleaks' -perm -u+x -print -quit 2>/dev/null || true)"
+          if [[ -z "$binary" ]]; then
+            echo "::error::Gitleaks binary from the pinned action was not found."
+            exit 1
+          fi
+          "$binary" git --redact --exit-code=2 --log-opts="--all" .
       - name: Audit every active NODALTRA product dependency tree
         shell: bash
         run: |
@@ -58,6 +68,6 @@ jobs:
           do
             echo "::group::npm audit — $directory"
             npm --prefix "$directory" install --package-lock-only --ignore-scripts --no-audit --no-fund
-            npm --prefix "$directory" audit --omit=dev --audit-level=high
+            npm --prefix "$directory" audit --omit=dev --audit-level=low
             echo "::endgroup::"
           done
