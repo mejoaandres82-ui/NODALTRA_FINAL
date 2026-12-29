@@ -167,9 +167,9 @@ jobs:
         run: |
           set -euo pipefail
           ca_file="$GITHUB_WORKSPACE/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
-          expected_sha256="807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
-          actual_sha256="$(sha256sum "$ca_file" | awk '{print $1}')"
-          if [[ "$actual_sha256" != "$expected_sha256" ]]; then
+          expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
+          actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$actual_fingerprint" != "$expected_fingerprint" ]]; then
             echo "Supabase CA certificate fingerprint mismatch; database access is blocked." >&2
             exit 1
           fi
@@ -190,10 +190,10 @@ jobs:
             uri.searchParams.set("sslmode", "verify-full");
             uri.searchParams.set("sslrootcert", caFile);
             const verifiedUri = uri.toString();
-            process.stdout.write("::add-mask::" + verifiedUri + "\\n");
+            process.stdout.write("::add-mask::" + verifiedUri + "\n");
             lines.push(target + "=" + verifiedUri);
           }
-          appendFileSync(process.env.GITHUB_ENV, lines.join("\\n") + "\\n", { encoding: "utf8", mode: 0o600 });
+          appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
           NODE
       - name: Install PostgreSQL and age tools
         if: steps.prerequisites.outputs.configured == 'true'
