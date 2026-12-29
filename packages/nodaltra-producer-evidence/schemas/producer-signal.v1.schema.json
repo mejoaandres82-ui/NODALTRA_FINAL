@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/contracts/producer-signal-v1.schema.json",
+  "title": "NODALTRA Producer Signal v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion","issueCode","domain","summary","narrative","reportedAt","geography","reporterContext","productionStage","consent","privacyMode","safetySensitive","captureChannel"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "issueCode": { "type": "string", "enum": ["input_cost_high","price_below_cost","buyer_unavailable","buyer_concentration","payment_delayed","delivery_rejected","quality_deduction_disputed","storage_unavailable","packaging_shortage","forage_shortage","water_unavailable","transport_unavailable","credit_unavailable","insurance_claim_disputed","production_loss","equipment_unavailable","technical_assistance_missing","sanitary_movement_restricted","insecurity_or_extortion","labor_unavailable","market_requirement_unmet","other"] },
+    "domain": { "enum": ["production","commercial","financial","water_climate","plant_health","animal_health","logistics","security","labor_social","regulatory","institutional","other"] },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+    "narrative": { "type": "string", "minLength": 1, "maxLength": 6000 },
+    "reportedAt": { "type": "string", "format": "date-time" },
+    "geography": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stateCode","municipality"],
+      "properties": {
+        "stateCode": { "type": "string", "pattern": "^MX-[A-Z]{3}$" },
+        "municipality": { "type": "string", "minLength": 1, "maxLength": 120 }
+      }
+    },
+    "reporterContext": {
+      "type": "object", "additionalProperties": false,
+      "required": ["participantRole","scale","productionSector"],
+      "properties": {
+        "participantRole": { "enum": ["farmer","livestock_producer","dairy_producer","poultry_producer","swine_producer","beekeeper","worker","buyer","supplier","carrier","cooperative_member","organization_representative","other","not_disclosed"] },
+        "scale": { "enum": ["subsistence","micro","small","small_medium","medium","large","unknown"] },
+        "productionSector": { "enum": ["crop","livestock","mixed_agro","apiculture","aquaculture","agroindustry","logistics","other","unknown"] },
+        "product": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "productionStage": { "enum": ["inputs","land_preparation","planting","production","harvest","storage","transport","marketing","delivery","payment","post_sale","multiple","unknown"] },
+    "impact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind","certainty"],
+      "properties": {
+        "kind": { "enum": ["money","quantity","time","animals","area","other"] },
+        "value": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,6})?$" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "currencyCode": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "certainty": { "enum": ["declared","estimated","documented","unknown"] },
+        "period": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "attemptedActions": { "type": "array", "maxItems": 12, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
+    "requestedSupport": { "enum": ["information","technical_assistance","find_buyer","find_supplier","find_transport","payment_follow_up","financial_guidance","institutional_guidance","report_problem","other","not_specified"] },
+    "consent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["storeReport","contactForFollowUp","useInAnonymizedResearch","publishAnonymizedSummary"],
+      "properties": {
+        "storeReport": { "const": true },
+        "contactForFollowUp": { "type": "boolean" },
+        "useInAnonymizedResearch": { "type": "boolean" },
+        "publishAnonymizedSummary": { "type": "boolean" }
+      }
+    },
+    "privacyMode": { "enum": ["restricted","tenant_only","anonymized_aggregate"] },
+    "safetySensitive": { "type": "boolean" },
+    "captureChannel": { "enum": ["field_portal","assisted_interview","phone","whatsapp","organization_meeting","other"] },
+    "relatedOperationRef": { "type": "string", "maxLength": 160 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "safetySensitive": { "const": true } }, "required": ["safetySensitive"] },
+      "then": { "properties": { "privacyMode": { "const": "restricted" } } }
+    },
+    {
+      "if": { "properties": { "privacyMode": { "const": "anonymized_aggregate" } }, "required": ["privacyMode"] },
+      "then": { "properties": { "consent": { "properties": { "useInAnonymizedResearch": { "const": true } } } } }
+    }
+  ]
+}

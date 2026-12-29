@@ -8,6 +8,8 @@ on:
       - "packages/nodaltra-postgres-command-ledger/**"
       - "packages/nodaltra-business-models/**"
       - "packages/nodaltra-flow-contract/**"
+      - "packages/nodaltra-producer-evidence/**"
+      - "packages/nodaltra-producer-evidence/**"
       - "apps/koffein-control/command-ingress.mjs"
       - "docs/NODALTRA_FREE_STACK_AND_PERFORMANCE.md"
       - "docs/**"
@@ -19,6 +21,7 @@ on:
       - "packages/nodaltra-postgres-command-ledger/**"
       - "packages/nodaltra-business-models/**"
       - "packages/nodaltra-flow-contract/**"
+      - "packages/nodaltra-producer-evidence/**"
       - "apps/koffein-control/command-ingress.mjs"
       - "docs/NODALTRA_FREE_STACK_AND_PERFORMANCE.md"
       - "docs/**"
@@ -67,6 +70,8 @@ jobs:
         run: npm test
       - name: Business model registry tests
         run: npm --prefix packages/nodaltra-business-models run check
+      - name: Producer evidence contract tests
+        run: npm --prefix packages/nodaltra-producer-evidence run check
       - name: Worker build
         working-directory: apps/nodaltra-api
         run: npm run build
