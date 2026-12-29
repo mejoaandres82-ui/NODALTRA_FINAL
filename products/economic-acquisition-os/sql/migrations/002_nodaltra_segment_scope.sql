@@ -24,6 +24,23 @@ BEGIN
 END;
 $$;
 
+ALTER TABLE campaigns
+  ALTER COLUMN segments SET DEFAULT ARRAY['producers','buyers','suppliers','allies']::text[];
+
 UPDATE campaigns
 SET segments = ARRAY['producers','buyers','suppliers','allies']::text[]
 WHERE slug='queretaro-1000';
+
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'campaigns'::regclass
+      AND conname = 'campaigns_active_nodaltra_segments_check'
+  ) THEN
+    ALTER TABLE campaigns
+      ADD CONSTRAINT campaigns_active_nodaltra_segments_check
+      CHECK (segments <@ ARRAY['producers','buyers','suppliers','allies']::text[]) NOT VALID;
+  END IF;
+END;
+$;
