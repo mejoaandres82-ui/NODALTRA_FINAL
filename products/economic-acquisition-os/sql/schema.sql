@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   state text NOT NULL DEFAULT 'Querétaro',
   country text NOT NULL DEFAULT 'MX',
   target_count integer NOT NULL DEFAULT 1000 CHECK (target_count > 0),
-  segments text[] NOT NULL DEFAULT ARRAY['producers','buyers','suppliers','allies'],
+  segments text[] NOT NULL DEFAULT ARRAY['producers','buyers','suppliers','allies'] CONSTRAINT campaigns_active_nodaltra_segments_check CHECK (segments <@ ARRAY['producers','buyers','suppliers','allies']::text[]),
   status text NOT NULL DEFAULT 'active',
   created_at timestamptz NOT NULL DEFAULT now()
 );
