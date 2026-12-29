@@ -33,7 +33,12 @@ export async function listTasks() {
   return rows;
 }
 export async function updateTask(id, status) {
-  const { rows } = await query("UPDATE automation_tasks SET status=$1, completed_at=CASE WHEN $1='completed' THEN now() ELSE completed_at END WHERE id=$2 RETURNING *", [status,id]);
+  const { rows } = await query(
+    "UPDATE automation_tasks SET status=$1, completed_at=CASE WHEN $1='completed' THEN now() ELSE completed_at END " +
+    "WHERE id=$2 AND EXISTS (SELECT 1 FROM organizations o WHERE o.id=automation_tasks.organization_id " +
+    "AND o.segment = ANY(ARRAY['producers','buyers','suppliers','allies']::text[])) RETURNING *",
+    [status,id]
+  );
   return rows[0];
 }
 export async function addActivity(id, kind, body) {
