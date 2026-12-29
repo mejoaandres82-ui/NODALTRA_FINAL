@@ -29,6 +29,8 @@ test("legacy restaurant rows are preserved but hidden from active CRM and tasks"
   assert.match(server, /segment = ANY\(\$2::text\[\]\)/);
   assert.match(repository, /UPDATE automation_tasks[\s\S]*WHERE id=\$2 AND EXISTS[\s\S]*o\.segment = ANY/);
   assert.match(migration, /NOT VALID/);
+  assert.match(migration, /ALTER COLUMN segments SET DEFAULT/);
+  assert.match(migration, /campaigns_active_nodaltra_segments_check/);
   assert.doesNotMatch(migration, /DELETE\s+FROM/i);
 });
 
