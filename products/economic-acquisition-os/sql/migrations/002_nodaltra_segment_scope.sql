@@ -31,7 +31,7 @@ UPDATE campaigns
 SET segments = ARRAY['producers','buyers','suppliers','allies']::text[]
 WHERE slug='queretaro-1000';
 
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
@@ -43,4 +43,4 @@ BEGIN
       CHECK (segments <@ ARRAY['producers','buyers','suppliers','allies']::text[]) NOT VALID;
   END IF;
 END;
-$;
+$$;
