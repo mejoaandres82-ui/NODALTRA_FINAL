@@ -206,7 +206,9 @@ function writeDrafts(drafts) {
   } catch { return false; }
 }
 function persistDraft() {
-  if (!state.flow) return false;
+  // Problem reports can include safety-sensitive details. Never copy them to
+  // browser storage on shared producer devices.
+  if (!state.flow || state.flow.type === "problem_report") return false;
   const draft={id:state.flow.id,type:state.flow.type,stepIndex:state.flow.stepIndex,answers:state.flow.answers,updatedAt:new Date().toISOString()};
   const drafts=readDrafts().filter(item=>item.id!==draft.id);
   drafts.unshift(draft);
@@ -358,7 +360,7 @@ function renderStep() {
     '<div class="field-step-actions"><button class="field-button field-button-primary" data-action="next-step" type="button">Continuar</button>'+
     '<button class="field-button field-button-secondary" data-action="previous-step" type="button" '+(state.flow.stepIndex===0?'disabled':'')+'>Volver</button>'+
     (!step.required?'<button class="field-skip" data-action="skip-step" type="button">No lo sé todavía</button>':'')+'</div>'+
-    '<button class="field-save-link" data-action="save-draft" type="button">Guardar y continuar después</button></section>'+
+    (state.flow.type==="problem_report"?'<p class="field-small">Por privacidad, los reportes de problemas no se guardan en este teléfono. Si cierras la página, tendrás que volver a escribirlos.</p>':'<button class="field-save-link" data-action="save-draft" type="button">Guardar y continuar después</button>')+'</section>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
   const target=$("#field-answer")||$('[data-help-id="answer"]');
   if (target?.focus) target.focus({preventScroll:true});
@@ -414,7 +416,7 @@ function renderReview() {
     '<p class="field-small">'+(isProblemReport?"Tu reporte es privado. No se mostrará a compradores ni se convertirá automáticamente en una reclamación o intervención.":"No se publicará un producto ni se contratará transporte automáticamente. El equipo debe revisar y confirmar los siguientes pasos contigo.")+'</p>'+
     '<button class="field-button field-button-primary" data-action="submit-intake" type="button">Enviar al equipo NODALTRA</button>'+
     '<button class="field-button field-button-secondary" data-action="previous-step" data-review="true" type="button">Volver a revisar</button>'+
-    '<button class="field-save-link" data-action="save-draft" type="button">Guardar sin enviar</button></section>'+
+    (isProblemReport?'<p class="field-small">Por privacidad, este reporte no se guarda en el teléfono. Envíalo cuando estés listo; si cierras la página tendrás que volver a escribirlo.</p>':'<button class="field-save-link" data-action="save-draft" type="button">Guardar sin enviar</button>')+'</section>'+
     '<div id="field-toast" class="field-toast" role="status" aria-live="polite"></div></main>';
 }
 async function submitIntake(button) {
