@@ -61,21 +61,7 @@ jobs:
           scan_status=$?
           set -e
           if [[ -s "$report" ]]; then
-            node --input-type=module - "$report" <<'NODE'
-            import { readFileSync } from "node:fs";
-            const report = JSON.parse(readFileSync(process.argv[2], "utf8"));
-            const findings = (Array.isArray(report) ? report : report.findings || []).map(item => ({
-              rule: item.RuleID || item.ruleID || item.ruleId || "unknown",
-              file: item.File || item.file || "unknown",
-              line: item.StartLine || item.startLine || item.line || null,
-              commit: item.Commit || item.commit || null,
-              date: item.Date || item.date || null
-            }));
-            console.log(JSON.stringify({
-              fullHistoryFindings: findings.length,
-              findings
-            }, null, 2));
-            NODE
+            node scripts/security/redact-gitleaks-report.mjs "$report"
           else
             echo "Gitleaks returned no report content."
           fi
