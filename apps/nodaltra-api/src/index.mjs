@@ -87,6 +87,9 @@ app.use("*", async (context, next) => {
       if (path === "/api/auth/login" || path.startsWith("/api/auth/password-recovery/")) {
         bindingName = "AUTH_LOGIN_LIMITER";
         keyPrefix = "auth-login";
+      } else if (path === "/api/auth/refresh" || path === "/api/auth/logout") {
+        bindingName = "AUTH_SESSION_LIMITER";
+        keyPrefix = "auth-session";
       } else if (
         path === "/api/commands" ||
         path === "/api/platform/bootstrap" ||
@@ -96,7 +99,7 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/catalog/") ||
         path.startsWith("/api/economic/") ||
         path.startsWith("/api/agro/network/") ||
-        path.startsWith("/api/members/invitations") ||
+        path.startsWith("/api/members/") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
         bindingName = "MUTATION_LIMITER";
@@ -244,13 +247,16 @@ app.get("/api/healthz", context => context.json({ ok: true, service: "nodaltra-a
 app.get("/readyz", async context => {
   const env = context.env || {};
   if (!env.HYPERDRIVE?.connectionString || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !env.APP_ORIGIN ||
-      typeof env.AUTH_LOGIN_LIMITER?.limit !== "function" || typeof env.MUTATION_LIMITER?.limit !== "function") {
+      typeof env.AUTH_LOGIN_LIMITER?.limit !== "function" ||
+      typeof env.AUTH_SESSION_LIMITER?.limit !== "function" ||
+      typeof env.MUTATION_LIMITER?.limit !== "function") {
     return context.json({ ok: false, status: "not_configured", missing: [
       ...(!env.HYPERDRIVE?.connectionString ? ["HYPERDRIVE"] : []),
       ...(!env.SUPABASE_URL ? ["SUPABASE_URL"] : []),
       ...(!env.SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
       ...(!env.APP_ORIGIN ? ["APP_ORIGIN"] : []),
       ...(typeof env.AUTH_LOGIN_LIMITER?.limit !== "function" ? ["AUTH_LOGIN_LIMITER"] : []),
+      ...(typeof env.AUTH_SESSION_LIMITER?.limit !== "function" ? ["AUTH_SESSION_LIMITER"] : []),
       ...(typeof env.MUTATION_LIMITER?.limit !== "function" ? ["MUTATION_LIMITER"] : [])
     ] }, 503);
   }
