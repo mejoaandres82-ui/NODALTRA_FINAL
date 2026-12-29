@@ -65,3 +65,12 @@ This file records the user's explicit authorization in the associated conversati
 - Verification script now uses the administrative connection only for migration-ledger inspection and the least-privilege runtime connection for RLS/grant checks.
 - Earlier staging attempt stopped after migrations because the verifier incorrectly queried the protected `supabase_migrations` schema with the runtime role. No Hyperdrive or Worker was created in that attempt.
 - This commit re-triggers the gated workflow to finish staging Hyperdrive provisioning and Worker deployment. No production resource changes and no PR merge are authorized.
+
+
+## Approved staging retry after Supabase-managed role rotation safeguard
+
+- User's existing authorization remains exclusively for isolated staging deployment.
+- Verification run 52437160106 succeeded on `91e4e6f21202b8ff0e81090c66a6b338024263e3`; the three PR workflows also passed.
+- The existing runtime role was verified to have no owned objects, no active sessions, only the expected `nodaltra_app` membership granted by `postgres`, and no elevated flags. The previous verifier failure did not create Hyperdrive or deploy the Worker.
+- Supabase's Postgres logs show that role password alteration is blocked as a privileged-role operation; the bootstrap now safely removes and recreates only this unused staging role after the strict checks, in one transaction. It never elevates the role, and any failed guard aborts the transaction.
+- This commit retriggers only the guarded staging workflow. No production change and no PR merge are authorized.
