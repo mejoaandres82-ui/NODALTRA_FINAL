@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 CREATE TABLE IF NOT EXISTS organizations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
-  segment text NOT NULL CHECK (segment IN ('producers','buyers','suppliers','allies')),
+  segment text NOT NULL CONSTRAINT organizations_active_nodaltra_segments_check CHECK (segment IN ('producers','buyers','suppliers','allies')),
   city text NOT NULL DEFAULT 'Querétaro',
   state text NOT NULL DEFAULT 'Querétaro',
   country text NOT NULL DEFAULT 'MX',
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS discovery_runs (
   campaign_id uuid REFERENCES campaigns(id),
   provider text NOT NULL,
   query text NOT NULL,
-  segment text NOT NULL CHECK (segment IN ('producers','buyers','suppliers','allies')),
+  segment text NOT NULL CONSTRAINT discovery_runs_active_nodaltra_segments_check CHECK (segment IN ('producers','buyers','suppliers','allies')),
   status text NOT NULL DEFAULT 'started',
   result_count integer NOT NULL DEFAULT 0,
   error text,
