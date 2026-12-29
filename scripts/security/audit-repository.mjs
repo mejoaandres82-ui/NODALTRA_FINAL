@@ -117,6 +117,10 @@ console.log(JSON.stringify({
   secretFindings: uniqueFindings.length,
   findings: uniqueFindings,
   manualReviewFilesByCategory: reviewCounts,
+  manualReviewFiles: [...reviewFiles.keys()].sort().map(key => {
+    const separator = key.indexOf(":");
+    return { category: key.slice(0, separator), file: key.slice(separator + 1) };
+  }),
   limitation: "Static scan only. It does not inspect Git history, external secrets, deployed Worker bindings, runtime traffic, dependency CVEs, or database policies."
 }, null, 2));
 if (process.argv.includes("--ci") && uniqueFindings.length > 0) process.exitCode = 1;
