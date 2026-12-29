@@ -291,7 +291,7 @@ jobs:
           NODE
           npm run check:deploy
           ./node_modules/.bin/cf build --mode staging
-          ./node_modules/.bin/cf deploy --mode staging --secrets-file "$RUNNER_TEMP/nodaltra-staging-secrets.env" --message "NODALTRA staging ${{ github.sha }}"
+          ./node_modules/.bin/cf deploy --mode staging --force --secrets-file "$RUNNER_TEMP/nodaltra-staging-secrets.env" --message "NODALTRA staging ${{ github.sha }}"
       - name: Verify the staging Worker and PostgreSQL readiness
         if: steps.prerequisites.outputs.configured == 'true'
         working-directory: apps/nodaltra-api
