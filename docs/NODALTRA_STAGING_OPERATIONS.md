@@ -3,7 +3,7 @@
 ## Recursos y límites
 
 - Worker dedicado: \`nodaltra-api-staging\`.
-- URL esperada: \`https://nodaltra-api-staging.koffein.workers.dev\`.
+- URL esperada: \`https://nodaltra-api-staging.nodaltra-mx.workers.dev\`.
 - Supabase dedicado: \`nodaltra-staging\` (\`xsiwxnjrfnnlujgfctsn\`, PostgreSQL 17).
 - Hyperdrive dedicado: \`CLOUDFLARE_STAGING_HYPERDRIVE_ID\`; nunca se reutiliza el binding de producción.
 - No se utiliza R2 ni se crea infraestructura de pago.
