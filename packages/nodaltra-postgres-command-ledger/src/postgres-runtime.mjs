@@ -51,6 +51,7 @@ const EXTERNAL_MANAGED_HISTORY_NAMES = Object.freeze([
  'migration_016_operational_catalog_and_public_menu',
  '018_livestock_economic_intelligence',
  '020_agro_livestock_ingestion_policy_hardening',
+ '025_agro_livestock_ingestion_policy_hardening',
  'agro_public_privilege_allowlist',
  'agri_saas_schema',
  'agri_operations_schema',
@@ -151,10 +152,15 @@ export async function inspectMigrationPlan(pool, { includeManagedHistory = true 
    Array.isArray(row.statements) &&
    row.statements.some(statement => normalizeMigrationSql(statement) === normalizeMigrationSql(sql))
   );
-  const conflictingNamed = sameName.filter(row =>
-   !Array.isArray(row.statements) ||
-   !row.statements.some(statement => normalizeMigrationSql(statement) === normalizeMigrationSql(sql))
-  );
+  const conflictingNamed = sameName.filter(row => {
+   const exactMatch = Array.isArray(row.statements) &&
+    row.statements.some(statement => normalizeMigrationSql(statement) === normalizeMigrationSql(sql));
+   // A known legacy name may coexist with a newer exact application of this migration.
+   // Preserve the old history; only treat it as a conflict when no exact current SQL exists.
+   const supersededExternalHistory = exactManaged.length > 0 &&
+    EXTERNAL_MANAGED_HISTORY_NAMES.includes(row.name);
+   return !exactMatch && !supersededExternalHistory;
+  });
   if (conflictingNamed.length > 0) {
    const issue = {
     version: filename,
