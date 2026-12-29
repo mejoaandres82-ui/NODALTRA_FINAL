@@ -123,3 +123,29 @@ test('legacy restaurant migration names are preserved as external history while 
   );
   assert.equal(report.ok, true);
 });
+
+
+test('a known superseded managed-history variant does not block an exact migration already recorded', async () => {
+  const currentSql = await readFile(path.join(ROOT, 'migrations', '025_agro_livestock_ingestion_policy_hardening.sql'), 'utf8');
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [
+      { name: '024_agro_livestock_ingestion_policy_hardening', version: '20261223051301', statements: [currentSql] },
+      { name: '025_agro_livestock_ingestion_policy_hardening', version: '20261223052539', statements: ['-- superseded earlier policy SQL'] }
+    ]
+  }));
+  const migration = report.migrations.find(item => item.version === '025_agro_livestock_ingestion_policy_hardening.sql');
+  assert.equal(migration.status, 'B_APPLIED_SUPABASE_HISTORY');
+  assert.deepEqual(migration.managed_versions, ['20261223051301']);
+  assert.equal(report.ok, true);
+});
+
+test('a mismatched legacy managed history still blocks when no exact current SQL is recorded', async () => {
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [
+      { name: '025_agro_livestock_ingestion_policy_hardening', version: '20261223052539', statements: ['-- superseded earlier policy SQL'] }
+    ]
+  }));
+  const migration = report.migrations.find(item => item.version === '025_agro_livestock_ingestion_policy_hardening.sql');
+  assert.equal(migration.status, 'E_MANUAL_RECONCILIATION_REQUIRED');
+  assert.equal(report.ok, false);
+});
