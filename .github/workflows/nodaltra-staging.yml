@@ -75,8 +75,12 @@ jobs:
           npm --prefix packages/nodaltra-postgres-command-ledger run check
       - name: Install backup verification tools
         run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client age
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17 age
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
       - name: Verify staging-specific backup and restore scripts
         working-directory: apps/nodaltra-api
         run: |
@@ -157,7 +161,13 @@ jobs:
           NODE
       - name: Install PostgreSQL and age tools
         if: steps.prerequisites.outputs.configured == 'true'
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql-client age
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17 age
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
       - name: Run read-only staging migration preflight
         if: steps.prerequisites.outputs.configured == 'true'
         env:
