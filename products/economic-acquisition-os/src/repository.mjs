@@ -1,8 +1,8 @@
 import { query } from "./db.mjs";
 export async function listLeads({ segment, status, limit = 100 } = {}) {
-  const values = [], where = [];
-  if (segment) { values.push(segment); where.push(`segment = $${values.length}`); }
-  if (status) { values.push(status); where.push(`relationship_status = $${values.length}`); }
+  const values = [], where = ["o.segment = ANY(ARRAY['producers','buyers','suppliers','allies']::text[])"];
+  if (segment) { values.push(segment); where.push(`o.segment = ${values.length}`); }
+  if (status) { values.push(status); where.push(`o.relationship_status = ${values.length}`); }
   values.push(Math.min(500, Math.max(1, Number(limit) || 100)));
   const sql = `SELECT o.*, s.score, s.fit_label, s.confidence FROM organizations o LEFT JOIN LATERAL
     (SELECT score, fit_label, confidence FROM screenings WHERE organization_id=o.id ORDER BY created_at DESC LIMIT 1) s ON true
@@ -26,7 +26,9 @@ export async function saveScreening(id, model, s) {
 }
 export async function listTasks() {
   const { rows } = await query(`SELECT t.*, o.name AS organization_name, o.segment FROM automation_tasks t
-    JOIN organizations o ON o.id=t.organization_id WHERE t.status='pending_review'
+    JOIN organizations o ON o.id=t.organization_id
+    WHERE t.status='pending_review'
+      AND o.segment = ANY(ARRAY['producers','buyers','suppliers','allies']::text[])
     ORDER BY t.due_at ASC LIMIT 100`);
   return rows;
 }
@@ -35,5 +37,11 @@ export async function updateTask(id, status) {
   return rows[0];
 }
 export async function addActivity(id, kind, body) {
-  const { rows } = await query("INSERT INTO activities (organization_id,kind,body) VALUES ($1,$2,$3) RETURNING *", [id,kind,body]); return rows[0];
+  const { rows } = await query(
+    "INSERT INTO activities (organization_id,kind,body) " +
+    "SELECT id,$2,$3 FROM organizations WHERE id=$1 " +
+    "AND segment = ANY(ARRAY['producers','buyers','suppliers','allies']::text[]) RETURNING *",
+    [id,kind,body]
+  );
+  return rows[0];
 }
