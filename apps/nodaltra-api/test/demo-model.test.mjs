@@ -176,7 +176,7 @@ test("Cloudflare Preview omits runtime bindings while staging has an isolated ta
   assert.match(config, /const staging = mode === "staging"/);
   assert.match(config, /const productionOnly = staging !== true && isPreview !== true/);
   assert.match(config, /requiresRuntimeBindings\s*\?\s*\{/);
-  assert.match(config, /name: "nodaltra-api-staging"/);
+  assert.match(config, /workerName: "nodaltra-api-staging"/);
   assert.match(config, /https:\/\/xsiwxnjrfnnlujgfctsn\.supabase\.co/);
   assert.match(config, /bindings\.hyperdrive/);
   assert.match(config, /SUPABASE_PUBLISHABLE_KEY:\s*bindings\.secret\(\)/);
