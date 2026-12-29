@@ -18,3 +18,12 @@ This file records the user's explicit authorization in the associated conversati
 - The workflow now verifies the pinned Supabase Root 2021 CA and enforces `sslmode=verify-full` for migration and backup connections.
 - The corrected workflow passed its CI verification on commit `d3af8135d23f7dc53ea2000ec56b7481cc9899d3`.
 - This commit re-triggers the originally authorized staging-only deployment. It does not authorize merging the PR or changing production.
+
+
+## Authorized staging retry after migration-history reconciliation
+
+- User authorization remains limited to the isolated `staging` environment.
+- The Supabase TLS verification, migration-history reconciliation and CI tests are now green.
+- Exact existing SQL matches were confirmed for managed migrations 022, 025 and 032 after normalizing the final newline; old restaurant history entries are preserved as recognized external history and are not re-applied.
+- Existing staging checks confirmed zero rows in business model profiles and catalog items; the scope migration can fail closed if future out-of-scope rows are found.
+- This commit re-triggers only the gated `staging` workflow. No merge to `main`, production database changes or production Worker deployment are authorized.
