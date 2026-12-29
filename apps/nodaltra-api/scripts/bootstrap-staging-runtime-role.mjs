@@ -55,29 +55,64 @@ try {
     throw new Error("nodaltra_app debe conservar NOLOGIN, NOSUPERUSER y NOBYPASSRLS.");
   }
 
-  const existing = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [RUNTIME_ROLE]);
+  const existing = await client.query(
+    "SELECT rolcanlogin, rolinherit, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication " +
+    "FROM pg_roles WHERE rolname = $1",
+    [RUNTIME_ROLE]
+  );
+
   if (existing.rowCount) {
+    const role = existing.rows[0];
+    if (!role.rolcanlogin || !role.rolinherit || role.rolsuper || role.rolbypassrls ||
+        role.rolcreatedb || role.rolcreaterole || role.rolreplication) {
+      throw new Error("El rol runtime existente no cumple el perfil restringido; no se eliminará.");
+    }
+
     const memberships = await client.query(
-      "SELECT parent.rolname FROM pg_auth_members m " +
+      "SELECT parent.rolname AS parent_role, grantor.rolname AS grantor " +
+      "FROM pg_auth_members m " +
       "JOIN pg_roles parent ON parent.oid = m.roleid " +
       "JOIN pg_roles member ON member.oid = m.member " +
-      "WHERE member.rolname = $1 AND parent.rolname <> $2",
-      [RUNTIME_ROLE, APP_ROLE]
+      "JOIN pg_roles grantor ON grantor.oid = m.grantor " +
+      "WHERE member.rolname = $1",
+      [RUNTIME_ROLE]
     );
-    if (memberships.rowCount) {
-      throw new Error("El rol runtime tiene membresías adicionales; se requiere revisión antes de modificarlo.");
+    if (memberships.rowCount !== 1 ||
+        memberships.rows[0].parent_role !== APP_ROLE ||
+        memberships.rows[0].grantor !== "postgres") {
+      throw new Error("El rol runtime tiene membresías inesperadas; se requiere revisión y no se eliminará.");
     }
+
+    const ownership = await client.query(
+      "SELECT count(*)::integer AS owned_objects FROM pg_shdepend " +
+      "WHERE refclassid = 'pg_authid'::regclass AND refobjid = $1::text::regrole AND deptype = 'o'",
+      [RUNTIME_ROLE]
+    );
+    if (ownership.rows[0]?.owned_objects !== 0) {
+      throw new Error("El rol runtime posee objetos; no se eliminará.");
+    }
+
+    const sessions = await client.query(
+      "SELECT count(*)::integer AS active_sessions FROM pg_stat_activity " +
+      "WHERE usename = $1 AND pid <> pg_backend_pid()",
+      [RUNTIME_ROLE]
+    );
+    if (sessions.rows[0]?.active_sessions !== 0) {
+      throw new Error("El rol runtime tiene sesiones activas; no se eliminará.");
+    }
+
+    // Supabase-managed Postgres may reject ALTER ROLE password rotation.
+    // This login is staging-only and is not yet referenced by Hyperdrive.
+    // Remove only our own nodaltra_app membership, then recreate the role
+    // with a one-run password. Any failure rolls the entire transaction back.
+    await client.query("REVOKE nodaltra_app FROM nodaltra_staging_runtime");
+    await client.query("DROP ROLE nodaltra_staging_runtime");
   }
 
-  const ddl = existing.rowCount
-    ? await client.query(
-        "SELECT format('ALTER ROLE %I WITH LOGIN INHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L', $1::text, $2::text) AS sql",
-        [RUNTIME_ROLE, runtimePassword]
-      )
-    : await client.query(
-        "SELECT format('CREATE ROLE %I WITH LOGIN INHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L', $1::text, $2::text) AS sql",
-        [RUNTIME_ROLE, runtimePassword]
-      );
+  const ddl = await client.query(
+    "SELECT format('CREATE ROLE %I WITH LOGIN INHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L', $1::text, $2::text) AS sql",
+    [RUNTIME_ROLE, runtimePassword]
+  );
   await client.query(ddl.rows[0].sql);
   await client.query("GRANT nodaltra_app TO nodaltra_staging_runtime WITH INHERIT TRUE, SET TRUE");
 
