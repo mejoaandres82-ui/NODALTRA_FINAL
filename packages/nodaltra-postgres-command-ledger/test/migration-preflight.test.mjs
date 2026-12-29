@@ -46,6 +46,7 @@ test('Supabase managed history adopts exact SQL without replaying it', async () 
   const item = report.migrations.find(row => row.version === version);
   assert.equal(report.ok, true);
   assert.equal(item.status, 'B_APPLIED_SUPABASE_HISTORY');
+  assert.equal(item.source, 'supabase_migrations.schema_migrations');
 });
 
 test('Supabase migration name with different SQL requires manual reconciliation', async () => {

@@ -34,6 +34,9 @@ const LEDGER_ALIASES = Object.freeze({
  '024_agro_reference_data_permissions.sql': ['021_agro_reference_data_permissions.sql']
 });
 const MANAGED_NAME_ALIASES = Object.freeze({
+ '029_agro_runtime_privileges_and_public_views.sql': ['022_agro_runtime_privileges_and_public_views'],
+ '030_agro_public_views_security_invoker.sql': ['023_agro_public_views_security_invoker'],
+ '031_agro_public_view_select_only.sql': ['024_agro_public_view_select_only'],
  '032_agro_public_privilege_allowlist.sql': ['agro_public_privilege_allowlist_view_column_grants'],
  '033_public_projection_refs.sql': ['agro_public_projection_opaque_references']
 });
