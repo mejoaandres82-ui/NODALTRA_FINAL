@@ -1,8 +1,8 @@
 import { query } from "./db.mjs";
 export async function listLeads({ segment, status, limit = 100 } = {}) {
   const values = [], where = ["o.segment = ANY(ARRAY['producers','buyers','suppliers','allies']::text[])"];
-  if (segment) { values.push(segment); where.push(`o.segment = ${values.length}`); }
-  if (status) { values.push(status); where.push(`o.relationship_status = ${values.length}`); }
+  if (segment) { values.push(segment); where.push(`o.segment = $${values.length}`); }
+  if (status) { values.push(status); where.push(`o.relationship_status = $${values.length}`); }
   values.push(Math.min(500, Math.max(1, Number(limit) || 100)));
   const sql = `SELECT o.*, s.score, s.fit_label, s.confidence FROM organizations o LEFT JOIN LATERAL
     (SELECT score, fit_label, confidence FROM screenings WHERE organization_id=o.id ORDER BY created_at DESC LIMIT 1) s ON true
