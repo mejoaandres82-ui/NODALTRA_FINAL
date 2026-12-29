@@ -45,3 +45,12 @@ This file records the user's explicit authorization in the associated conversati
 - The staging runner now installs official age v1.4.0 from the upstream release, verifies its published SHA-256 digest, and tests encryption to the configured post-quantum recipient before attempting the database backup.
 - Previous attempt stopped at backup encryption before runtime role creation, database migration, Hyperdrive provisioning, or Worker deployment.
 - This commit retriggers the approved `staging` workflow only. No production changes or PR merge are authorized.
+
+
+## Approved staging retry after runtime-role SQL typing fix
+
+- User's existing explicit authorization remains scoped to staging only.
+- Verification run 52435613648 completed successfully on `81c9977371053f1204ab10f6dee799fc32950076`; the three PR workflows also passed.
+- Runtime role bootstrap statements now explicitly cast formatting parameters to text. The equivalent CREATE ROLE and ALTER ROLE format expressions were tested read-only against staging.
+- Earlier attempt generated and uploaded the encrypted staging backup, then rolled back the role bootstrap transaction on SQLSTATE 42P18. Read-only inspection confirmed no `nodaltra_staging_runtime` role was created and `nodaltra_app` retained its restricted attributes.
+- This commit retriggers only the guarded staging workflow. No production changes or PR merge are authorized.
