@@ -46,8 +46,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: "false"
-      - name: Audit NODALTRA runtime dependency tree
-        working-directory: apps/nodaltra-api
+      - name: Audit every active NODALTRA product dependency tree
+        shell: bash
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm audit --omit=dev --audit-level=high
+          set -euo pipefail
+          for directory in \
+            apps/nodaltra-api \
+            products/economic-acquisition-os \
+            products/accountant-os/apps/api \
+            products/accountant-os/apps/portal
+          do
+            echo "::group::npm audit — $directory"
+            npm --prefix "$directory" install --package-lock-only --ignore-scripts --no-audit --no-fund
+            npm --prefix "$directory" audit --omit=dev --audit-level=high
+            echo "::endgroup::"
+          done
