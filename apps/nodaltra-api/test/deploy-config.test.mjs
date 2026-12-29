@@ -10,7 +10,7 @@ const baseEnv = {
   CLOUDFLARE_HYPERDRIVE_ID: "11111111-1111-4111-8111-111111111111",
   SUPABASE_URL: "https://upjnqzfwujoebzwekpiw.supabase.co",
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key_for_preflight_only",
-  APP_ORIGIN: "https://nodaltra-api.koffein.workers.dev"
+  APP_ORIGIN: "https://nodaltra-api.nodaltra-mx.workers.dev"
 };
 
 function run(overrides = {}) {
@@ -53,7 +53,7 @@ test("staging preflight accepts only its isolated Supabase project and Worker or
     NODALTRA_DEPLOY_TARGET: "staging",
     CLOUDFLARE_STAGING_HYPERDRIVE_ID: "22222222-2222-4222-8222-222222222222",
     SUPABASE_URL: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
-    APP_ORIGIN: "https://nodaltra-api-staging.koffein.workers.dev"
+    APP_ORIGIN: "https://nodaltra-api-staging.nodaltra-mx.workers.dev"
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Preflight correcto para staging/);
@@ -87,7 +87,7 @@ test("staging preflight rejects a production Supabase URL", () => {
     NODALTRA_DEPLOY_TARGET: "staging",
     CLOUDFLARE_STAGING_HYPERDRIVE_ID: "22222222-2222-4222-8222-222222222222",
     SUPABASE_URL: "https://upjnqzfwujoebzwekpiw.supabase.co",
-    APP_ORIGIN: "https://nodaltra-api-staging.koffein.workers.dev"
+    APP_ORIGIN: "https://nodaltra-api-staging.nodaltra-mx.workers.dev"
   });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /no corresponde al proyecto Supabase staging/);
@@ -98,7 +98,7 @@ test("staging preflight rejects production Hyperdrive binding", () => {
     NODALTRA_DEPLOY_TARGET: "staging",
     CLOUDFLARE_STAGING_HYPERDRIVE_ID: undefined,
     SUPABASE_URL: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
-    APP_ORIGIN: "https://nodaltra-api-staging.koffein.workers.dev"
+    APP_ORIGIN: "https://nodaltra-api-staging.nodaltra-mx.workers.dev"
   });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /CLOUDFLARE_STAGING_HYPERDRIVE_ID/);
