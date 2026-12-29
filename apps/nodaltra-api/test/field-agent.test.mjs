@@ -28,6 +28,25 @@ test("fallback distingue logística, producción y solicitud de ayuda", () => {
   assert.equal(fallbackFieldAssistant("No encuentro comprador para mi maíz").suggestedFlow,"problem_report");
 });
 
+test("distingue una venta de una inconformidad y detecta solicitudes de transporte", () => {
+  assert.equal(
+    fallbackFieldAssistant("Quiero vender mi cosecha de maíz a un comprador").suggestedFlow,
+    "sale_request"
+  );
+  assert.equal(
+    fallbackFieldAssistant("No encuentro comprador para mi maíz").suggestedFlow,
+    "problem_report"
+  );
+  assert.equal(
+    fallbackFieldAssistant("Necesito flete para mover forraje").suggestedFlow,
+    "transport_request"
+  );
+  assert.equal(
+    fallbackFieldAssistant("Necesito transporte para mi cosecha").suggestedFlow,
+    "transport_request"
+  );
+});
+
 test("expone únicamente herramientas de dominio declaradas", () => {
   const names=FIELD_AGENT_TOOLS.map(tool=>tool.function.name);
   assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_my_field_requests","suggest_field_flow"]);
