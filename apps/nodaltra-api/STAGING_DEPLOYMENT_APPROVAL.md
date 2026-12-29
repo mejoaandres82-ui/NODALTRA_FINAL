@@ -27,3 +27,12 @@ This file records the user's explicit authorization in the associated conversati
 - Exact existing SQL matches were confirmed for managed migrations 022, 025 and 032 after normalizing the final newline; old restaurant history entries are preserved as recognized external history and are not re-applied.
 - Existing staging checks confirmed zero rows in business model profiles and catalog items; the scope migration can fail closed if future out-of-scope rows are found.
 - This commit re-triggers only the gated `staging` workflow. No merge to `main`, production database changes or production Worker deployment are authorized.
+
+
+## Retry approved staging deployment after exact legacy history reconciliation
+
+- Authorization: user-approved isolated staging deployment, reiterated through this commit marker.
+- Latest staging verification: run 52434409373 succeeded on `d5ed35b18df4c2a33e3e0ba87dad877370a14bab`.
+- Migration preflight reconciliation explicitly recognizes superseded history only when a separate exact current SQL record exists. The inverse case is covered by a test and still blocks.
+- No staging migration or resource change took place during verification-only runs.
+- This marker authorizes the gated workflow for the `staging` environment only. Do not merge this PR or change any production Worker, database or Hyperdrive configuration.
