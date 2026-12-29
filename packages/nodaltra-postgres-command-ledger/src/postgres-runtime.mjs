@@ -14,7 +14,8 @@ export const MIGRATION_FILES=Object.freeze([
  '030_agro_public_views_security_invoker.sql','031_agro_public_view_select_only.sql','032_agro_public_privilege_allowlist.sql',
  '033_public_projection_refs.sql','034_unified_flow_observability.sql','035_nodaltra_agro_profile_scope.sql',
  '036_agro_fulfillment_bridge.sql','037_agro_livestock_operations.sql',
- '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql'
+ '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
+ '040_problem_resolution_core.sql'
 ]);
 
 export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10,connectionTimeoutMillis=5000,idleTimeoutMillis=30000}={}){
@@ -65,7 +66,11 @@ export async function runMigrations(pool,{appRole=null}={}){
     'nodaltra_agro_traceability_events','nodaltra_agro_livestock_health_events',
     'nodaltra_agro_livestock_feed_records','nodaltra_agro_livestock_weight_records',
     'nodaltra_agro_livestock_reproduction_events','nodaltra_agro_livestock_movements',
-    'nodaltra_flow_events','nodaltra_flow_run_refs'
+    'nodaltra_flow_events','nodaltra_flow_run_refs',
+    'nodaltra_problem_model_versions','nodaltra_problem_case_events',
+    'nodaltra_problem_observations','nodaltra_problem_intervention_events',
+    'nodaltra_problem_intervention_task_events',
+    'nodaltra_problem_evolution_assessments'
    ]);
    for(const row of tables.rows){
     const table='public.'+quoteIdent(row.tablename);
