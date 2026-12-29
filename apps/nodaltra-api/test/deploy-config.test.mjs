@@ -103,3 +103,22 @@ test("staging preflight rejects production Hyperdrive binding", () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /CLOUDFLARE_STAGING_HYPERDRIVE_ID/);
 });
+
+test("staging preflight rejects the previous Koffein workers.dev origin", () => {
+  const result = run({
+    NODALTRA_DEPLOY_TARGET: "staging",
+    CLOUDFLARE_STAGING_HYPERDRIVE_ID: "22222222-2222-4222-8222-222222222222",
+    SUPABASE_URL: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
+    APP_ORIGIN: "https://nodaltra-api-staging.koffein.workers.dev"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /APP_ORIGIN no corresponde al Worker staging/);
+});
+
+test("production preflight rejects the previous Koffein workers.dev origin", () => {
+  const result = run({
+    APP_ORIGIN: "https://nodaltra-api.koffein.workers.dev"
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /APP_ORIGIN no corresponde al Worker production/);
+});
