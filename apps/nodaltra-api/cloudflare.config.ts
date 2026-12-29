@@ -1,14 +1,44 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
-const hyperdriveId = process.env.CLOUDFLARE_HYPERDRIVE_ID;
+const productionHyperdriveId = process.env.CLOUDFLARE_HYPERDRIVE_ID;
+const stagingHyperdriveId = process.env.CLOUDFLARE_STAGING_HYPERDRIVE_ID;
 
-export default defineConfig(({ isPreview }) => {
-  const productionOnly = isPreview !== true;
+export default defineConfig(({ mode, isPreview }) => {
+  const staging = mode === "staging";
+  const production = staging !== true && isPreview !== true;
+
+  const target = staging
+    ? {
+        workerName: "nodaltra-api-staging",
+        hyperdriveId: stagingHyperdriveId,
+        supabaseUrl: "https://xsiwxnjrfnnlujgfctsn.supabase.co",
+        appOrigin: "https://nodaltra-api-staging.koffein.workers.dev",
+        rateLimitNamespace: {
+          login: "1206102001",
+          mutation: "1206102002",
+          signup: "1206102003",
+          agent: "1206102004"
+        }
+      }
+    : {
+        workerName: "nodaltra-api",
+        hyperdriveId: productionHyperdriveId,
+        supabaseUrl: "https://upjnqzfwujoebzwekpiw.supabase.co",
+        appOrigin: "https://nodaltra-api.koffein.workers.dev",
+        rateLimitNamespace: {
+          login: "1206101001",
+          mutation: "1206101002",
+          signup: "1206101003",
+          agent: "1206101004"
+        }
+      };
+
+  const requiresRuntimeBindings = staging || production;
 
   return {
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     worker: defineWorker({
-      name: "nodaltra-api",
+      name: target.workerName,
       entrypoint: "./src/index.mjs",
       compatibilityDate: "2026-12-10",
       compatibilityFlags: ["nodejs_compat"],
@@ -19,7 +49,7 @@ export default defineConfig(({ isPreview }) => {
       },
       observability: {
         enabled: true,
-        headSamplingRate: 0.1,
+        headSamplingRate: staging ? 1 : 0.1,
         redactQueryString: true,
         logs: {
           enabled: true,
@@ -28,31 +58,33 @@ export default defineConfig(({ isPreview }) => {
         },
         traces: {
           enabled: true,
-          headSamplingRate: 0.05,
+          headSamplingRate: staging ? 0.25 : 0.05,
           persist: true
         }
       },
       env: {
         ASSETS: bindings.assets(),
-        ...(productionOnly ? {
-          ...(hyperdriveId ? { HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }) } : {}),
-          SUPABASE_URL: bindings.text("https://upjnqzfwujoebzwekpiw.supabase.co"),
-          APP_ORIGIN: bindings.text("https://nodaltra-api.koffein.workers.dev"),
+        ...(requiresRuntimeBindings ? {
+          ...(target.hyperdriveId
+            ? { HYPERDRIVE: bindings.hyperdrive({ id: target.hyperdriveId }) }
+            : {}),
+          SUPABASE_URL: bindings.text(target.supabaseUrl),
+          APP_ORIGIN: bindings.text(target.appOrigin),
           SUPABASE_PUBLISHABLE_KEY: bindings.secret(),
           AUTH_LOGIN_LIMITER: bindings.rateLimit({
-            namespace: "1206101001",
+            namespace: target.rateLimitNamespace.login,
             simple: { limit: 10, period: 60 }
           }),
           AUTH_SIGNUP_LIMITER: bindings.rateLimit({
-            namespace: "1206101003",
+            namespace: target.rateLimitNamespace.signup,
             simple: { limit: 5, period: 60 }
           }),
           AI_AGENT_LIMITER: bindings.rateLimit({
-            namespace: "1206101004",
+            namespace: target.rateLimitNamespace.agent,
             simple: { limit: 10, period: 60 }
           }),
           MUTATION_LIMITER: bindings.rateLimit({
-            namespace: "1206101002",
+            namespace: target.rateLimitNamespace.mutation,
             simple: { limit: 60, period: 60 }
           })
         } : {})
