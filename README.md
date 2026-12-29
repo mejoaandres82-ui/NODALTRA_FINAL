@@ -70,3 +70,9 @@ La vertical de restaurantes/Restaurant OS permanece fuera del alcance activo de 
 ## Importación y procedencia
 
 Se importaron 23 archivos de Economic Acquisition OS y 114 de Accountant OS. Los 137 hashes de blob coinciden con los repositorios fuente. Las rutas y commits originales están registrados en docs/IMPORT_MANIFEST.json. La importación no crea secretos, bindings, bases de datos, ni despliegues.
+
+## Seguridad y sistema visual
+
+- [Prompt maestro de auditoría integral](docs/NODALTRA_SECURITY_AUDIT_PROMPT.md): secretos, APIs, autorización multiempresa, RLS, Cloudflare, CI/CD, cadena de suministro y pruebas.
+- [Sistema visual NODALTRA](docs/NODALTRA_DESIGN_SYSTEM.md): repositorios open source evaluados, criterios de selección y reglas de experiencia.
+- El workflow de backup R2 manual quedó retirado del repositorio activo. El camino autorizado permanece en el workflow de despliegue con backup cifrado como artefacto de GitHub Actions; no requiere R2.

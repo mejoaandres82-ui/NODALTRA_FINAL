@@ -3,8 +3,34 @@ import assert from "node:assert/strict";
 import { app } from "../src/index.mjs";
 import { requireVerifiedEmail } from "../src/auth.mjs";
 
+const allowRateLimit = { limit: async () => ({ success: true }) };
+const requestWithTestRateLimits = (input, init = {}, env = {}) => app.request(input, init, {
+  AUTH_LOGIN_LIMITER: allowRateLimit,
+  MUTATION_LIMITER: allowRateLimit,
+  ...env
+});
+
+test("el login falla cerrado cuando falta AUTH_LOGIN_LIMITER", async () => {
+  const response = await app.request("/api/auth/login", {
+    method: "POST",
+    headers: { origin: "https://app.example.com", "content-type": "application/json" },
+    body: JSON.stringify({ email: "owner@example.com", password: "not-a-real-password" })
+  }, { APP_ORIGIN: "https://app.example.com" });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "RATE_LIMIT_UNAVAILABLE");
+});
+
+test("las mutaciones fallan cerrado cuando falta MUTATION_LIMITER", async () => {
+  const response = await app.request("/api/platform/business-model-profile", {
+    method: "POST",
+    headers: { origin: "https://app.example.com", "content-type": "application/json" },
+    body: JSON.stringify({ expectedRevision: 0 })
+  }, { APP_ORIGIN: "https://app.example.com" });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "RATE_LIMIT_UNAVAILABLE");
+});
 test("healthz responde sin inicializar PostgreSQL ni autenticación", async () => {
-  const response = await app.request("/healthz", {}, {});
+  const response = await requestWithTestRateLimits("/healthz", {}, {});
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, service: "nodaltra-api", status: "alive" });
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
@@ -12,7 +38,7 @@ test("healthz responde sin inicializar PostgreSQL ni autenticación", async () =
 });
 
 test("readyz falla cerrado y enumera recursos ausentes sin exponer secretos", async () => {
-  const response = await app.request("/readyz", {}, {});
+  const response = await requestWithTestRateLimits("/readyz", {}, {});
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.status, "not_configured");
@@ -21,7 +47,7 @@ test("readyz falla cerrado y enumera recursos ausentes sin exponer secretos", as
 });
 
 test("el login rechaza un Origin distinto antes de contactar al proveedor", async () => {
-  const response = await app.request("/api/auth/login", {
+  const response = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: { origin: "https://attacker.invalid", "content-type": "application/json" },
     body: JSON.stringify({ email: "x@example.com", password: "not-a-real-password" })
@@ -31,7 +57,7 @@ test("el login rechaza un Origin distinto antes de contactar al proveedor", asyn
 });
 
 test("el login falla cerrado si Supabase no está configurado", async () => {
-  const response = await app.request("/api/auth/login", {
+  const response = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: { origin: "https://app.example.com", "content-type": "application/json" },
     body: JSON.stringify({ email: "owner@example.com", password: "not-a-real-password" })
@@ -41,14 +67,14 @@ test("el login falla cerrado si Supabase no está configurado", async () => {
 });
 
 test("rechaza JSON malformado y cuerpos demasiado grandes", async () => {
-  const malformed = await app.request("/api/auth/login", {
+  const malformed = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: { origin: "https://app.example.com", "content-type": "application/json" },
     body: "{"
   }, { APP_ORIGIN: "https://app.example.com" });
   assert.equal(malformed.status, 400);
   const largeBody = "x".repeat(17 * 1024);
-  const large = await app.request("/api/auth/login", {
+  const large = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: { origin: "https://app.example.com", "content-type": "application/json" },
     body: largeBody
@@ -56,7 +82,7 @@ test("rechaza JSON malformado y cuerpos demasiado grandes", async () => {
   assert.equal(large.status, 413);
 });
 test("las respuestas de error no filtran cache ni pierden headers de seguridad", async () => {
-  const response = await app.request("/api/auth/me", {}, {});
+  const response = await requestWithTestRateLimits("/api/auth/me", {}, {});
   assert.equal(response.status, 401);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
@@ -68,7 +94,7 @@ test("las respuestas de error no filtran cache ni pierden headers de seguridad",
 
 test("el login aplica rate limit de Cloudflare por IP antes de contactar Supabase", async () => {
   const keys = [];
-  const response = await app.request("/api/auth/login", {
+  const response = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: {
       origin: "https://app.example.com",
@@ -90,7 +116,7 @@ test("el login aplica rate limit de Cloudflare por IP antes de contactar Supabas
 });
 
 test("la indisponibilidad del rate limiter bloquea el login de forma segura", async () => {
-  const response = await app.request("/api/auth/login", {
+  const response = await requestWithTestRateLimits("/api/auth/login", {
     method: "POST",
     headers: {
       origin: "https://app.example.com",
@@ -111,7 +137,7 @@ test("la indisponibilidad del rate limiter bloquea el login de forma segura", as
 
 test("las mutaciones de terminal se limitan antes de autenticación y validan la ruta", async () => {
   const keys = [];
-  const response = await app.request("/api/devices/terminal-01/revoke", {
+  const response = await requestWithTestRateLimits("/api/devices/terminal-01/revoke", {
     method: "POST",
     headers: {
       origin: "https://app.example.com",
@@ -130,7 +156,7 @@ test("las mutaciones de terminal se limitan antes de autenticación y validan la
 
 test("el rate limit de inventario no puede omitirse enviando una solicitud sin Origin", async () => {
   const keys = [];
-  const response = await app.request("/api/inventory/movements", {
+  const response = await requestWithTestRateLimits("/api/inventory/movements", {
     method: "POST",
     headers: { "cf-connecting-ip": "203.0.113.13", "content-type": "application/json" },
     body: JSON.stringify({})
@@ -197,7 +223,7 @@ test("rechaza invitación cuando el correo de Supabase no está confirmado o no 
 
 test("las invitaciones también están limitadas en el borde antes de validar Origin o sesión", async () => {
   const keys = [];
-  const response = await app.request("/api/members/invitations/accept", {
+  const response = await requestWithTestRateLimits("/api/members/invitations/accept", {
     method: "POST",
     headers: { "cf-connecting-ip": "203.0.113.14", "content-type": "application/json" },
     body: JSON.stringify({})
@@ -212,14 +238,14 @@ test("las invitaciones también están limitadas en el borde antes de validar Or
 
 
 test("el catálogo de modelos de negocio exige una sesión autenticada", async () => {
-  const response = await app.request("/api/platform/business-model-profile", {}, {});
+  const response = await requestWithTestRateLimits("/api/platform/business-model-profile", {}, {});
   assert.equal(response.status, 401);
   assert.equal((await response.json() ).error, "AUTHENTICATION_REQUIRED");
 });
 
 test("los cambios del modelo empresarial se limitan en el borde antes de autenticación", async () => {
   const keys = [];
-  const response = await app.request("/api/platform/business-model-profile", {
+  const response = await requestWithTestRateLimits("/api/platform/business-model-profile", {
     method: "POST",
     headers: {
       origin: "https://app.example.com",
@@ -239,7 +265,7 @@ test("los cambios del modelo empresarial se limitan en el borde antes de autenti
 });
 
 test("la actualización del perfil rechaza un Origin ajeno antes de consultar la sesión", async () => {
-  const response = await app.request("/api/platform/business-model-profile", {
+  const response = await requestWithTestRateLimits("/api/platform/business-model-profile", {
     method: "POST",
     headers: {
       origin: "https://attacker.invalid",
@@ -253,14 +279,14 @@ test("la actualización del perfil rechaza un Origin ajeno antes de consultar la
 
 
 test("los dominios económicos privados exigen autenticación", async () => {
-  const response = await app.request("/api/economic/suppliers", {}, {});
+  const response = await requestWithTestRateLimits("/api/economic/suppliers", {}, {});
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
 });
 
 test("las mutaciones de la red económica se limitan antes de sesión y Origin", async () => {
   const keys = [];
-  const response = await app.request("/api/economic/payments", {
+  const response = await requestWithTestRateLimits("/api/economic/payments", {
     method: "POST",
     headers: { "cf-connecting-ip": "203.0.113.77", "content-type": "application/json" },
     body: JSON.stringify({})
@@ -275,13 +301,13 @@ test("las mutaciones de la red económica se limitan antes de sesión y Origin",
 });
 
 test("el marketplace público falla cerrado cuando PostgreSQL no está configurado", async () => {
-  const response = await app.request("/api/economic/marketplace/listings", {}, {});
+  const response = await requestWithTestRateLimits("/api/economic/marketplace/listings", {}, {});
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "DATABASE_UNAVAILABLE");
 });
 
 test("una transición de orden de compra acepta POST vacío sin parsear JSON innecesario", async () => {
-  const response = await app.request("/api/economic/purchase-orders/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/submit", {
+  const response = await requestWithTestRateLimits("/api/economic/purchase-orders/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/submit", {
     method: "POST",
     headers: { origin: "https://app.example.com" }
   }, { APP_ORIGIN: "https://app.example.com" });
@@ -305,7 +331,7 @@ test("las rutas de restaurante, cocina, pedidos y menú QR responden 404 antes d
     ["/api/catalog/import-menu", "POST"]
   ];
   for (const [path, method] of cases) {
-    const response = await app.request(path, { method }, {});
+    const response = await requestWithTestRateLimits(path, { method }, {});
     assert.equal(response.status, 404, path + " must be disabled");
     assert.equal((await response.json()).error, "VERTICAL_DISABLED", path + " must fail closed");
     assert.equal(response.headers.get("cache-control"), "no-store");

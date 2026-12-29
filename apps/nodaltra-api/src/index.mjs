@@ -20,7 +20,10 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
   "referrer-policy": "strict-origin-when-cross-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()"
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "strict-transport-security": "max-age=31536000",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin"
 };
 
 function rateLimitResponse(context, status, code, message, retryAfter) {
@@ -33,7 +36,10 @@ function rateLimitResponse(context, status, code, message, retryAfter) {
 
 async function enforceEdgeRateLimit(context, bindingName, keyPrefix) {
   const limiter = context.env?.[bindingName];
-  if (!limiter || typeof limiter.limit !== "function") return null;
+  if (!limiter || typeof limiter.limit !== "function") {
+    return rateLimitResponse(context, 503, "RATE_LIMIT_UNAVAILABLE",
+      "La protección temporal no está configurada. Intenta más tarde.", 30);
+  }
 
   // cf-connecting-ip is supplied by Cloudflare at the edge. Never trust a
   // client-controlled X-Forwarded-For value for rate-limit identity.
@@ -46,8 +52,7 @@ async function enforceEdgeRateLimit(context, bindingName, keyPrefix) {
       "Demasiados intentos. Espera antes de volver a intentarlo.", 60
     );
   } catch {
-    // Fail closed for protected write/auth paths if the configured limiter
-    // cannot be evaluated. Missing bindings are tolerated only for local tests.
+    // Fail closed for protected write/auth paths. Tests provide explicit fixture limiters.
     return rateLimitResponse(
       context, 503, "RATE_LIMIT_UNAVAILABLE",
       "La protección temporal no está disponible. Intenta más tarde.", 30
@@ -75,9 +80,8 @@ app.use("*", async (context, next) => {
     .replace(/^\/api\/agro\/network\/(production-units|cycles|lots|offers|demand|herds|fulfillments)\/[^/]+(?:\/[^/]+)?$/, "/api/agro/network/:resource/:id");
 
   try {
-    // Apply abuse controls independently of Origin: non-browser clients can
-    // omit or forge Origin, so it must never be the rate-limit gate.
-    if (method === "POST") {
+    // Apply abuse controls independently of Origin and to every state-changing method.
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       let bindingName = null;
       let keyPrefix = null;
       if (path === "/api/auth/login" || path.startsWith("/api/auth/password-recovery/")) {
@@ -239,12 +243,15 @@ app.get("/api/healthz", context => context.json({ ok: true, service: "nodaltra-a
 
 app.get("/readyz", async context => {
   const env = context.env || {};
-  if (!env.HYPERDRIVE?.connectionString || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !env.APP_ORIGIN) {
+  if (!env.HYPERDRIVE?.connectionString || !env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !env.APP_ORIGIN ||
+      typeof env.AUTH_LOGIN_LIMITER?.limit !== "function" || typeof env.MUTATION_LIMITER?.limit !== "function") {
     return context.json({ ok: false, status: "not_configured", missing: [
       ...(!env.HYPERDRIVE?.connectionString ? ["HYPERDRIVE"] : []),
       ...(!env.SUPABASE_URL ? ["SUPABASE_URL"] : []),
       ...(!env.SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
-      ...(!env.APP_ORIGIN ? ["APP_ORIGIN"] : [])
+      ...(!env.APP_ORIGIN ? ["APP_ORIGIN"] : []),
+      ...(typeof env.AUTH_LOGIN_LIMITER?.limit !== "function" ? ["AUTH_LOGIN_LIMITER"] : []),
+      ...(typeof env.MUTATION_LIMITER?.limit !== "function" ? ["MUTATION_LIMITER"] : [])
     ] }, 503);
   }
   try {

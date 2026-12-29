@@ -1,0 +1,52 @@
+name: NODALTRA security guard
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "products/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "docs/**"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "products/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-secret-review:
+    name: Static secret and unsafe-sink review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Scan repository working tree without printing secret values
+        run: node scripts/security/audit-repository.mjs --ci
+      - name: Scan complete Git history for leaked secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Audit NODALTRA runtime dependency tree
+        working-directory: apps/nodaltra-api
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev --audit-level=high
