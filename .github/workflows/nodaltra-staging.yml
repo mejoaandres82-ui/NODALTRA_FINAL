@@ -79,10 +79,19 @@ jobs:
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client-17 age
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
           export PATH="/usr/lib/postgresql/17/bin:$PATH"
           pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
+          age_version="1.4.0"
+          age_archive="$RUNNER_TEMP/age-v${age_version}-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/FiloSottile/age/releases/download/v${age_version}/age-v${age_version}-linux-amd64.tar.gz" -o "$age_archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $age_archive" | sha256sum --check
+          tar -xzf "$age_archive" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/age/age" && test -x "$RUNNER_TEMP/age/age-keygen"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          sudo install -m 0755 "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/age-keygen
+          age --version | grep -F "v${age_version}"
       - name: Verify staging-specific backup and restore scripts
         working-directory: apps/nodaltra-api
         run: |
@@ -202,10 +211,19 @@ jobs:
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends postgresql-client-17 age
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
           export PATH="/usr/lib/postgresql/17/bin:$PATH"
           pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
+          age_version="1.4.0"
+          age_archive="$RUNNER_TEMP/age-v${age_version}-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/FiloSottile/age/releases/download/v${age_version}/age-v${age_version}-linux-amd64.tar.gz" -o "$age_archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $age_archive" | sha256sum --check
+          tar -xzf "$age_archive" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/age/age" && test -x "$RUNNER_TEMP/age/age-keygen"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          sudo install -m 0755 "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/age-keygen
+          age --version | grep -F "v${age_version}"
       - name: Run read-only staging migration preflight
         if: steps.prerequisites.outputs.configured == 'true'
         run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
@@ -215,7 +233,13 @@ jobs:
         env:
           NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
           NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
-        run: bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+        run: |
+          set -euo pipefail
+          smoke_file="$RUNNER_TEMP/nodaltra-age-recipient-smoke.age"
+          printf 'NODALTRA staging age recipient compatibility check' | age --recipient "$NODALTRA_STAGING_BACKUP_AGE_RECIPIENT" --output "$smoke_file"
+          test -s "$smoke_file"
+          rm -f "$smoke_file"
+          bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
       - name: Generate one-run staging runtime password
         if: steps.prerequisites.outputs.configured == 'true'
         id: runtime
