@@ -473,6 +473,16 @@ api.post("/routes/:routeId/stops/:stopId/status", async context => {
       [auth.tenantId, auth.locationId, routeId, stopId, next, incidentNote]
     );
     const shipmentId = current.rows[0].shipment_id;
+    if (next === "failed" && shipmentId) {
+      const failedShipment = await client.query(
+        "UPDATE nodaltra_shipments SET status='failed',updated_at=now() WHERE tenant_id=$1 AND location_id=$2 AND shipment_id=$3 AND status IN ('dispatched','in_transit') RETURNING shipment_id",
+        [auth.tenantId, auth.locationId, shipmentId]
+      );
+      if (failedShipment.rowCount) await client.query(
+        "INSERT INTO nodaltra_shipment_events(tenant_id,location_id,event_id,shipment_id,event_type,actor_id,details) VALUES($1,$2,$3,$4,'failed',$5,$6::jsonb)",
+        [auth.tenantId, auth.locationId, randomUUID(), shipmentId, user.userId, JSON.stringify({ routeId, stopId, note: incidentNote })]
+      );
+    }
     if (next === "completed" && shipmentId && current.rows[0].stop_type === "dropoff") {
       const delivered = await client.query(
         "UPDATE nodaltra_shipments SET status='delivered',delivered_at=now(),updated_at=now() WHERE tenant_id=$1 AND location_id=$2 AND shipment_id=$3 AND status IN ('dispatched','in_transit') RETURNING shipment_id",
