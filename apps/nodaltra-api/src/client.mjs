@@ -169,7 +169,7 @@ function renderShell(){
    ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
   ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
-  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[])]}
+  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[]),["security-mfa","⛨","Seguridad de cuenta"]]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
@@ -183,6 +183,7 @@ function renderShell(){
  if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
  if(state.scope?.permissions?.includes("field.assigned.read"))tabs.push(["field-cases","Casos"]);
  if(state.scope?.permissions?.includes("security.audit.read"))tabs.push(["security-audit","Auditoría"]);
+ tabs.push(["security-mfa","Seguridad"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -609,7 +610,8 @@ async function loadTab(){
    page.innerHTML=heading("ACCESO RESTRINGIDO","Red B2B no disponible","Tu cuenta no tiene permiso para consultar la red B2B de esta organización.");
    return;
   }
-  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"){
+  if(state.tab==="security-mfa"){await loadMfaSecurityTab(page);return;}
+  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"&&state.tab!=="security-mfa"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
    return;
   }
@@ -889,6 +891,44 @@ async function logout(){
 
 root.addEventListener("submit",async event=>{
 
+ if(event.target.id==="mfa-enroll-start-form"||event.target.id==="mfa-security-enroll-form"){
+  event.preventDefault();
+  const values=new FormData(event.target);
+  try{
+   const result=await api("/api/auth/mfa/enroll",{method:"POST",body:JSON.stringify({friendlyName:String(values.get("friendlyName")||"").trim()})},false);
+   state.pendingMfaEnrollment=result.factor;
+   showMfaEnrollment(result.factor);
+  }catch(error){
+   if(event.target.id==="mfa-security-enroll-form"){toast(error.message,true);await loadMfaSecurityTab($("#page"));}
+   else showMfaEnrollmentRequired(error.message);
+  }
+  return;
+ }
+ if(event.target.id==="mfa-enroll-verify-form"){
+  event.preventDefault();
+  const values=new FormData(event.target);
+  try{
+   await api("/api/auth/mfa/verify",{method:"POST",body:JSON.stringify({
+    factorId:state.pendingMfaEnrollment?.id,code:String(values.get("code")||"").trim(),purpose:"enroll"
+   })},false);
+   state.pendingMfaEnrollment=null;
+   toast("Autenticador verificado. Tu sesión ya utiliza AAL2.");
+   await resumeAuthenticatedFlow();
+  }catch(error){showMfaEnrollment(state.pendingMfaEnrollment,error.message);}
+  return;
+ }
+ if(event.target.id==="mfa-challenge-form"){
+  event.preventDefault();
+  const values=new FormData(event.target);
+  try{
+   await api("/api/auth/mfa/verify",{method:"POST",body:JSON.stringify({
+    factorId:values.get("factorId"),code:String(values.get("code")||"").trim(),purpose:"challenge"
+   })},false);
+   toast("Segundo factor verificado.");
+   await resumeAuthenticatedFlow();
+  }catch(error){showMfaChallenge(state.mfaStatus,error.message);}
+  return;
+ }
  if(event.target.id==="supplier-form"){
   event.preventDefault();
   const values=Object.fromEntries(new FormData(event.target).entries());
@@ -1116,14 +1156,7 @@ root.addEventListener("submit",async event=>{
   try{
    const r=await api("/api/auth/login",{method:"POST",body:JSON.stringify({email:form.get("email"),password:form.get("password")})},false);
    state.user=r.user;state.scopes=r.scopes||[];
-   if(pendingInvitation()){
-    try{await acceptPendingInvitation();if(!state.scopes.length)throw new Error("La invitación se aceptó pero no devolvió una sucursal activa.");await enterWorkspace();return;}
-    catch(inviteError){showLogin(inviteError.message);return;}
-   }
-   const status=await api("/api/auth/bootstrap-status",{},false);
-   if(!state.scopes.length&&status.bootstrapRequired&&status.bootstrapAvailable){showBootstrap();return;}
-   if(!state.scopes.length){showNoAccess(status.bootstrapRequired);return;}
-   await enterWorkspace();
+   await resumeAuthenticatedFlow();
   }catch(e){showLogin(e.message);}
  }
  if(event.target.id==="bootstrap-form"){
@@ -1310,6 +1343,35 @@ root.addEventListener("submit",async event=>{
 
 root.addEventListener("click",async event=>{
 
+ const mfaCancel=event.target.closest("[data-mfa-cancel-pending]");
+ if(mfaCancel){
+  if(!confirm("¿Cancelar este enrolamiento pendiente? El autenticador todavía no está verificado."))return;
+  try{
+   await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaCancel.dataset.mfaCancelPending})},false);
+   state.pendingMfaEnrollment=null;
+   const status=await api("/api/auth/mfa/status",{},false);
+   state.mfaStatus=status;
+   if(status.requiresEnrollment)showMfaEnrollmentRequired("El enrolamiento se canceló. Registra un autenticador para continuar.");
+   else await loadMfaSecurityTab($("#page"));
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const mfaRemove=event.target.closest("[data-mfa-unenroll]");
+ if(mfaRemove){
+  if(!confirm("¿Retirar este autenticador? Comprueba que conservas otro dispositivo verificado antes de continuar."))return;
+  try{
+   const result=await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaRemove.dataset.mfaUnenroll})},false);
+   if(result.signedOut){
+    state.user=null;state.scopes=[];state.scope=null;state.mfaStatus=null;
+    showLogin("El autenticador se retiró. Inicia sesión de nuevo para renovar la seguridad de tu cuenta.");
+    return;
+   }
+   toast("Autenticador retirado.");
+   state.mfaStatus=await api("/api/auth/mfa/status",{},false);
+   await loadMfaSecurityTab($("#page"));
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  const assignmentRevoke=event.target.closest("[data-revoke-assignment]");
  if(assignmentRevoke){
   if(!confirm("¿Revocar el acceso asignado a este recurso? La persona perderá acceso en su siguiente solicitud."))return;
@@ -1610,6 +1672,28 @@ async function enterWorkspace(preferredTab=null){
  await loadTab();
 }
 
+async function completeAuthenticatedFlow(){
+ if(pendingInvitation()){
+  await acceptPendingInvitation();
+  if(!state.scopes.length)throw new Error("La invitación se aceptó pero no devolvió una sucursal activa.");
+ }
+ const status=await api("/api/auth/bootstrap-status",{},false);
+ if(!state.scopes.length&&status.bootstrapRequired&&status.bootstrapAvailable){showBootstrap();return;}
+ if(!state.scopes.length){showNoAccess(status.bootstrapRequired);return;}
+ await enterWorkspace();
+}
+
+async function resumeAuthenticatedFlow(){
+ const identity=await api("/api/auth/me",{},false);
+ state.user=identity.user;
+ state.scopes=identity.scopes||[];
+ const status=await api("/api/auth/mfa/status",{},false);
+ state.mfaStatus=status;
+ if(status.needsChallenge){showMfaChallenge(status);return;}
+ if(status.requiresEnrollment){showMfaEnrollmentRequired();return;}
+ await completeAuthenticatedFlow();
+}
+
 async function start(){
  const recovery=readRecoveryFragment();
  if(recovery){
@@ -1620,21 +1704,13 @@ async function start(){
  }
  showLogin();
  try{
-  const identity=await api("/api/auth/me");
-  state.user=identity.user;state.scopes=identity.scopes||[];
-  if(pendingInvitation()){
-   try{await acceptPendingInvitation();if(!state.scopes.length)throw new Error("La invitación se aceptó pero no devolvió una sucursal activa.");await enterWorkspace();return;}
-   catch(inviteError){showLogin(inviteError.message);return;}
-  }
-  if(state.scopes.length){await enterWorkspace();return;}
-  const status=await api("/api/auth/bootstrap-status",{},false);
-  if(status.bootstrapRequired&&status.bootstrapAvailable){showBootstrap();return;}
-  showNoAccess(status.bootstrapRequired);
+  await resumeAuthenticatedFlow();
  }catch(error){
   if(error.status===401){showLogin();return;}
-  toast(error.message||"Servicio temporalmente no disponible.",true);
+  showLogin(error.message||"Servicio temporalmente no disponible.");
  }
 }
+
 root.addEventListener("click",event=>{if(event.target.closest('[data-action="retry"]'))start();});
 void start();
 }
