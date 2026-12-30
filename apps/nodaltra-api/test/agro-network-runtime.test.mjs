@@ -106,6 +106,13 @@ test("Agro cost ledger routes require dedicated read, capture, allocation and re
  assert.match(contract,/normalizeAgroCostEntry/);
  assert.match(contract,/normalizeAgroCostAllocation/);
  assert.match(roles,/agro_cost_recorder/);
+ assert.match(client,/const canReadAgroCosts=/);
+ assert.match(client,/data-tab="agro-costs"/);
+ assert.match(client,/function renderAgroCostsWorkspace/);
+ assert.match(client,/async function loadAgroCostsTab/);
+ assert.match(client,/agro-cost-entry-form/);
+ assert.match(client,/agro-cost-allocation-form/);
+ assert.match(client,/agro-cost-reversal-form/);
 });
 
 test("producer cost ledger UI is permission-gated and connected to each cost workflow", async () => {
