@@ -21,9 +21,10 @@ test("route stop failures require and persist an incident reason", async () => {
 });
 
 test("payment creation links a purchase or B2B order and derives the participant direction", async () => {
+  const views = await read("../src/business-operations.mjs");
   const client = await read("../src/client.mjs");
-  assert.match(client, /value: "purchase_order:" \+ order\.purchaseOrderId/);
-  assert.match(client, /value: "b2b_order:" \+ order\.orderId/);
+  assert.match(views, /value: "purchase_order:" \+ order\.purchaseOrderId/);
+  assert.match(views, /value: "b2b_order:" \+ order\.orderId/);
   assert.match(client, /const derivedDirection=selectedSource\?\.dataset\.direction/);
   assert.match(client, /sourceType,sourceId,amountMinor/);
   assert.match(client, /event\.target\.id==="payment-source"/);
