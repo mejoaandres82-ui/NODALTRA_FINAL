@@ -162,7 +162,7 @@ test("una referencia publicada nunca se trata como oferta firme ni habilita reco
   assert.equal(result.status, "partial");
   assert.equal(result.recommendationReady, false);
   assert.equal(result.economicLeaderAlternativeId, null);
-  assert.ok(result.missingInputs.includes("firm_buyer_offer_or_realized_price"));
+  assert.ok(result.missingInputs.includes("fresh_verified_documented_firm_buyer_offer_or_realized_price"));
 });
 
 test("precios con unidad o características no equivalentes no se comparan", () => {
