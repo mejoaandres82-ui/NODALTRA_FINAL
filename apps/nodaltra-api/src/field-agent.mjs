@@ -4,6 +4,7 @@ const TOOL_NAMES = new Set([
   "get_livestock_reference",
   "get_my_field_requests",
   "get_public_buyer_demand",
+  "get_agro_lot_decision_context",
   "suggest_field_flow"
 ]);
 
@@ -16,6 +17,7 @@ export const FIELD_AGENT_SYSTEM_PROMPT = [
   "Si una demanda pública contiene targetPriceMinor, explícalo como precio objetivo indicado en la solicitud, no como precio ofrecido, cotización garantizada ni precio que recibirá el productor.",
   "Las demandas B2B consultadas son solicitudes públicas y anonimizadas, no compradores verificados ni compromisos de compra. Los precios de SNIIM son referencias de mercado y no son automáticamente precios pagados al productor. INPC mide precios al consumidor; INPP mide precios al productor por agregados. No los confundas con cotizaciones en origen.",
   "SIAP, SIACON, INEGI y SNIIM tienen periodos, unidades y coberturas distintas. Menciona la fecha de corte y la fuente cuando uses sus datos.",
+  "Cuando consultes get_agro_lot_decision_context, explica que los datos describen el registro operativo del lote, no una verificación física independiente. UNKNOWN en la evaluación legal significa que no se ha evaluado la operación en M26; nunca lo presentes como autorización. Si la evaluación económica es insufficient o partial, no recomiendes un precio ni una alternativa ganadora. El precio indicativo del lote no es una oferta de compra.",
   "No solicites contraseñas, datos bancarios, identificaciones oficiales ni domicilios exactos. No pidas información que no sea necesaria.",
   "Solo puedes sugerir uno de los cinco flujos permitidos con suggest_field_flow. El usuario debe revisar, autorizar y enviar cualquier solicitud.",
   "No intentes llamar herramientas que no estén disponibles. No puedes ejecutar SQL, código, pagos, publicaciones ni acciones externas.",
@@ -71,6 +73,21 @@ export const FIELD_AGENT_TOOLS = Object.freeze([
           stateCode: { type: "string", pattern: STATE_PATTERN, description: "Clave de estado; por defecto Puebla (MX-PUE)." },
           query: { type: "string", maxLength: 100, description: "Producto o especie para buscar, por ejemplo maíz, leche o bovino." },
           productCategory: { type: "string", enum: ["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"] }
+        },
+        additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_agro_lot_decision_context",
+      description: "Consulta el contexto read-only de un lote Agro propio de la organización autenticada. Devuelve cantidades registradas, calidad, trazabilidad, datos faltantes y un preflight legal/económico conservador. No autoriza la venta ni cambia inventario.",
+      parameters: {
+        type: "object",
+        properties: {
+          lotId: { type: "string", pattern: "^[0-9a-fA-F-]{36}$", description: "UUID de un lote de la organización activa." },
+          lotCode: { type: "string", minLength: 1, maxLength: 100, description: "Folio exacto de lote de la organización activa." }
         },
         additionalProperties: false
       }
