@@ -10,9 +10,10 @@ Dependency-free domain engine for governed agricultural and livestock decision s
 - Keep buyer offers, published references, seller asking prices, contracted prices and realized prices distinct.
 - Reject non-comparable price observations and incomplete cost ledgers as recommendation inputs.
 - Define bounded contracts and routing metadata for 15 domain specialists; issue task envelopes and validate results against scoped fact/evidence references, exact tools and L0/L1 action ceilings.
-- Guard service-candidate lifecycle transitions with evidence and approval conditions.
+- Validate evidence-backed service-opportunity candidate profiles and guard lifecycle transitions with evidence and approval conditions.
 - Measure prediction errors on supplied holdout samples without training or mutating models.
 - Define explicit request/response boundaries for a future M26 operation evaluator and the existing M25 create-case contract.
+- Pseudonymize real NODALTRA tenant, actor and location identifiers before they enter the LLM-facing context.
 
 ## API integration
 
@@ -36,7 +37,8 @@ recommendationReady is true only if the available cost and price records satisfy
 - M26 currently exposes onboarding-case evaluation, not an operation/lot evaluator. The adapter returns not_configured without an injected transport.
 - PR #133 contains the proposed producer cost ledger but is still a draft stacked on unmerged PRs #127–#132. This package does not import or assume its database tables are on main.
 - M25's present create contract accepts legal entity, decision type, question and source references. This package maps that payload but does not call M25 or fabricate the richer detail resource.
-- Specialist entries are contracts and bounded routing rules, not 15 independent LLM runtimes.
+- Specialist entries are contracts and bounded routing rules, not 15 independent LLM runtimes. Task envelopes bind exact tools, fact/evidence references and L0/L1 output limits.
+- Service-opportunity validation classifies demand evidence but never marks the market as validated or enables a candidate.
 - Service lifecycle checks are deterministic transition guards, not a persisted service registry or autonomous activation mechanism.
 - Forecast metrics evaluate supplied observations; this package does not train, recalibrate or deploy predictive models.
 - The lot snapshot describes NODALTRA's operational ledger; it is not independent proof of physical existence, certification or counterparty identity.
