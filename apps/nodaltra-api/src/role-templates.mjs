@@ -27,7 +27,9 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "viewer", name: "Solo lectura", permissions: Object.freeze(["operations.read"]) }),
   Object.freeze({ code: "procurement_clerk", name: "Auxiliar de compras", permissions: Object.freeze(["procurement.assigned.read"]) }),
   Object.freeze({ code: "logistics_dispatcher", name: "Coordinador de logística", permissions: Object.freeze(["logistics.assigned.read"]) }),
+  Object.freeze({ code: "carrier_driver", name: "Conductor", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) })
 ]);
