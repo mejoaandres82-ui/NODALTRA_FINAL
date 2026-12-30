@@ -92,11 +92,12 @@ function scopeIdentifier(value, field) {
   }
   return value;
 }
-async function contractTenantUuid(tenantRef) {
-  // NODALTRA tenants are opaque text IDs (for example tenant-<uuid>), while
-  // PR #134's version-1 context contract requires UUID. Derive a stable,
-  // domain-separated pseudonymous contract UUID; never use it for SQL auth.
-  const hex = (await sha256Hex("nodaltra:agent-context:tenant:v1:" + tenantRef)).slice(0, 32).split("");
+async function contractScopeUuid(reference, domain) {
+  // PR #134 uses UUID contract fields; NODALTRA's tenant/location IDs are
+  // opaque text and actor/member IDs are internal identities. Derive stable,
+  // domain-separated pseudonymous UUIDs for model context only. Never use them
+  // for SQL auth, API authorization, or database lookup.
+  const hex = (await sha256Hex("nodaltra:agent-context:" + domain + ":v1:" + reference)).slice(0, 32).split("");
   hex[12] = "5";
   hex[16] = (parseInt(hex[16], 16) & 0x3 | 0x8).toString(16);
   const value = hex.join("");
@@ -130,11 +131,16 @@ function addFact(facts, key, value, unit, classification, sourceId, observedAt) 
 export async function buildAgroLotDecisionContext(input) {
   record(input, "input");
   const tenantRef = scopeIdentifier(input.tenantId, "tenantId");
-  const actorId = uuid(input.actorId, "actorId");
+  const actorRef = uuid(input.actorId, "actorId");
   const locationRef = scopeIdentifier(input.locationId, "locationId");
-  const tenantId = await contractTenantUuid(tenantRef);
+  const tenantId = await contractScopeUuid(tenantRef, "tenant");
+  const actorId = await contractScopeUuid(actorRef, "actor");
+  const locationContextId = await contractScopeUuid(locationRef, "location");
   const organization = record(input.organization || {}, "organization");
   const participant = record(input.participant || {}, "participant");
+  const membershipRefHash = participant.membershipId
+    ? await sha256Hex("nodaltra:agent-context:membership:v1:" + text(participant.membershipId, "participant.membershipId", 128))
+    : null;
   const lot = record(input.lot, "lot");
   uuid(lot.productionLotId, "lot.productionLotId");
   const retrievedAt = dateTime(input.retrievedAt || new Date().toISOString(), "retrievedAt");
@@ -143,7 +149,8 @@ export async function buildAgroLotDecisionContext(input) {
   const traceability = record(input.traceability || {}, "traceability");
   const stateCode = typeof lot.stateCode === "string" && /^MX-[A-Z]{3}$/.test(lot.stateCode) ? lot.stateCode : "MX-UNK";
   const snapshot = {
-    tenantRef, tenantContractId: tenantId, actorId, locationRef, operationDate,
+    tenantRef, tenantContractId: tenantId, actorRef, actorContractId: actorId,
+    locationRef, locationContractId: locationContextId, operationDate,
     organization: {
       tenantName: organization.tenantName || null,
       locationName: organization.locationName || null,
@@ -193,10 +200,14 @@ export async function buildAgroLotDecisionContext(input) {
     enabledModules: Array.isArray(organization.enabledModules) ? [...organization.enabledModules].sort() : [],
     permissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : []
   });
+  const tenantReferenceHash = await sha256Hex("nodaltra:agent-context:tenant-reference:v1:" + tenantRef);
+  const locationReferenceHash = await sha256Hex("nodaltra:agent-context:location-reference:v1:" + locationRef);
+  const actorReferenceHash = await sha256Hex("nodaltra:agent-context:actor-reference:v1:" + actorRef);
   const facts = [];
-  addFact(facts, "tenant.external_id", tenantRef, null, "observed", scopeSourceId, retrievedAt);
-  addFact(facts, "location.external_id", locationRef, null, "observed", scopeSourceId, retrievedAt);
-  addFact(facts, "participant.membership_id", participant.membershipId, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "tenant.scope_reference_hash", tenantReferenceHash, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "location.scope_reference_hash", locationReferenceHash, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "participant.actor_reference_hash", actorReferenceHash, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "participant.membership_reference_hash", membershipRefHash, null, "observed", scopeSourceId, retrievedAt);
   addFact(facts, "organization.name", organization.tenantName, null, "declared", scopeSourceId, retrievedAt);
   addFact(facts, "location.name", organization.locationName, null, "declared", scopeSourceId, retrievedAt);
   addFact(facts, "organization.industry_code", organization.industryCode, null, "declared", sourceId, retrievedAt);
@@ -324,8 +335,9 @@ export async function buildAgroLotDecisionContext(input) {
   return {
     decisionId: contextId, status: decisionGate.status, context: decisionContext,
     scope: {
-      tenantExternalId: tenantRef, locationExternalId: locationRef,
-      tenantContextUuid: tenantId, membershipId: participant.membershipId || null
+      tenantContextUuid: tenantId, locationContextUuid: locationContextId,
+      tenantReferenceHash, locationReferenceHash,
+      membershipReferenceHash: membershipRefHash
     },
     organization: {
       name: organization.tenantName || null,
@@ -333,7 +345,7 @@ export async function buildAgroLotDecisionContext(input) {
       organizationStructure: organization.organizationStructure || null,
       enabledModules: Array.isArray(organization.enabledModules) ? [...organization.enabledModules].sort() : []
     },
-    participant: { membershipId: participant.membershipId || null, authorizedPermissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : [] },
+    participant: { authorizedPermissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : [] },
     snapshotHash, decisionGate, pathway,
     operation: {
       type: "agro_lot_sale", lotId: lot.productionLotId, lotCode: lot.lotCode || null,
