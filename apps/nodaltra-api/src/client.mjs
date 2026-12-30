@@ -1,4 +1,6 @@
-if (location.pathname === "/campo" || location.pathname.startsWith("/campo/")) {
+import { isRecoveryCallback } from "./recovery-route.mjs";
+
+if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) && !isRecoveryCallback(location.hash)) {
   await import("./field.mjs");
 } else {
   await import("./styles.css");
