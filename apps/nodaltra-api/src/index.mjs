@@ -10,6 +10,7 @@ import problemResolutionApi from "./problem-resolution.mjs";
 import { normalizeFieldIntake, storeFieldIntake } from "./field-assistance.mjs";
 import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs";
 import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
+import intelligenceApi, { resolveAgroLotDecisionContext } from "./intelligence.mjs";
 import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
@@ -178,6 +179,7 @@ for (const path of [
 app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
+app.route("/api/intelligence/agro", intelligenceApi);
 
 app.post("/api/field/intakes", async context => {
   const env = context.env || {};
@@ -295,6 +297,7 @@ app.post("/api/agents/assist", async context => {
     enabledTools.add("get_livestock_reference");
   }
   if (permissions.has("agro.public_demand.read")) enabledTools.add("get_public_buyer_demand");
+  if (permissions.has("operations.read")) enabledTools.add("get_agro_lot_decision_context");
 
   const executeTool = async (name, args) => {
     if (name === "suggest_field_flow") {
@@ -311,6 +314,23 @@ app.post("/api/agents/assist", async context => {
         );
         return { intakes:result.rows };
       });
+    }
+    if (name === "get_agro_lot_decision_context") {
+      const lotId = typeof args.lotId === "string" && args.lotId.trim() ? args.lotId.trim() : null;
+      const lotCode = typeof args.lotCode === "string" && args.lotCode.trim() ? args.lotCode.trim() : null;
+      if (Boolean(lotId) === Boolean(lotCode)) {
+        return { ok: false, code: "LOT_LOCATOR_REQUIRED", message: "Indica exactamente un ID o folio de lote." };
+      }
+      return withAuthorizedScope(env, user, scope, "operations.read", (client, authorization) =>
+        resolveAgroLotDecisionContext(client, {
+          tenantId: authorization.tenantId,
+          locationId: authorization.locationId,
+          actorId: user.userId,
+          permissions: authorization.permissions,
+          lotId,
+          lotCode
+        })
+      );
     }
     if (name === "get_public_buyer_demand") {
       return withAuthorizedScope(env,user,scope,"agro.public_demand.read",async client=>{
