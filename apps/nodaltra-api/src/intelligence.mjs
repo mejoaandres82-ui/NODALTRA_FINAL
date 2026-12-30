@@ -60,14 +60,21 @@ export async function resolveAgroLotDecisionContext(client, {
     "SELECT l.production_lot_id AS \"productionLotId\",l.production_unit_id AS \"productionUnitId\"," +
     "l.production_cycle_id AS \"productionCycleId\",l.lot_code AS \"lotCode\"," +
     "l.product_category AS \"productCategory\",l.product_code AS \"productCode\",l.product_name AS \"productName\"," +
-    "l.species_name AS \"speciesName\",l.quantity_produced::text AS \"quantityProduced\"," +
+    "l.species_name AS \"speciesName\",l.variety_or_breed AS \"varietyOrBreed\",l.produced_on AS \"producedOn\"," +
+    "l.quantity_produced::text AS \"quantityProduced\"," +
     "l.quantity_available::text AS \"quantityAvailable\",l.quantity_reserved::text AS \"quantityReserved\"," +
     "l.quantity_sold::text AS \"quantitySold\",l.quantity_lost::text AS \"quantityLost\"," +
     "l.quantity_unit AS \"quantityUnit\",l.currency,l.harvest_on AS \"harvestOn\"," +
     "l.best_before AS \"bestBefore\",l.quality_status AS \"qualityStatus\",l.status," +
     "l.state_code AS \"stateCode\",l.municipality_name AS \"municipalityName\"," +
     "u.name AS \"productionUnitName\",u.unit_type AS \"productionUnitType\"," +
-    "c.cycle_type AS \"cycleType\",c.product_name AS \"cycleProductName\",c.species_name AS \"cycleSpeciesName\" " +
+    "u.verification_status AS \"productionUnitVerificationStatus\",u.productive_area::text AS \"productiveArea\",u.area_unit AS \"areaUnit\"," +
+    "c.cycle_type AS \"cycleType\",c.product_name AS \"cycleProductName\",c.species_name AS \"cycleSpeciesName\"," +
+    "c.variety_or_breed AS \"cycleVarietyOrBreed\",c.production_system AS \"cycleProductionSystem\"," +
+    "c.starts_on AS \"cycleStartsOn\",c.expected_ends_on AS \"cycleExpectedEndsOn\"," +
+    "c.planned_quantity::text AS \"cyclePlannedQuantity\",c.actual_quantity::text AS \"cycleActualQuantity\"," +
+    "c.quantity_unit AS \"cycleQuantityUnit\",c.area_planted::text AS \"cycleAreaPlanted\"," +
+    "c.area_harvested::text AS \"cycleAreaHarvested\",c.status AS \"cycleStatus\" " +
     "FROM nodaltra_agro_lots l " +
     "JOIN nodaltra_agro_production_units u ON u.tenant_id=l.tenant_id AND u.location_id=l.location_id AND u.production_unit_id=l.production_unit_id " +
     "LEFT JOIN nodaltra_agro_production_cycles c ON c.tenant_id=l.tenant_id AND c.location_id=l.location_id AND c.production_cycle_id=l.production_cycle_id " +
