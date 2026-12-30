@@ -260,13 +260,13 @@ export function renderFinanceView({
     '</article>'
   ).join("");
   const paymentSourceOptions = [
-    ...purchaseOrders.map(order => ({
+    ...purchaseOrders.filter(order => ["approved", "ordered", "partially_received", "received"].includes(order.status)).map(order => ({
       value: "purchase_order:" + order.purchaseOrderId,
       direction: "payable",
       label: "Compra · " + order.orderNumber + " · " + (order.supplierName || "Proveedor") +
         " · " + moneyLabel(order.totalMinor, order.currency) + " · " + purchaseStatus(order.status)
     })),
-    ...marketplaceOrders.map(order => {
+    ...marketplaceOrders.filter(order => ["accepted", "processing", "ready", "dispatched", "delivered", "completed"].includes(order.status)).map(order => {
       const isBuyer = order.buyerTenantId === currentTenantId;
       const item = order.item || {};
       return {
