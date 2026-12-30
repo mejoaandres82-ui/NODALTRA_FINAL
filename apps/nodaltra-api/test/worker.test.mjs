@@ -34,6 +34,32 @@ test("refresh y logout usan el limitador independiente de sesiones", async () =>
   assert.deepEqual(keys, ["auth-session:203.0.113.40"]);
 });
 
+test("las altas y revocaciones de asignaciones quedan protegidas por MUTATION_LIMITER", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/security/assignments", {
+    method: "POST",
+    headers: {
+      origin: "https://app.example.com",
+      "content-type": "application/json",
+      "cf-connecting-ip": "203.0.113.61"
+    },
+    body: JSON.stringify({})
+  }, { APP_ORIGIN: "https://app.example.com", MUTATION_LIMITER: {
+    limit: async ({ key }) => { keys.push(key); return { success: false }; }
+  } });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["mutations:203.0.113.61"]);
+});
+
+test("las rutas de asignaciones y auditoría requieren identidad autenticada", async () => {
+  const assignment = await requestWithTestRateLimits("/api/security/assignments", {}, {});
+  assert.equal(assignment.status, 401);
+  assert.equal((await assignment.json()).error, "AUTHENTICATION_REQUIRED");
+  const audit = await requestWithTestRateLimits("/api/security/audit-events", {}, {});
+  assert.equal(audit.status, 401);
+  assert.equal((await audit.json()).error, "AUTHENTICATION_REQUIRED");
+});
+
 test("la suspensión de miembros queda protegida por MUTATION_LIMITER", async () => {
   const keys = [];
   const response = await requestWithTestRateLimits("/api/members/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/suspend", {
