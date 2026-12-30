@@ -92,3 +92,9 @@ test("evidence only accepts typed references and rejects arbitrary secret-like p
     evidence: [{ type: "invoice", reference: "F-001", password: "never store" }]
   }), { code: "UNKNOWN_EVIDENCE_FIELD" });
 });
+
+test("capture cannot self-verify evidence or label undocumented cost as documented", () => {
+ assert.throws(() => normalizeAgroCostEntry({ ...entry, evidenceStatus: "verified" }), { code: "INVALID_EVIDENCE_STATUS" });
+ assert.throws(() => normalizeAgroCostEntry({ ...entry, evidence: [], evidenceStatus: "documented" }), { code: "DOCUMENTED_EVIDENCE_REQUIRED" });
+ assert.throws(() => normalizeAgroCostEntry({ ...entry, evidence: [{ type: "password_dump", reference: "REF-001" }] }), { code: "INVALID_EVIDENCE_TYPE" });
+});
