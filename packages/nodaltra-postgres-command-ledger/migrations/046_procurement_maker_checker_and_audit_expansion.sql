@@ -53,6 +53,14 @@ LANGUAGE plpgsql
 SET search_path=pg_catalog,public
 AS $maker_checker$
 BEGIN
+  IF TG_OP='INSERT' THEN
+    IF NEW.status='approved' THEN
+      RAISE EXCEPTION 'purchase-order must pass through the approval transition'
+        USING ERRCODE='23514', CONSTRAINT='nodaltra_purchase_orders_maker_checker_insert';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF NEW.created_by IS DISTINCT FROM OLD.created_by THEN
     RAISE EXCEPTION 'purchase-order creator is immutable'
       USING ERRCODE='23514', CONSTRAINT='nodaltra_purchase_orders_creator_immutable';
@@ -67,9 +75,13 @@ BEGIN
       RAISE EXCEPTION 'purchase-order approval timestamp is required'
         USING ERRCODE='23514', CONSTRAINT='nodaltra_purchase_orders_approval_timestamp';
     END IF;
+    IF current_setting('app.user_id',true) IS DISTINCT FROM NEW.approved_by::text THEN
+      RAISE EXCEPTION 'purchase-order approver must match the authenticated request identity'
+        USING ERRCODE='23514', CONSTRAINT='nodaltra_purchase_orders_approver_identity';
+    END IF;
   END IF;
 
-  IF OLD.approved_by IS NOT NULL AND (
+  IF OLD.status='approved' AND (
     NEW.approved_by IS DISTINCT FROM OLD.approved_by OR
     NEW.approved_at IS DISTINCT FROM OLD.approved_at
   ) THEN
