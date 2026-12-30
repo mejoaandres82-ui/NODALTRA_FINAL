@@ -464,9 +464,13 @@ api.post("/routes/:routeId/stops/:stopId/status", async context => {
     if (!current.rowCount) inputError("ROUTE_STOP_NOT_ACTIVE", "La parada no existe o la ruta no está despachada.", 404);
     const next = body.status;
     statusTransition(current.rows[0].status, next, { pending: ["arrived","failed","skipped"], arrived: ["completed","failed"] });
+    const incidentNote = optionalString(body.note, 500);
+    if (next === "failed" && !incidentNote) {
+      inputError("ROUTE_STOP_FAILURE_NOTE_REQUIRED", "Describe el motivo de la incidencia de esta parada.");
+    }
     const updated = await client.query(
-      "UPDATE nodaltra_route_stops SET status=$5,actual_arrival=CASE WHEN $5='arrived' THEN now() ELSE actual_arrival END,completed_at=CASE WHEN $5='completed' THEN now() ELSE completed_at END WHERE tenant_id=$1 AND location_id=$2 AND route_id=$3 AND stop_id=$4 RETURNING stop_id AS \"stopId\",status",
-      [auth.tenantId, auth.locationId, routeId, stopId, next]
+      "UPDATE nodaltra_route_stops SET status=$5,actual_arrival=CASE WHEN $5='arrived' THEN now() ELSE actual_arrival END,completed_at=CASE WHEN $5='completed' THEN now() ELSE completed_at END,notes=CASE WHEN $5='failed' THEN CONCAT_WS(E'\\n',NULLIF(notes,''),$6) ELSE notes END WHERE tenant_id=$1 AND location_id=$2 AND route_id=$3 AND stop_id=$4 RETURNING stop_id AS \\"stopId\\",status,notes",
+      [auth.tenantId, auth.locationId, routeId, stopId, next, incidentNote]
     );
     const shipmentId = current.rows[0].shipment_id;
     if (next === "completed" && shipmentId && current.rows[0].stop_type === "dropoff") {
