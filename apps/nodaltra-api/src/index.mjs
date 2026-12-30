@@ -21,6 +21,7 @@ import { createInvitation, listInvitations, revokeInvitation, acceptInvitation }
 import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCatalogItem } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-management.mjs";
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
+import securityApi from "./resource-assignments.mjs";
 
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
@@ -117,6 +118,7 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/field/") ||
         path.startsWith("/api/agents/") ||
         path.startsWith("/api/members/") ||
+        path.startsWith("/api/security/assignments") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
         bindingName = "MUTATION_LIMITER";
@@ -179,6 +181,7 @@ for (const path of [
 app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
+app.route("/api/security", securityApi);
 
 app.post("/api/field/intakes", async context => {
   const env = context.env || {};
