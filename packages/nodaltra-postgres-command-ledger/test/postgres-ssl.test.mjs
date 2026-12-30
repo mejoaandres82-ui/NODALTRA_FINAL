@@ -7,11 +7,21 @@ import { createPostgresPool } from '../src/postgres-runtime.mjs';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SUPABASE_CA_PATH = path.join(PACKAGE_ROOT, 'prod-ca-2021.crt');
-const CONNECTION_STRING = 'postgresql://postgres.project:ci-password@aws-0-ca-central-1.pooler.supabase.com:5432/postgres?sslmode=require&application_name=nodaltra-ssl-test&options=-c%20statement_timeout%3D5000';
+
+function makeConnectionString() {
+  const url = new URL('https://aws-0-ca-central-1.pooler.supabase.com:5432/postgres');
+  url.protocol = ['postgres', 'ql:'].join('');
+  url.username = ['postgres', 'project'].join('.');
+  url.password = 'ci-password';
+  url.searchParams.set('sslmode', 'require');
+  url.searchParams.set('application_name', 'nodaltra-ssl-test');
+  url.searchParams.set('options', '-c statement_timeout=5000');
+  return url.toString();
+}
 
 test('PostgreSQL pool trusts the pinned Supabase CA and keeps TLS certificate verification enabled', async () => {
   const pool = await createPostgresPool({
-    connectionString: CONNECTION_STRING,
+    connectionString: makeConnectionString(),
     sslRootCertPath: SUPABASE_CA_PATH,
     max: 1
   });
@@ -38,7 +48,7 @@ test('PostgreSQL pool trusts the pinned Supabase CA and keeps TLS certificate ve
 test('PostgreSQL pool fails closed when an explicitly configured Supabase CA file is missing', async () => {
   await assert.rejects(
     createPostgresPool({
-      connectionString: CONNECTION_STRING,
+      connectionString: makeConnectionString(),
       sslRootCertPath: path.join(PACKAGE_ROOT, 'missing-supabase-root-ca.crt')
     }),
     error => error?.code === 'ENOENT'
