@@ -1365,6 +1365,78 @@ root.addEventListener("submit",async event=>{
    await loadTab();
   }catch(e){toast(e.message,true);}
  }
+ if(event.target.id==="agro-cost-entry-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  const amount=Number(values.amountMxn),quantity=values.quantity||"",unit=values.quantityUnit||"";
+  if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe debe ser positivo y estar dentro del límite admitido.",true);return;}
+  if((quantity==="")!==(unit==="")){toast("Captura cantidad y unidad juntas, o deja ambos campos vacíos.",true);return;}
+  const occurred=new Date(values.incurredAt);
+  if(!Number.isFinite(occurred.getTime())){toast("Indica la fecha y hora efectiva del costo.",true);return;}
+  if(values.recordBasis==="actual"&&occurred.getTime()>Date.now()+300000){toast("Un costo real no puede tener fecha futura. Usa presupuesto o pronóstico si todavía no ocurre.",true);return;}
+  const evidence=values.evidenceRef?[{type:values.evidenceType,reference:values.evidenceRef,method:values.evidenceMethod||undefined}]:[];
+  const body={
+   domain:values.domain,costCode:values.costCode,recordBasis:values.recordBasis,recognitionBasis:values.recognitionBasis,
+   incurredAt:occurred.toISOString(),quantity:quantity||null,quantityUnit:unit||null,
+   amountMinor:Math.round(amount*100),currency:"MXN",sourceType:"manual",
+   sourceId:"manual-"+crypto.randomUUID(),sourceComponent:"primary",
+   evidenceStatus:evidence.length?"documented":"declared",evidence,
+   idempotencyKey:values.idempotencyKey||crypto.randomUUID()
+  };
+  try{
+   const result=await api("/api/agro/network/costs",{method:"POST",body:JSON.stringify(body)});
+   toast(result.replayed?"El costo ya estaba registrado; no se duplicó.":"Costo guardado en el ledger.");
+   form.reset();
+   form.elements.idempotencyKey.value=crypto.randomUUID();
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-cost-allocation-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),costEntryId=form.dataset.costEntryId;
+  const [targetType,targetId]=(values.target||"").split("::");
+  const amount=Number(values.allocatedMxn),method=values.allocationMethod||"direct";
+  if(!targetType||!targetId){toast("Selecciona un destino productivo válido.",true);return;}
+  if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe de asignación debe ser positivo y válido.",true);return;}
+  const body={
+   targetType,targetId,allocatedAmountMinor:String(Math.round(amount*100)),allocationMethod:method,
+   driverValue:method==="direct"?null:values.driverValue,
+   driverUnit:method==="direct"?null:values.driverUnit,
+   allocationNote:values.allocationNote||null,
+   idempotencyKey:values.idempotencyKey||crypto.randomUUID()
+  };
+  try{
+   const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/allocations",{method:"POST",body:JSON.stringify(body)});
+   toast(result.replayed?"La asignación ya existía; no se duplicó.":"Costo asignado al destino productivo.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-cost-reversal-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),costEntryId=form.dataset.costEntryId;
+  if(!confirm("Se registrará una reversión append-only del costo y de sus asignaciones vigentes. ¿Continuar?"))return;
+  try{
+   const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/reversals",{
+    method:"POST",body:JSON.stringify({reason:values.reason,idempotencyKey:values.idempotencyKey||crypto.randomUUID(),evidence:[]})
+   });
+   toast(result.replayed?"La reversión ya estaba registrada.":"Costo revertido con historial y motivo.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.id==="agro-cost-summary-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),[targetType,targetId]=(values.target||"").split("::");
+  if(!targetType||!targetId){toast("Selecciona un destino productivo válido.",true);return;}
+  const query=new URLSearchParams({targetType,targetId});
+  try{
+   const result=await api("/api/agro/network/costs/summary?"+query.toString());
+   const target=$("#agro-cost-summary");
+   if(target){
+    const rows=(result.costSummary||[]).map(item=>'<article class="list-card"><div><strong>'+esc(agroCostCodeLabel(item.costCode))+' · '+esc(agroCostBasisLabel(item.recordBasis))+'</strong><small>'+esc(agroCostDomainLabel(item.domain))+' · '+esc(agroCostRecognitionLabel(item.recognitionBasis))+'</small></div><b>'+money(item.netAllocatedMinor,item.currency)+'</b></article>').join("");
+    target.innerHTML=rows||'<p class="empty">Este destino todavía no tiene costos asignados.</p>';
+   }
+  }catch(error){toast(error.message,true);}
+ }
  if(event.target.id==="inventory-item-form"){
   event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
   try{await api("/api/inventory/items",{method:"POST",body:JSON.stringify(body)});toast("Ingrediente creado.");await loadTab();}
