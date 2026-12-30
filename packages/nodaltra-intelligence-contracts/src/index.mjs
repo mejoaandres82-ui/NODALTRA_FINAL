@@ -62,7 +62,7 @@ function date(value, field, optional = false) {
   return value;
 }
 function dateTime(value, field) {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T/.test(value) || !/(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) {
     fail("INVALID_DATETIME", field + " debe ser fecha-hora ISO 8601 con zona horaria explícita.");
   }
   date(value.slice(0, 10), field + ".date");
