@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/schemas/service-intelligence-profile.v1.schema.json",
+  "title": "NODALTRA Service Intelligence Profile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion","serviceId","version","lifecycleStatus","category","description","providerRoles","beneficiaryRoles","participantRoles","productScope","jurisdictionScope","legalRuleRefs","knowledgeSourceRefs","variables","pathwayRefs","constraints","actionLevels","approvalRequirements","successMetrics","terminationConditions"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "serviceId": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$"},
+    "version": {"type": "integer", "minimum": 1},
+    "lifecycleStatus": {"enum": ["candidate","research_pending","legal_review_pending","economic_review_pending","approved_for_pilot","pilot_validated","enabled","suspended","retired"]},
+    "category": {"enum": ["production","livestock","inventory","quality","traceability","commercial","procurement","logistics","storage","processing","economic_intelligence","technical_assistance","financial_referral","other"]},
+    "description": {"type": "string", "minLength": 1, "maxLength": 1200},
+    "providerRoles": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "beneficiaryRoles": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "participantRoles": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "economicActivityCodes": {"type": "array", "items": {"type": "string"}},
+    "productScope": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "jurisdictionScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["countryCodes","crossBorder"],
+      "properties": {
+        "countryCodes": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[A-Z]{2}$"}},
+        "stateCodes": {"type": "array", "items": {"type": "string"}},
+        "municipalityCodes": {"type": "array", "items": {"type": "string"}},
+        "crossBorder": {"type": "boolean"}
+      }
+    },
+    "legalRuleRefs": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["ruleId","jurisdictionCode","ruleVersion"],
+        "properties": {
+          "ruleId": {"type": "string"},
+          "jurisdictionCode": {"type": "string"},
+          "ruleVersion": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "knowledgeSourceRefs": {"type": "array", "items": {"type": "string"}},
+    "variables": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["variableId","description","type","unit","sourceMethod","frequency","missingDataPolicy","criticality","economicRelevance","regulatoryRelevance"],
+        "properties": {
+          "variableId": {"type": "string"},
+          "description": {"type": "string"},
+          "type": {"enum": ["quantitative","qualitative","categorical","temporal","geospatial","documentary"]},
+          "unit": {"type": ["string","null"]},
+          "sourceMethod": {"type": "string"},
+          "frequency": {"type": "string"},
+          "validRange": {"type": ["object","null"], "additionalProperties": false, "properties": {"minimum": {"type": "number"}, "maximum": {"type": "number"}}},
+          "missingDataPolicy": {"enum": ["block","request_information","review","estimate_with_disclosure","not_applicable"]},
+          "criticality": {"enum": ["critical","high","medium","low"]},
+          "economicRelevance": {"type": "boolean"},
+          "regulatoryRelevance": {"type": "boolean"}
+        }
+      }
+    },
+    "pathwayRefs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "constraints": {"type": "array", "items": {"type": "string"}},
+    "actionLevels": {"type": "array", "minItems": 1, "items": {"enum": ["L0","L1","L2","L3","L4","L5"]}},
+    "approvalRequirements": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["role","actionLevel","reason"],
+        "properties": {"role": {"type": "string"}, "actionLevel": {"enum": ["L0","L1","L2","L3","L4","L5"]}, "reason": {"type": "string"}}
+      }
+    },
+    "successMetrics": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "terminationConditions": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+  }
+}
