@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  resolveAgroLotDecisionContext
+} from "../src/intelligence.mjs";
+import {
   buildAgroLotDecisionContext,
   calculateAgroSaleEconomics,
   routeSpecialists,
@@ -66,6 +69,8 @@ function economicFixture(overrides = {}) {
       recordBasis: "actual",
       evidenceStatus: "documented",
       allocationStatus: "direct",
+      sourceRef: "agro-cost-ledger:cost-001",
+      evidenceRefs: ["invoice:folio-001"],
       amountMinor: "100000",
       currencyCode: "MXN"
     }],
@@ -83,7 +88,11 @@ function economicFixture(overrides = {}) {
         qualityGrade: "grade_2",
         geographyCode: "MX-QRO",
         observedAt: "2026-06-30T12:00:00.000Z",
-        sourceRef: "buyer-offer-evidence-001"
+        sourceRef: "buyer-offer-evidence-001",
+        sourceSha256: "cd".repeat(32),
+        sourceStatus: "verified",
+        freshness: "fresh",
+        evidenceStatus: "documented"
       },
       commissionBps: 500,
       expectedLossBps: 0,
@@ -278,4 +287,47 @@ test("construye pathway de bloqueos, faltantes y aprobación humana", () => {
   assert.equal(pathway[0].status, "blocked");
   assert.equal(pathway[1].status, "missing_information");
   assert.equal(pathway[2].status, "approval_required");
+});
+
+test("el resolver de lotes aplica filtros tenant/location en cada consulta", async () => {
+  const calls = [];
+  const fakeClient = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM nodaltra_agro_lots l")) {
+        assert.match(sql, /WHERE l\.tenant_id=\$1 AND l\.location_id=\$2 AND l\.production_lot_id=\$3::uuid/);
+        return { rows: [{
+          ...lotFixture(),
+          stateCode: "MX-QRO",
+          productionUnitName: "Unidad productiva norte"
+        }] };
+      }
+      if (sql.includes("FROM nodaltra_agro_quality_checks")) {
+        return { rows: [{ count: 1, latestStatus: "passed", latestCheckedAt: "2026-06-30T10:00:00.000Z" }] };
+      }
+      if (sql.includes("FROM nodaltra_agro_traceability_events")) {
+        return { rows: [{ count: 2, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }] };
+      }
+      throw new Error("Unexpected SQL in lot resolver");
+    }
+  };
+  const result = await resolveAgroLotDecisionContext(fakeClient, {
+    tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+    permissions: ["operations.read"], lotId: LOT
+  });
+  assert.equal(calls.length, 3);
+  for (const call of calls) {
+    assert.equal(call.params[0], TENANT);
+    assert.equal(call.params[1], LOCATION);
+  }
+  assert.equal(result.context.tenantId, TENANT);
+  assert.equal(result.operation.lotId, LOT);
+  assert.equal(result.context.legalAssessment.status, "UNKNOWN");
+  await assert.rejects(
+    () => resolveAgroLotDecisionContext(fakeClient, {
+      tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+      permissions: ["operations.read"]
+    }),
+    { code: "LOT_LOCATOR_REQUIRED" }
+  );
 });
