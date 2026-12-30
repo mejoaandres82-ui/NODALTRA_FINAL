@@ -71,28 +71,6 @@ function showMfaEnrollment(factor,message=""){
  root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>CONFIGURACIÓN TOTP</small></span></div><div class="auth-copy"><span class="eyebrow">VINCULA TU DISPOSITIVO</span><h1>Escanea y<br><em>verifica.</em></h1><p>Agrega este autenticador a tu aplicación. Tu secreto solo se muestra durante este enrolamiento y no se guarda en el navegador.</p></div><small class="auth-foot">NO COMPARTAS TU SECRETO TOTP</small></section><section class="auth-main"><form id="mfa-enroll-verify-form" class="auth-card mfa-card"><span class="eyebrow">VERIFICACIÓN DEL AUTENTICADOR</span><h2>'+(factor.friendlyName?esc(factor.friendlyName):"Nuevo autenticador")+'</h2><p class="muted">Escanea el QR. Si no puedes, introduce manualmente esta clave en tu aplicación.</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+(qr?'<img class="mfa-qr" alt="Código QR del autenticador" src="'+qr+'">':'')+'<div class="mfa-secret"><span class="eyebrow">CLAVE MANUAL · PRIVADA</span><code>'+esc(factor.secret)+'</code></div><label>Código generado por tu aplicación<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" required></label><button class="button primary full" type="submit">Confirmar autenticador →</button><button class="auth-recovery-link" type="button" data-mfa-cancel-pending="'+esc(factor.id)+'">Cancelar enrolamiento</button><small class="form-note">Al verificarlo, la sesión se elevará a AAL2 y podrás registrar un autenticador adicional de respaldo.</small></form></section></main>';
 }
 
-async function completeAuthenticatedFlow(){
- if(pendingInvitation()){
-  await acceptPendingInvitation();
-  if(!state.scopes.length)throw new Error("La invitación se aceptó pero no devolvió una sucursal activa.");
- }
- const status=await api("/api/auth/bootstrap-status",{},false);
- if(!state.scopes.length&&status.bootstrapRequired&&status.bootstrapAvailable){showBootstrap();return;}
- if(!state.scopes.length){showNoAccess(status.bootstrapRequired);return;}
- await enterWorkspace();
-}
-
-async function resumeAuthenticatedFlow(){
- const identity=await api("/api/auth/me");
- state.user=identity.user;
- state.scopes=identity.scopes||[];
- const status=await api("/api/auth/mfa/status");
- state.mfaStatus=status;
- if(status.needsChallenge){showMfaChallenge(status);return;}
- if(status.requiresEnrollment){showMfaEnrollmentRequired();return;}
- await completeAuthenticatedFlow();
-}
-
 async function loadMfaSecurityTab(page){
  const status=await api("/api/auth/mfa/status");
  state.mfaStatus=status;
@@ -1684,7 +1662,7 @@ async function completeAuthenticatedFlow(){
 }
 
 async function resumeAuthenticatedFlow(){
- const identity=await api("/api/auth/me",{},false);
+ const identity=await api("/api/auth/me");
  state.user=identity.user;
  state.scopes=identity.scopes||[];
  const status=await api("/api/auth/mfa/status");
