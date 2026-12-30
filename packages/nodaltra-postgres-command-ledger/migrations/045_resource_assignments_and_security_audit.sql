@@ -54,6 +54,50 @@ JOIN (VALUES
 WHERE r.is_system=true
 ON CONFLICT DO NOTHING;
 
+CREATE OR REPLACE FUNCTION public.nodaltra_membership_has_permission(
+  p_tenant_id text,p_location_id text,p_membership_id uuid,p_permission text
+)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,public
+SET row_security=off
+AS $membership_permission$
+BEGIN
+  IF current_setting('app.tenant_id',true) IS DISTINCT FROM p_tenant_id
+     OR current_setting('app.location_id',true) IS DISTINCT FROM p_location_id
+     OR NOT EXISTS (
+       SELECT 1 FROM public.nodaltra_memberships actor
+       JOIN public.nodaltra_membership_role_bindings b
+         ON b.tenant_id=actor.tenant_id AND b.membership_id=actor.membership_id
+       JOIN public.nodaltra_role_permissions rp
+         ON rp.tenant_id=b.tenant_id AND rp.role_id=b.role_id
+       WHERE actor.tenant_id=p_tenant_id
+         AND actor.user_id::text=current_setting('app.user_id',true)
+         AND actor.status='active'
+         AND rp.permission_code='security.assignments.manage'
+         AND ((b.scope_type='tenant' AND b.scope_id='*')
+           OR (b.scope_type='location' AND b.scope_id=p_location_id))
+     ) THEN
+    RAISE EXCEPTION 'resource assignment permission required' USING ERRCODE='42501';
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.nodaltra_memberships target
+    JOIN public.nodaltra_membership_role_bindings b
+      ON b.tenant_id=target.tenant_id AND b.membership_id=target.membership_id
+    JOIN public.nodaltra_role_permissions rp
+      ON rp.tenant_id=b.tenant_id AND rp.role_id=b.role_id
+    WHERE target.tenant_id=p_tenant_id
+      AND target.membership_id=p_membership_id
+      AND target.status='active'
+      AND rp.permission_code=p_permission
+      AND ((b.scope_type='tenant' AND b.scope_id='*')
+        OR (b.scope_type='location' AND b.scope_id=p_location_id))
+  );
+END;
+$membership_permission$;
+
 CREATE TABLE IF NOT EXISTS public.nodaltra_purchase_order_assignments (
   tenant_id text NOT NULL,
   location_id text NOT NULL,
@@ -335,4 +379,8 @@ FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.nodaltra_actor_has_permission(text)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.nodaltra_actor_has_permission(text)
+  TO nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_membership_has_permission(text,text,uuid,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.nodaltra_membership_has_permission(text,text,uuid,text)
   TO nodaltra_app;
