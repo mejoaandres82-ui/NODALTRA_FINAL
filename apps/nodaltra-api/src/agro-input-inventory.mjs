@@ -19,7 +19,7 @@ const stamp=(v)=>{const d=v==null?new Date():new Date(v);if(!Number.isFinite(d.g
 const minor=(v,n,{zero=false}={})=>{if(!Number.isSafeInteger(v)||v<(zero?0:1))fail("INVALID_"+n.toUpperCase(),n+" debe ser entero en unidades menores.");return v;};
 const scaled=v=>{const [w,f=""]=String(v).split(".");return BigInt(w)*1000000n+BigInt((f+"000000").slice(0,6));};
 const scaledText=v=>{const n=v<0n?-v:v,whole=n/1000000n,fraction=(n%1000000n).toString().padStart(6,"0").replace(/0+$/,"");return (v<0n?"-":"")+whole+(fraction?"."+fraction:"");};
-const proRata=(total,part,balance)=>{if(balance<=0n||part<0n||part>balance)fail("INVALID_STOCK_VALUE","Saldo físico o valor del lote no válido.",409);if(part===balance)return total;const amount=(BigInt(total)*part+balance/2n)/balance;if(amount>BigInt(Number.MAX_SAFE_INTEGER))fail("AMOUNT_TOO_LARGE","Valuación supera el límite seguro.");return Number(amount);};
+const proRata=(total,part,balance)=>{if(balance<=0n||part<0n||part>balance)fail("INVALID_STOCK_VALUE","Saldo físico o valor del lote no válido.",409);const amount=BigInt(total);if(part===balance)return amount;return (amount*part+balance/2n)/balance;};
 const purchaseValue=(quantity,unitMinor)=>{
   const [whole,fraction=""]=String(unitMinor).split(".");
   const priceScaled=BigInt(whole)*10000n+BigInt((fraction+"0000").slice(0,4));
@@ -157,13 +157,13 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
  for(const lot of lots){
   if(remaining<=0n)break;
   const balance=scaled(lot.quantityAvailable),part=balance<remaining?balance:remaining;
-  const amount=proRata(Number(lot.valueAvailableMinor),part,balance);
+  const amount=proRata(lot.valueAvailableMinor,part,balance);
   const movementId=randomUUID(),costEntryId=amount>0?randomUUID():null,movementKey=keyFor("agro-input-consume",key,lot.inputLotId);
   const mov=await client.query(
    `INSERT INTO public.nodaltra_agro_input_movements(tenant_id,location_id,movement_id,input_lot_id,movement_type,quantity_delta,value_delta_minor,currency,cost_entry_id,target_type,production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,source_type,source_id,source_component,reference_note,idempotency_key,request_sha256,actor_id,occurred_at)
-   VALUES($1,$2,$3,$4,'consumption',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'consumption_request',$15,$16,$17,$18,$19,$20,$21,$22)
+   VALUES($1,$2,$3,$4,'consumption',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'consumption_request',$15,$16,$17,$18,$19,$20,$21)
    RETURNING movement_id AS "movementId",input_lot_id AS "inputLotId",quantity_delta::text AS "quantityDelta",value_delta_minor::text AS "valueDeltaMinor",cost_entry_id AS "costEntryId"`,
-   [tenantId,locationId,movementId,lot.inputLotId,"-"+scaledText(part),-amount,lot.currency,costEntryId,target.type,cols.production_unit_id,cols.production_cycle_id,cols.production_lot_id,cols.herd_batch_id,cols.animal_id,key,lot.inputLotId,note,movementKey,requestHash,userId,occurredAt]
+   [tenantId,locationId,movementId,lot.inputLotId,"-"+scaledText(part),(-amount).toString(),lot.currency,costEntryId,target.type,cols.production_unit_id,cols.production_cycle_id,cols.production_lot_id,cols.herd_batch_id,cols.animal_id,key,lot.inputLotId,note,movementKey,requestHash,userId,occurredAt]
   );
   let cost=null;
   if(costEntryId){
@@ -171,7 +171,7 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
    await client.query(
     `INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,quantity,quantity_unit,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id)
     VALUES($1,$2,$3,'cost',$4,$5,'actual','consumed_input',$6,$7,$8,$9,$10,'agro_input_movement',$11,'consumption','declared','[]'::jsonb,$12,$13,$14)`,
-    [tenantId,locationId,costEntryId,item.domain,COST_CODES[item.input_category],occurredAt,scaledText(part),item.base_unit,amount,lot.currency,movementId,costKey,costHash,userId]
+    [tenantId,locationId,costEntryId,item.domain,COST_CODES[item.input_category],occurredAt,scaledText(part),item.base_unit,amount.toString(),lot.currency,movementId,costKey,costHash,userId]
    );
    const allocationId=randomUUID(),allocationKey=keyFor("agro-input-allocation",key,lot.inputLotId),allocationHash=hashAgroCostRequest({costEntryId,targetType:target.type,targetId:target.id,amount});
    await client.query(
@@ -179,7 +179,7 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
     VALUES($1,$2,$3,$4,'allocation',$5,$6,$7,$8,$9,$10,$11,'direct',1,$12,$13,$14,$15)`,
     [tenantId,locationId,allocationId,costEntryId,target.type,cols.production_unit_id,cols.production_cycle_id,cols.production_lot_id,cols.herd_batch_id,cols.animal_id,amount,note,allocationKey,allocationHash,userId]
    );
-   cost={costEntryId,amountMinor:amount};
+   cost={costEntryId,amountMinor:amount.toString()};
   }
   movements.push({...mov.rows[0],cost});remaining-=part;
  }
@@ -197,13 +197,13 @@ export async function recordAgroInputWaste(client,{tenantId,locationId,userId,in
  const lots=await client.query(lotBalanceSql+String.raw` WHERE l.tenant_id=$1 AND l.location_id=$2 AND l.input_lot_id=$3`,[tenantId,locationId,inputLotId]);
  if(!lots.rowCount)fail("AGRO_INPUT_LOT_NOT_FOUND","Lote no encontrado.",404);
  const lot=lots.rows[0],balance=scaled(lot.quantityAvailable);if(part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Desperdicio supera la existencia.",409);
- const amount=proRata(Number(lot.valueAvailableMinor),part,balance),movementId=randomUUID();
+ const amount=proRata(lot.valueAvailableMinor,part,balance),movementId=randomUUID();
  await client.query(
   `INSERT INTO public.nodaltra_agro_input_movements(tenant_id,location_id,movement_id,input_lot_id,movement_type,quantity_delta,value_delta_minor,currency,source_type,source_id,source_component,reference_note,idempotency_key,request_sha256,actor_id,occurred_at)
   VALUES($1,$2,$3,$4,'waste',$5,$6,$7,'manual_adjustment',$8,'waste',$9,$10,$11,$12,$13)`,
-  [tenantId,locationId,movementId,inputLotId,"-"+scaledText(part),-amount,lot.currency,key,inputLotId,reason,movementKey,requestHash,userId,occurredAt]
+  [tenantId,locationId,movementId,inputLotId,"-"+scaledText(part),(-amount).toString(),lot.currency,key,inputLotId,reason,movementKey,requestHash,userId,occurredAt]
  );
- return{replayed:false,movementId,inputLotId,quantity:scaledText(part),valueMinor:amount,currency:lot.currency};
+ return{replayed:false,movementId,inputLotId,quantity:scaledText(part),valueMinor:amount.toString(),currency:lot.currency};
 }
 export async function recordAgroInputAdjustment(client,{tenantId,locationId,userId,inputLotId,input}){
  const allowed=new Set(["direction","quantity","valueMinor","reason","idempotencyKey","occurredAt"]),unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_ADJUSTMENT_FIELD","Campos de ajuste no permitidos: "+unknown.join(", "));
@@ -219,13 +219,13 @@ export async function recordAgroInputAdjustment(client,{tenantId,locationId,user
  if(!lots.rowCount)fail("AGRO_INPUT_LOT_NOT_FOUND","Lote no encontrado.",404);
  const lot=lots.rows[0],balance=scaled(lot.quantityAvailable);
  if(input.direction==="out"&&part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Ajuste supera existencia.",409);
- const amount=input.direction==="in"?value:proRata(Number(lot.valueAvailableMinor),part,balance);
+ const amount=input.direction==="in"?BigInt(value):proRata(lot.valueAvailableMinor,part,balance);
  if(amount===null)fail("ADJUSTMENT_VALUE_REQUIRED","Un ajuste positivo requiere importe de valuación documentado.");
  const movementId=randomUUID();
  await client.query(
   `INSERT INTO public.nodaltra_agro_input_movements(tenant_id,location_id,movement_id,input_lot_id,movement_type,quantity_delta,value_delta_minor,currency,source_type,source_id,source_component,reference_note,idempotency_key,request_sha256,actor_id,occurred_at)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,'manual_adjustment',$9,$10,$11,$12,$13,$14,$15)`,
-  [tenantId,locationId,movementId,inputLotId,input.direction==="in"?"adjustment_in":"adjustment_out",input.direction==="in"?scaledText(part):"-"+scaledText(part),input.direction==="in"?amount:-amount,lot.currency,key,"adjustment:"+input.direction,reason,movementKey,requestHash,userId,occurredAt]
+  [tenantId,locationId,movementId,inputLotId,input.direction==="in"?"adjustment_in":"adjustment_out",input.direction==="in"?scaledText(part):"-"+scaledText(part),input.direction==="in"?amount.toString():(-amount).toString(),lot.currency,key,"adjustment:"+input.direction,reason,movementKey,requestHash,userId,occurredAt]
  );
  return{replayed:false,movementId,inputLotId,direction:input.direction,quantity:scaledText(part),valueMinor:amount,currency:lot.currency};
 }
