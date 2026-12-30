@@ -116,6 +116,13 @@ function auditActionForRequest(method, path) {
 function safeAuditEndpoint(path) {
   return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ":id");
 }
+function agroProcurementModule(profile,auth){
+  return auth.permissions.includes("agro.inventory.receive") &&
+    Array.isArray(profile?.enabledModules) &&
+    profile.enabledModules.includes("agro_production")
+      ? "agro_production"
+      : "procurement";
+}
 async function authorized(context, permission, moduleCode, handler) {
   const env = context.env || {};
   const user = await requireUser(context, env);
@@ -143,7 +150,9 @@ async function authorized(context, permission, moduleCode, handler) {
       "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
       [auth.tenantId]
     );
-    assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
+    const profileJson=profile.rows[0]?.profile_json ?? null;
+    const resolvedModuleCode=typeof moduleCode==="function"?moduleCode(profileJson,{...auth,grantedPermission}):moduleCode;
+    assertBusinessModelModule(profileJson,resolvedModuleCode);
     const result = await handler(client, { ...auth, grantedPermission }, user);
     if (resourceType) await appendSecurityAudit(client, context, user, auth, {
       action: auditActionForRequest(context.req.method, context.req.path),
@@ -227,7 +236,7 @@ api.post("/suppliers/:supplierId/items", async context => {
 });
 
 api.get("/purchase-orders", async context => {
-  const orders = await authorized(context, ["procurement.read", "procurement.assigned.read", "agro.inventory.receive"], "procurement", async (client, auth) => {
+  const orders = await authorized(context, ["procurement.read", "procurement.assigned.read", "agro.inventory.receive"], agroProcurementModule, async (client, auth) => {
     const assignedOnly = auth.grantedPermission === "procurement.assigned.read";
     const result = await client.query(
       "SELECT p.purchase_order_id AS \"purchaseOrderId\",p.order_number AS \"orderNumber\",p.supplier_id AS \"supplierId\",s.display_name AS \"supplierName\",p.status,p.currency,p.subtotal_minor AS \"subtotalMinor\",p.tax_minor AS \"taxMinor\",p.total_minor AS \"totalMinor\",p.expected_at AS \"expectedAt\",p.created_at AS \"createdAt\",p.updated_at AS \"updatedAt\" " +
@@ -238,7 +247,7 @@ api.get("/purchase-orders", async context => {
         "AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))) " +
       "AND ($5::boolean=false OR (p.status IN ('ordered','partially_received') AND EXISTS (SELECT 1 FROM public.nodaltra_purchase_order_lines agl WHERE agl.tenant_id=p.tenant_id AND agl.location_id=p.location_id AND agl.purchase_order_id=p.purchase_order_id AND agl.agro_input_item_id IS NOT NULL))) " +
       "ORDER BY p.created_at DESC LIMIT 200",
-      [auth.tenantId,auth.locationId,assignedOnly,auth.membershipId,auth.grantedPermission==="agro.inventory.receive"]
+      [auth.tenantId,auth.locationId,assignedOnly,auth.membershipId,auth.grantedPermission==="agro.inventory.receive"&&!auth.permissions.includes("procurement.read")]
     );
     return result.rows;
   });
