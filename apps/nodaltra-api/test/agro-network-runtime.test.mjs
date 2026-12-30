@@ -171,12 +171,14 @@ test("Agro receiving permission stays limited to Agro purchase lines and an Agro
  ]);
  assert.match(economic,/function agroProcurementModule\(profile,auth\)/);
  assert.match(economic,/auth\.permissions\.includes\("agro\.inventory\.receive"\)/);
+ assert.match(economic,/!auth\.permissions\.includes\("procurement\.read"\)/);
+ assert.match(economic,/!auth\.permissions\.includes\("procurement\.assigned\.read"\)/);
  assert.match(economic,/profile\.enabledModules\.includes\("agro_production"\)/);
  assert.match(economic,/agroProcurementModule, async \(client, auth\)/);
  assert.match(economic,/agroProcurementModule,async \(client,auth,user\)/);
  assert.match(economic,/AGRO_RECEIVER_SCOPE_ONLY/);
  assert.match(economic,/auth\.grantedPermission==="agro\.inventory\.receive"&&!auth\.permissions\.includes\("procurement\.read"\)/);
- assert.match(client,/const agroReceivingModuleAvailable=canReceiveAgro&&state\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(client,/const agroReceivingModuleAvailable=canReceiveAgro&&!canReadAll&&!canReadAssigned&&state\.enabledModules\.includes\("agro_production"\)/);
  assert.match(client,/canReceiveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|canReceiveAgro/);
  assert.match(operations,/agro-receipt-fields/);
  assert.match(operations,/name="supplierLotCode"/);
