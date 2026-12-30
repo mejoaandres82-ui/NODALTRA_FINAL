@@ -1281,7 +1281,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           await assert.rejects(
             livestockClient.query(
               "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','18000000-0000-4000-8000-000000000002','livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',120000,'MXN','manual','integration-feed-cost-001','primary','integration:cost:entry:duplicate',repeat('f',64)::char(64),$1)"
-            , [userA]),
+              , [userA]
+            ),
             error=>error.code==='23505'
           );
           await livestockClient.query("ROLLBACK TO SAVEPOINT agro_cost_duplicate_source");
