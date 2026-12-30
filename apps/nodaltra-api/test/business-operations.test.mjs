@@ -68,6 +68,12 @@ test("logistics exposes the server-supported route and shipment exception transi
       address: { city: "Querétaro" },
       status: "in_transit",
       sourceType: "manual"
+    }, {
+      shipmentId: "shipment-b2b",
+      recipientName: "Comprador Agro",
+      address: { city: "San Juan del Río" },
+      status: "ready",
+      sourceType: "b2b_order"
     }],
     selectedRoute: { routeId: "route-2", routeCode: "RUTA-02", status: "in_progress" },
     stops: [{ stopId: "stop-2", sequence: 1, stopType: "dropoff", status: "pending", address: { city: "Querétaro" } }],
@@ -80,6 +86,9 @@ test("logistics exposes the server-supported route and shipment exception transi
   assert.match(html, /data-shipment-status="failed"/);
   assert.match(html, /data-shipment-status="returned"/);
   assert.match(html, /data-shipment-status="delivered"/);
+  const b2bStart = html.indexOf("shipment-b2b");
+  const b2bCard = html.slice(html.lastIndexOf("<article", b2bStart), html.indexOf("</article>", b2bStart));
+  assert.doesNotMatch(b2bCard, /data-shipment-status="cancelled"/);
 });
 
 test("finance links payment records to purchase orders and B2B orders with participant-derived direction", () => {
