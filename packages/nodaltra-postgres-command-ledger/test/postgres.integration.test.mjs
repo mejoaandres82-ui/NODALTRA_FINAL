@@ -1273,6 +1273,16 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'herd_batch',$3,70000,'direct','integration:cost:alloc:001',$4,$5)",
             [costAllocationId,costEntryId,herdA,'b'.repeat(64),userA]
           );
+          await livestockClient.query("SAVEPOINT agro_cost_duplicate_source");
+          await assert.rejects(
+            livestockClient.query(
+              "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','18000000-0000-4000-8000-000000000002','livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',120000,'MXN','manual','integration-feed-cost-001','primary','integration:cost:entry:duplicate',repeat('f',64)::char(64),'00000000-0000-4000-8000-000000000001')"
+            ),
+            error=>error.code==='23505'
+          );
+          await livestockClient.query("ROLLBACK TO SAVEPOINT agro_cost_duplicate_source");
+          await livestockClient.query("RELEASE SAVEPOINT agro_cost_duplicate_source");
+
           await livestockClient.query("SAVEPOINT agro_cost_overallocation");
           await assert.rejects(
             livestockClient.query(
