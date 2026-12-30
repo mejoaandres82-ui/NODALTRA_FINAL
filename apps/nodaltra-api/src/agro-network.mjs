@@ -505,6 +505,7 @@ api.post("/costs",async ctx=>{
  const saved=await scoped(ctx,"agro.cost.capture","agro_production",async(c,a,u)=>{
   let input;
   if(body.sourceType==="feed_record"){
+   if(body.confirmNoInventoryMovement!==true)fail("FEED_INVENTORY_ORIGIN_REQUIRED","Confirma explícitamente que este consumo no está registrado en inventario; de lo contrario, no lo importes como costo directo.");
    const feedRecordId=id(body.sourceId,"feedRecordId");
    const feed=await c.query(
     "SELECT feed_record_id,quantity::text,quantity_unit,cost_minor,currency,fed_at,evidence FROM public.nodaltra_agro_livestock_feed_records WHERE tenant_id=$1 AND location_id=$2 AND feed_record_id=$3",
@@ -517,9 +518,9 @@ api.post("/costs",async ctx=>{
     domain:"livestock",costCode:"feed",recordBasis:"actual",recognitionBasis:"consumed_input",
     incurredAt:row.fed_at,quantity:row.quantity,quantityUnit:row.quantity_unit,
     amountMinor:String(row.cost_minor),currency:row.currency,sourceType:"feed_record",
-    sourceId:feedRecordId,sourceComponent:body.sourceComponent||"primary",
-    evidenceStatus:Array.isArray(row.evidence)&&row.evidence.length?"documented":"declared",
-    evidence:Array.isArray(row.evidence)?row.evidence:[],idempotencyKey:body.idempotencyKey
+    sourceId:feedRecordId,sourceComponent:"direct_uninventoried",
+    evidenceStatus:"declared",
+    evidence:[...(Array.isArray(row.evidence)?row.evidence:[]),{type:"inventory_source_confirmation",value:"not_tracked_in_inventory",confirmedByUser:true}],idempotencyKey:body.idempotencyKey
    };
   }else{
    input={...body,sourceId:body.sourceId||body.idempotencyKey};
