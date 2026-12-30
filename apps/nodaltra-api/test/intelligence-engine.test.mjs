@@ -561,3 +561,16 @@ test("descubrimiento de servicios conserva señales y nunca valida mercado ni ac
     schemaVersion: 1, serviceId: "bad_candidate", lifecycleStatus: "enabled"
   }), { code: "SERVICE_CANDIDATE_CANNOT_SELF_ADVANCE" });
 });
+
+test("normaliza los campos DATE de PostgreSQL al snapshot y a los hechos ISO date", async () => {
+  const input = {
+    tenantId: TENANT, actorId: ACTOR, locationId: LOCATION,
+    permissions: ["operations.read"], retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: { ...lotFixture(), producedOn: new Date("2026-10-01T00:00:00.000Z"), harvestOn: new Date("2026-10-10T00:00:00.000Z") }
+  };
+  const result = await buildAgroLotDecisionContext(input);
+  const producedOn = result.context.facts.find(fact => fact.key === "lot.produced_on");
+  const harvestOn = result.context.facts.find(fact => fact.key === "lot.harvest_on");
+  assert.equal(producedOn.value, "2026-10-01");
+  assert.equal(harvestOn.value, "2026-10-10");
+});
