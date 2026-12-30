@@ -269,7 +269,6 @@ export async function recordAgroInputAdjustment(client,{tenantId,locationId,user
  if(!lots.rowCount)fail("AGRO_INPUT_LOT_NOT_FOUND","Lote no encontrado.",404);
  const lot=lots.rows[0],balance=scaled(lot.quantityAvailable);
  if(input.direction==="out"&&part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Ajuste supera existencia.",409);
- if(input.direction==="out"&&part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Ajuste supera existencia.",409);
  const amount=input.direction==="in"?BigInt(value):proRata(lot.valueAvailableMinor,part,balance);
  const movementId=randomUUID();
  await client.query(
