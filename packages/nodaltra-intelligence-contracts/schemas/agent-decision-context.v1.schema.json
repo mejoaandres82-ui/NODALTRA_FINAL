@@ -76,7 +76,7 @@
           "items": {
             "type": "object", "additionalProperties": false,
             "required": ["ruleId","version","status","sourceIds"],
-            "properties": {"ruleId": {"type": "string"}, "version": {"type": "integer", "minimum": 1}, "status": {"enum": ["active","approved","verified","not_applicable","unknown","draft","rejected"]}, "sourceIds": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
+            "properties": {"ruleId": {"type": "string"}, "version": {"type": "integer", "minimum": 1}, "status": {"enum": ["draft","review_pending","approved","rejected"]}, "sourceIds": {"type": "array", "minItems": 1, "items": {"type": "string"}}}
           }
         },
         "missingFacts": {"type": "array", "items": {"type": "string"}},
