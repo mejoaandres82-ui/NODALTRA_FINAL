@@ -58,3 +58,66 @@ test("finance makes manual recording explicit and omits settlement actions for r
   assert.doesNotMatch(html, /data-payment-status=/);
 });
 
+test("logistics exposes the server-supported route and shipment exception transitions", () => {
+  const html = renderLogisticsView({
+    carriers: [],
+    routes: [{ routeId: "route-2", routeCode: "RUTA-02", status: "in_progress", stopCount: 1 }],
+    shipments: [{
+      shipmentId: "shipment-2",
+      recipientName: "Centro de acopio",
+      address: { city: "Querétaro" },
+      status: "in_transit",
+      sourceType: "manual"
+    }],
+    selectedRoute: { routeId: "route-2", routeCode: "RUTA-02", status: "in_progress" },
+    stops: [{ stopId: "stop-2", sequence: 1, stopType: "dropoff", status: "pending", address: { city: "Querétaro" } }],
+    canManage: true,
+    canCarriers: true,
+    canRoutes: true
+  });
+  assert.match(html, /data-stop-status="failed"/);
+  assert.match(html, /data-stop-status="skipped"/);
+  assert.match(html, /data-shipment-status="failed"/);
+  assert.match(html, /data-shipment-status="returned"/);
+  assert.match(html, /data-shipment-status="delivered"/);
+});
+
+test("finance links payment records to purchase orders and B2B orders with participant-derived direction", () => {
+  const html = renderFinanceView({
+    payments: [],
+    reconciliations: [],
+    purchaseOrders: [{
+      purchaseOrderId: "purchase-1",
+      orderNumber: "OC-001",
+      supplierName: "Proveedor Norte",
+      totalMinor: 250000,
+      currency: "MXN",
+      status: "approved"
+    }],
+    marketplaceOrders: [{
+      orderId: "b2b-buy-1",
+      buyerTenantId: "tenant-current",
+      sellerTenantId: "tenant-supplier",
+      item: { title: "Maíz blanco" },
+      totalMinor: 510000,
+      currency: "MXN",
+      status: "accepted"
+    }, {
+      orderId: "b2b-sell-1",
+      buyerTenantId: "tenant-customer",
+      sellerTenantId: "tenant-current",
+      item: { title: "Frijol negro" },
+      totalMinor: 180000,
+      currency: "MXN",
+      status: "accepted"
+    }],
+    currentTenantId: "tenant-current",
+    canManage: true
+  });
+  assert.match(html, /value="purchase_order:purchase-1" data-direction="payable"/);
+  assert.match(html, /value="b2b_order:b2b-buy-1" data-direction="payable"/);
+  assert.match(html, /value="b2b_order:b2b-sell-1" data-direction="receivable"/);
+  assert.match(html, /id="payment-source"/);
+  assert.match(html, /id="payment-direction"/);
+  assert.match(html, /determina automáticamente/);
+});
