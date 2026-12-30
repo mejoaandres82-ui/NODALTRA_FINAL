@@ -93,6 +93,13 @@ test("finance links payment records to purchase orders and B2B orders with parti
       totalMinor: 250000,
       currency: "MXN",
       status: "approved"
+    }, {
+      purchaseOrderId: "purchase-cancelled",
+      orderNumber: "OC-002",
+      supplierName: "Proveedor cancelado",
+      totalMinor: 100000,
+      currency: "MXN",
+      status: "cancelled"
     }],
     marketplaceOrders: [{
       orderId: "b2b-buy-1",
@@ -110,6 +117,14 @@ test("finance links payment records to purchase orders and B2B orders with parti
       totalMinor: 180000,
       currency: "MXN",
       status: "accepted"
+    }, {
+      orderId: "b2b-rejected",
+      buyerTenantId: "tenant-customer",
+      sellerTenantId: "tenant-current",
+      item: { title: "Pedido rechazado" },
+      totalMinor: 90000,
+      currency: "MXN",
+      status: "rejected"
     }],
     currentTenantId: "tenant-current",
     canManage: true
@@ -117,6 +132,8 @@ test("finance links payment records to purchase orders and B2B orders with parti
   assert.match(html, /value="purchase_order:purchase-1" data-direction="payable"/);
   assert.match(html, /value="b2b_order:b2b-buy-1" data-direction="payable"/);
   assert.match(html, /value="b2b_order:b2b-sell-1" data-direction="receivable"/);
+  assert.doesNotMatch(html, /purchase_order:purchase-cancelled/);
+  assert.doesNotMatch(html, /b2b_order:b2b-rejected/);
   assert.match(html, /id="payment-source"/);
   assert.match(html, /id="payment-direction"/);
   assert.match(html, /determina automáticamente/);
