@@ -81,6 +81,17 @@ async function sha256Hex(value) {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
+function normalizeTemporal(value) {
+  if (value instanceof Date) return value.toISOString();
+  return value == null ? null : String(value);
+}
+function mexicoCalendarDate(value) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date(value));
+  const part = type => parts.find(item => item.type === type)?.value;
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
 function addFact(facts, key, value, unit, classification, sourceId, observedAt) {
   if (value === undefined || value === null || value === "") return;
   if (!CODE.test(key)) fail("INVALID_FACT_KEY", "Clave de hecho no válida: " + key);
@@ -103,7 +114,7 @@ export async function buildAgroLotDecisionContext(input) {
   const lot = record(input.lot, "lot");
   uuid(lot.productionLotId, "lot.productionLotId");
   const retrievedAt = dateTime(input.retrievedAt || new Date().toISOString(), "retrievedAt");
-  const operationDate = dateOnly(input.operationDate || retrievedAt.slice(0, 10), "operationDate");
+  const operationDate = dateOnly(input.operationDate || mexicoCalendarDate(retrievedAt), "operationDate");
   const quality = record(input.quality || {}, "quality");
   const traceability = record(input.traceability || {}, "traceability");
   const stateCode = typeof lot.stateCode === "string" && /^MX-[A-Z]{3}$/.test(lot.stateCode) ? lot.stateCode : "MX-UNK";
@@ -120,8 +131,8 @@ export async function buildAgroLotDecisionContext(input) {
       productionUnitName: lot.productionUnitName, productionUnitType: lot.productionUnitType,
       cycleType: lot.cycleType, cycleProductName: lot.cycleProductName, cycleSpeciesName: lot.cycleSpeciesName
     },
-    quality: { count: Number(quality.count || 0), latestStatus: quality.latestStatus || null, latestCheckedAt: quality.latestCheckedAt || null },
-    traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: traceability.latestOccurredAt || null, latestEventHash: traceability.latestEventHash || null }
+    quality: { count: Number(quality.count || 0), latestStatus: quality.latestStatus || null, latestCheckedAt: normalizeTemporal(quality.latestCheckedAt) },
+    traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: normalizeTemporal(traceability.latestOccurredAt), latestEventHash: traceability.latestEventHash || null }
   };
   const snapshotHash = await sha256Hex(snapshot);
   const contextId = "ctx_" + snapshotHash.slice(0, 32);
@@ -235,6 +246,8 @@ const PRICE_BASES = new Set(["buyer_offer", "market_quote", "published_reference
 const COST_BASES = new Set(["actual", "estimated", "budget", "forecast"]);
 const COST_EVIDENCE = new Set(["documented", "declared", "disputed"]);
 const ALLOCATIONS = new Set(["direct", "allocated", "unallocated"]);
+const PRICE_SOURCE_STATUS = new Set(["verified", "pending_review", "rejected", "unavailable"]);
+const PRICE_FRESHNESS = new Set(["fresh", "aging", "stale", "unavailable"]);
 
 function addMinor(left, right) { return left + right; }
 function toSafeMinor(value) {
@@ -268,6 +281,13 @@ export function calculateAgroSaleEconomics(input) {
     ids.add(costId);
     if (!COST_BASES.has(item.recordBasis) || !COST_EVIDENCE.has(item.evidenceStatus) || !ALLOCATIONS.has(item.allocationStatus)) {
       fail("INVALID_COST_CLASSIFICATION", "El costo requiere recordBasis, evidenceStatus y allocationStatus válidos.");
+    }
+    text(item.sourceRef, "productionCosts.sourceRef", 240);
+    if (item.evidenceStatus === "documented" && (!Array.isArray(item.evidenceRefs) || item.evidenceRefs.length === 0 || item.evidenceRefs.length > 20)) {
+      fail("DOCUMENTED_COST_EVIDENCE_REQUIRED", "Un costo documentado requiere referencias de evidencia.");
+    }
+    if (Array.isArray(item.evidenceRefs) && item.evidenceRefs.some(ref => typeof ref !== "string" || !ref.trim() || ref.length > 240)) {
+      fail("INVALID_COST_EVIDENCE_REFERENCE", "Cada referencia de evidencia de costo debe ser texto no vacío.");
     }
     const amount = amountMinor(item.amountMinor, "productionCosts.amountMinor");
     if (item.currencyCode !== currencyCode) fail("CURRENCY_MISMATCH", "No se suman costos en monedas distintas.");
@@ -304,6 +324,11 @@ export function calculateAgroSaleEconomics(input) {
     const priceUnit = text(price.unit, "price.unit", 40);
     const observedAt = dateTime(price.observedAt, "price.observedAt");
     const sourceRef = text(price.sourceRef, "price.sourceRef", 240);
+    const sourceSha256 = text(price.sourceSha256, "price.sourceSha256", 64).toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(sourceSha256)) fail("INVALID_PRICE_SOURCE_HASH", "La fuente de precio requiere un SHA-256 válido.");
+    const sourceStatus = oneOf(price.sourceStatus, PRICE_SOURCE_STATUS, "price.sourceStatus");
+    const freshness = oneOf(price.freshness, PRICE_FRESHNESS, "price.freshness");
+    const evidenceStatus = oneOf(price.evidenceStatus, COST_EVIDENCE, "price.evidenceStatus");
     const feeBps = integer(item.commissionBps ?? 0, "commissionBps");
     const lossBps = integer(item.expectedLossBps ?? 0, "expectedLossBps");
     const storageMinor = amountMinor(item.storageCostMinor ?? "0", "storageCostMinor");
@@ -333,15 +358,17 @@ export function calculateAgroSaleEconomics(input) {
     const breakEvenNumerator = (totalCost + sellingCosts) * QUANTITY_SCALE * BPS;
     const breakEvenDenominator = netQuantityMicros * (BPS - BigInt(feeBps));
     const breakEvenPrice = breakEvenDenominator > 0n ? divCeil(breakEvenNumerator, breakEvenDenominator) : null;
-    const priceIsFirm = ["buyer_offer", "contracted", "invoiced", "collected"].includes(price.basis);
+    const priceIsFirm = ["buyer_offer", "contracted", "invoiced", "collected"].includes(price.basis)
+      && sourceStatus === "verified" && freshness === "fresh" && evidenceStatus === "documented";
     const warnings = [];
-    if (!priceIsFirm) warnings.push("La base del precio no es una oferta firme ni un precio contratado/realizado.");
+    if (!["buyer_offer", "contracted", "invoiced", "collected"].includes(price.basis)) warnings.push("La base del precio no es una oferta firme ni un precio contratado/realizado.");
+    if (sourceStatus !== "verified" || freshness !== "fresh" || evidenceStatus !== "documented") warnings.push("La fuente o evidencia de precio no cumple verificación/frescura/documentación para considerarse firme.");
     if (lossBps > 0) warnings.push("La merma esperada es un supuesto de entrada; requiere evidencia y no representa una medición.");
     if (!comparable) warnings.push("No comparable: " + mismatches.join(", "));
     return {
       alternativeId, label: text(item.label, "alternative.label", 160),
       alternativeType: text(item.alternativeType, "alternative.alternativeType", 40),
-      priceBasis: price.basis, sourceRef, observedAt, comparable, mismatches,
+      priceBasis: price.basis, sourceRef, sourceSha256, sourceStatus, freshness, evidenceStatus, observedAt, comparable, mismatches,
       grossRevenueMinor: toSafeMinor(grossMinor), commissionMinor: toSafeMinor(commissionMinor),
       storageCostMinor: toSafeMinor(storageMinor), logisticsCostMinor: toSafeMinor(logisticsMinor),
       financingCostMinor: toSafeMinor(financingMinor), otherCostMinor: toSafeMinor(otherMinor),
@@ -359,7 +386,7 @@ export function calculateAgroSaleEconomics(input) {
   if (unallocatedCostCount > 0) missingInputs.push("allocation_driver_for_overhead");
   if (alternatives.length === 0) missingInputs.push("price_alternative_with_source_reference");
   if (evaluated.some(item => !item.comparable)) missingInputs.push("equivalent_product_presentation_quality_unit_and_geography");
-  if (evaluated.some(item => !item._firm)) missingInputs.push("firm_buyer_offer_or_realized_price");
+  if (evaluated.some(item => !item._firm)) missingInputs.push("fresh_verified_documented_firm_buyer_offer_or_realized_price");
   const allCostsDocumented = costs.length > 0 && documentedCosts > 0n && declaredCosts === 0n && excludedCostCount === 0;
   const allPricesComparableAndFirm = evaluated.length > 0 && evaluated.every(item => item._comparable && item._firm);
   const status = !documentedCosts && !declaredCosts || !evaluated.length
@@ -532,13 +559,21 @@ export function createM26OperationAssessmentRequest(input) {
   const missingFields = required.filter(key => op[key] === undefined || op[key] === null || op[key] === "" || (Array.isArray(op[key]) && op[key].length === 0));
   if (!legalEntityId) missingFields.unshift("legalEntityId");
   if (missingFields.length) return { status: "needs_information", request: null, missingFields };
+  if (!Array.isArray(op.participantRoles) || op.participantRoles.length < 1 || op.participantRoles.length > 20) {
+    return { status: "needs_information", request: null, missingFields: ["participantRoles"] };
+  }
+  const operationDate = dateOnly(op.operationDate, "operationDate");
+  const jurisdictionCode = value => typeof value === "string" && (/^MX-[A-Z]{3}$/.test(value) || /^INTL-[A-Z]{2}$/.test(value));
+  if (!jurisdictionCode(op.originStateCode) || !jurisdictionCode(op.destinationStateCode)) {
+    return { status: "needs_information", request: null, missingFields: ["originStateCode_or_destinationStateCode"] };
+  }
   const participants = op.participantRoles.map(role => text(role, "participantRole", 80));
   const request = {
     schemaVersion: 1, correlationId: uuid(input.correlationId, "correlationId"),
     authenticatedScope: { tenantId, actorId, legalEntityId },
     operation: {
       operationType: text(op.operationType, "operationType", 80),
-      operationDate: dateOnly(op.operationDate, "operationDate"),
+      operationDate,
       activityCode: text(op.activityCode, "activityCode", 80),
       entityType: text(op.entityType, "entityType", 80),
       legalFormCode: text(op.legalFormCode, "legalFormCode", 80),
