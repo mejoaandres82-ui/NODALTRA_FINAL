@@ -199,3 +199,20 @@ test("rejects malformed tenant identifiers and implicit non-date operation dates
   badDate.service.operationDate = "2026-02-31";
   assert.throws(() => validateAgentDecisionContext(badDate), { code: "INVALID_DATE" });
 });
+
+test("rejects non-boolean governance switches", () => {
+  const badProfile = profile();
+  badProfile.jurisdictionScope.crossBorder = "yes";
+  assert.throws(() => validateServiceIntelligenceProfile(badProfile), { code: "INVALID_BOOLEAN" });
+  const badContext = context();
+  badContext.legalAssessment.professionalReviewRequired = "no";
+  assert.throws(() => validateAgentDecisionContext(badContext), { code: "INVALID_BOOLEAN" });
+});
+
+test("a draft or rejected legal rule cannot support a positive legal outcome", () => {
+  const input = context();
+  input.legalAssessment.ruleRefs[0].status = "draft";
+  const result = evaluateDecisionGate(input);
+  assert.equal(result.status, "review_required");
+  assert.equal(result.canRecommend, false);
+});
