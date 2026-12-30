@@ -15,7 +15,7 @@ const RESOURCES = Object.freeze({
     table: "public.nodaltra_purchase_order_assignments",
     resourceTable: "public.nodaltra_purchase_orders",
     idColumn: "purchase_order_id",
-    roles: Object.freeze(["procurement_clerk", "procurement_approver", "observer"]),
+    roles: Object.freeze(["procurement_clerk", "observer"]),
     permission: "procurement.assigned.read"
   }),
   shipment: Object.freeze({
