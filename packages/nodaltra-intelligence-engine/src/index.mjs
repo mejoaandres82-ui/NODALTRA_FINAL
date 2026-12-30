@@ -703,6 +703,122 @@ export function validateSpecialistResult(result, task) {
   };
 }
 
+export const SERVICE_CANDIDATE_SCHEMA_VERSION = 1;
+
+/**
+ * Validates a service-discovery candidate without treating signals as market
+ * validation or reviewer claims as authenticated approvals.
+ */
+export function validateServiceOpportunityCandidate(input) {
+  record(input, "serviceCandidate");
+  if (input.schemaVersion !== SERVICE_CANDIDATE_SCHEMA_VERSION) {
+    fail("UNSUPPORTED_SERVICE_CANDIDATE_VERSION", "Solo se admite Service Opportunity Candidate v1.");
+  }
+  const serviceId = text(input.serviceId, "serviceId", 80);
+  if (!/^[a-z][a-z0-9._-]{1,79}$/.test(serviceId)) fail("INVALID_SERVICE_ID", "serviceId no cumple el formato canónico.");
+  if (input.lifecycleStatus !== "candidate") fail("SERVICE_CANDIDATE_CANNOT_SELF_ADVANCE", "El perfil de descubrimiento debe iniciar como candidate.");
+  const problemCategory = oneOf(input.problemCategory, new Set([
+    "crop_loss","livestock_loss","inventory_gap","unserved_demand","supplier_issue","logistics_failure",
+    "storage_constraint","price_problem","financing_need","quality_traceability_gap","underutilized_capacity","manual_process","other"
+  ]), "problemCategory");
+  const problemStatement = text(input.problemStatement, "problemStatement", 1200);
+  if (problemStatement.length < 20) fail("SERVICE_PROBLEM_TOO_SHORT", "El problema requiere una descripción verificable de al menos 20 caracteres.");
+  const textList = (value, field, maxItems = 30) => {
+    if (!Array.isArray(value) || value.length < 1 || value.length > maxItems) fail("INVALID_SERVICE_LIST", field + " requiere elementos acotados.");
+    return [...new Set(value.map(item => text(item, field + "[]", 160)))];
+  };
+  const targetSegments = textList(input.targetSegments, "targetSegments", 20);
+  const providers = textList(input.providers, "providers", 20);
+  const beneficiaries = textList(input.beneficiaries, "beneficiaries", 20);
+  const participatingActors = textList(input.participatingActors, "participatingActors", 30);
+  const demandEvidence = Array.isArray(input.demandEvidence) ? input.demandEvidence : [];
+  if (demandEvidence.length > 500) fail("TOO_MANY_SERVICE_SIGNALS", "Máximo 500 señales por candidato.");
+  const evidenceIds = new Set();
+  const organizationHashes = new Set();
+  const signalTypes = new Set(["producer_request","buyer_demand","loss_event","inventory_gap","supplier_failure","transport_failure","storage_constraint","price_problem","financing_need","quality_gap","manual_process","capacity_signal","other"]);
+  const classifications = new Set(["OBSERVED","DECLARED","DOCUMENTED","DERIVED"]);
+  const evidence = demandEvidence.map((signal, index) => {
+    record(signal, "demandEvidence[" + index + "]");
+    const evidenceRef = text(signal.evidenceRef, "evidenceRef", 240);
+    if (evidenceIds.has(evidenceRef)) fail("DUPLICATE_SERVICE_EVIDENCE", "Una misma evidencia no puede contarse dos veces.");
+    evidenceIds.add(evidenceRef);
+    oneOf(signal.signalType, signalTypes, "signalType");
+    oneOf(signal.classification, classifications, "classification");
+    dateTime(signal.occurredAt, "demandEvidence.occurredAt");
+    const organizationRefHash = text(signal.organizationRefHash, "organizationRefHash", 64).toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(organizationRefHash)) fail("INVALID_ORGANIZATION_REFERENCE_HASH", "La referencia de organización debe ser SHA-256; no se admiten datos identificables.");
+    organizationHashes.add(organizationRefHash);
+    return {
+      evidenceRef, signalType: signal.signalType, classification: signal.classification,
+      occurredAt: signal.occurredAt, organizationRefHash,
+      freshness: oneOf(signal.freshness, new Set(["fresh","aging","stale","unknown"]), "freshness")
+    };
+  });
+  const demandSummary = record(input.demandSummary, "demandSummary");
+  const observationWindowDays = integer(demandSummary.observationWindowDays, "observationWindowDays", 0, 3650);
+  const economic = record(input.economicModel, "economicModel");
+  const currencyCode = text(economic.currencyCode, "economicModel.currencyCode", 3);
+  if (!/^[A-Z]{3}$/.test(currencyCode)) fail("INVALID_CURRENCY", "economicModel.currencyCode debe usar ISO 4217.");
+  const revenueModel = oneOf(economic.revenueModel, new Set(["commission","transaction_fee","subscription","service_fee","margin","contracted_service","other","unknown"]), "revenueModel");
+  const economicEvidenceStatus = oneOf(economic.evidenceStatus, new Set(["documented","declared","estimated","unknown"]), "economicEvidenceStatus");
+  const moneyFields = ["expectedRevenueMinor","variableCostMinor","fixedCostMinor","capitalRequiredMinor","customerAcquisitionCostMinor"];
+  const missingEconomicInputs = [];
+  for (const field of moneyFields) {
+    if (economic[field] === undefined) missingEconomicInputs.push(field);
+    else amountMinor(economic[field], "economicModel." + field);
+  }
+  if (economic.revenueModel === "unknown") missingEconomicInputs.push("revenueModel");
+  if (economic.evidenceStatus !== "documented") missingEconomicInputs.push("documented_economic_evidence");
+  const operational = record(input.operationalFeasibility, "operationalFeasibility");
+  const operationalStatus = oneOf(operational.status, new Set(["unknown","requires_review","feasible","infeasible"]), "operationalFeasibility.status");
+  const operationalEvidenceRefs = Array.isArray(operational.evidenceRefs)
+    ? operational.evidenceRefs.map(ref => text(ref, "operationalEvidenceRef", 240)) : [];
+  const legal = record(input.legalReview, "legalReview");
+  const legalStatus = oneOf(legal.status, new Set(["unknown","pending","approved","rejected"]), "legalReview.status");
+  const ruleRefs = Array.isArray(legal.ruleRefs) ? legal.ruleRefs.map(ref => text(ref, "legalRuleRef", 160)) : [];
+  const sourceRefs = Array.isArray(legal.sourceRefs) ? legal.sourceRefs.map(ref => text(ref, "legalSourceRef", 240)) : [];
+  if (legalStatus === "approved" && (!ruleRefs.length || !sourceRefs.length || !legal.professionalReviewerRef)) {
+    fail("SERVICE_LEGAL_APPROVAL_UNSUPPORTED", "Una revisión legal aprobada requiere regla, fuente y referencia de revisor profesional.");
+  }
+  const riskProfile = textList(input.riskProfile, "riskProfile", 100);
+  const successMetrics = textList(input.successMetrics, "successMetrics", 30);
+  const terminationConditions = textList(input.terminationConditions, "terminationConditions", 30);
+  const demandEvidenceStatus = evidence.length === 0
+    ? "no_demand_evidence"
+    : organizationHashes.size === 1
+      ? "single_organization_signal_only"
+      : "multiple_organization_signals_unvalidated";
+  const economicReadiness = missingEconomicInputs.length === 0
+    ? "ready_for_human_economic_review"
+    : "insufficient_economic_inputs";
+  const legalReadiness = legalStatus === "approved"
+    ? "professional_review_claim_requires_server_verification"
+    : legalStatus === "rejected"
+      ? "rejected"
+      : "review_required";
+  const missingInputs = [...missingEconomicInputs];
+  if (!evidence.length) missingInputs.push("independent_demand_evidence");
+  if (operationalStatus !== "feasible" || operationalEvidenceRefs.length === 0) missingInputs.push("operational_feasibility_evidence");
+  if (legalStatus !== "approved" || !ruleRefs.length || !sourceRefs.length) missingInputs.push("professional_legal_review_and_source_refs");
+  return {
+    schemaVersion: SERVICE_CANDIDATE_SCHEMA_VERSION, serviceId, lifecycleStatus: "candidate",
+    problemCategory, problemStatement, targetSegments, providers, beneficiaries, participatingActors,
+    demandEvidence: evidence,
+    demandAssessment: {
+      signalCount: evidence.length, distinctOrganizationCount: organizationHashes.size,
+      observationWindowDays, status: demandEvidenceStatus,
+      marketValidated: false
+    },
+    economicAssessment: { currencyCode, revenueModel, evidenceStatus: economicEvidenceStatus, readiness: economicReadiness, missingInputs: missingEconomicInputs },
+    operationalAssessment: { status: operationalStatus, evidenceRefs: operationalEvidenceRefs },
+    legalAssessment: { status: legalStatus, readiness: legalReadiness, ruleRefs, sourceRefs },
+    riskProfile, successMetrics, terminationConditions,
+    missingInputs,
+    pilotApprovalPermitted: false,
+    activationPermitted: false
+  };
+}
+
 export const SERVICE_TRANSITIONS = Object.freeze({
   candidate: ["research_pending"],
   research_pending: ["economic_review_pending"],
