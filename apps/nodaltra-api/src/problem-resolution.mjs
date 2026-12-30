@@ -71,10 +71,13 @@ async function withScope(ctx, permission, handler) {
   const scope = scopeHeaders(ctx);
   if (!scope.tenantId || !scope.locationId) throw new AuthorizationError("SCOPE_REQUIRED","Selecciona una organización y sucursal.",400);
   return withTransaction(poolFor(env),async client => {
+    const alternatives = Array.isArray(permission) ? permission : [permission];
     const authorization = await authorizeScope(client,{
       userId:user.userId,tenantId:scope.tenantId,locationId:scope.locationId
-    },permission);
-    return handler(client,authorization,user);
+    },Array.isArray(permission) ? null : permission);
+    const grantedPermission = alternatives.find(code => authorization.permissions.includes(code));
+    if (!grantedPermission) throw new AuthorizationError("PERMISSION_DENIED","No tienes permiso para consultar este expediente.",403);
+    return handler(client,{...authorization,grantedPermission},user);
   });
 }
 
@@ -121,10 +124,14 @@ api.get("/cases",async ctx => {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("INVALID_LIMIT","El límite debe estar entre 1 y 100.",422);
   const status = ctx.req.query("status") || "";
   if (status && !["open","monitoring","resolving","resolved","closed"].includes(status)) fail("INVALID_STATUS","Estado de caso no válido.",422);
-  const result = await withScope(ctx,"operations.read",async(client,auth) => {
+  const result = await withScope(ctx,["operations.read","field.assigned.read"],async(client,auth) => {
     const values=[auth.tenantId,auth.locationId];
     let where="";
-    if(status){values.push(status);where=" AND status=$3";}
+    if (auth.grantedPermission === "field.assigned.read") {
+      values.push(auth.membershipId);
+      where += " AND EXISTS (SELECT 1 FROM public.nodaltra_problem_case_assignments a WHERE a.tenant_id=public.nodaltra_problem_cases.tenant_id AND a.location_id=public.nodaltra_problem_cases.location_id AND a.problem_case_id=public.nodaltra_problem_cases.problem_case_id AND a.membership_id=$"+values.length+" AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))";
+    }
+    if(status){values.push(status);where+=" AND status=$"+values.length;}
     values.push(limit);
     const rows=await client.query(
       "SELECT problem_case_id AS \"problemCaseId\",problem_code AS \"problemCode\",problem_domain AS \"problemDomain\",title,description,subject_type AS \"subjectType\",severity,status,active_model_version AS \"activeModelVersion\",created_at AS \"createdAt\",updated_at AS \"updatedAt\" FROM public.nodaltra_problem_cases WHERE tenant_id=$1 AND location_id=$2"+where+" ORDER BY updated_at DESC LIMIT $"+values.length,
@@ -160,7 +167,14 @@ api.post("/cases",async ctx => {
 
 api.get("/cases/:caseId",async ctx => {
   const caseId=uuid(ctx.req.param("caseId"),"caseId");
-  const result=await withScope(ctx,"operations.read",async(client,auth)=>{
+  const result=await withScope(ctx,["operations.read","field.assigned.read"],async(client,auth)=>{
+    if (auth.grantedPermission === "field.assigned.read") {
+      const assignment = await client.query(
+        "SELECT 1 FROM public.nodaltra_problem_case_assignments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND membership_id=$4 AND status='active' AND starts_at<=now() AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",
+        [auth.tenantId,auth.locationId,caseId,auth.membershipId]
+      );
+      if (!assignment.rowCount) fail("PROBLEM_CASE_NOT_FOUND","El expediente no existe o no está asignado a tu cuenta.",404);
+    }
     const problemCase=await requireCase(client,auth,caseId);
     const [model,observations,interventions,tasks,assessments,events]=await Promise.all([
       problemCase.active_model_version_id?getActiveModel(client,auth,problemCase):null,
