@@ -245,36 +245,57 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "INSERT INTO public.nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,idempotency_key,created_by) VALUES ('tenant-a','location-a',$1,$2,'PO-MAKER-CHECKER-001','submitted','MXN',10000,0,10000,'integration:maker-checker:001',$3)",
       [purchaseOrder,purchaseSupplier,userA]
     );
-    await assert.rejects(
-      () => admin.query(
+    const makerCheckerClient=await admin.connect();
+    try {
+      await makerCheckerClient.query("SELECT set_config('app.user_id',$1,false)",[userA]);
+      await assert.rejects(
+        () => makerCheckerClient.query(
+          "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+          [purchaseOrder,userA]
+        ),
+        error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_maker_checker'
+      );
+      await makerCheckerClient.query("SELECT set_config('app.user_id',$1,false)",[userB]);
+      const otherActor='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      await assert.rejects(
+        () => makerCheckerClient.query(
+          "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+          [purchaseOrder,otherActor]
+        ),
+        error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_approver_identity'
+      );
+      await makerCheckerClient.query(
         "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
-        [purchaseOrder,userA]
-      ),
-      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_maker_checker'
-    );
-    await assert.rejects(
-      () => admin.query(
-        "UPDATE public.nodaltra_purchase_orders SET created_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
         [purchaseOrder,userB]
-      ),
-      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_creator_immutable'
-    );
-    await admin.query(
-      "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
-      [purchaseOrder,userB]
-    );
+      );
+      await assert.rejects(
+        () => makerCheckerClient.query(
+          "UPDATE public.nodaltra_purchase_orders SET approved_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+          [purchaseOrder,userA]
+        ),
+        error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_approval_immutable'
+      );
+      await assert.rejects(
+        () => makerCheckerClient.query(
+          "UPDATE public.nodaltra_purchase_orders SET created_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+          [purchaseOrder,userB]
+        ),
+        error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_creator_immutable'
+      );
+    } finally {
+      makerCheckerClient.release();
+    }
     await assert.rejects(
       () => admin.query(
-        "UPDATE public.nodaltra_purchase_orders SET approved_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
-        [purchaseOrder,userA]
+        "INSERT INTO public.nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,idempotency_key,created_by,approved_by,approved_at) VALUES ('tenant-a','location-a','55555555-5555-4555-8555-555555555555',$1,'PO-MAKER-CHECKER-002','approved','MXN',10000,0,10000,'integration:maker-checker:002',$2,$3,now())",
+        [purchaseSupplier,userA,userB]
       ),
-      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_approval_immutable'
+      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_maker_checker_insert'
     );
     const approverAssignmentConstraint=await admin.query(
       "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='public.nodaltra_purchase_order_assignments'::regclass AND conname='nodaltra_purchase_order_assignments_work_role_check'"
     );
     assert.match(approverAssignmentConstraint.rows[0].definition,/procurement_approver/);
-
     const causalModel = {
       schemaVersion:1,problemCode:"maize.commercialization",title:"Comercialización de maíz",
       summary:"Modelo inicial para integración y pruebas; relaciones hipotéticas.",
