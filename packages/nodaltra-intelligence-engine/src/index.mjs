@@ -195,7 +195,7 @@ export async function buildAgroLotDecisionContext(input) {
       objectiveCode: "maximize_net_proceeds",
       description: "Evaluar si conviene vender el lote y comparar el resultado económico neto de alternativas verificables.",
       metric: "net_proceeds_minor", direction: "maximize", targetValue: null,
-      unit: lot.currency || "MXN", horizonDays: undefined
+      unit: lot.currency || "MXN"
     },
     facts,
     sources: [{
