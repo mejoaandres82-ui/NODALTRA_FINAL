@@ -235,6 +235,46 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_inventory_movements(tenant_id,location_id,movement_id,ingredient_id,movement_type,quantity_delta,unit_cost_minor,idempotency_key,request_hash,actor_id) VALUES ('tenant-a','location-a','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','beans','receipt',1000,20,'seed:beans','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','admin')");
     await admin.query("INSERT INTO nodaltra_locations(tenant_id,location_id,name) VALUES ('tenant-a','location-a','Location A'),('tenant-a','location-a2','Location A2'),('tenant-b','location-b','Location B'),('tenant-c','location-c','Location C')");
     await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a','11111111-1111-4111-8111-111111111111',$1,'a@example.com','User A'),('tenant-b','22222222-2222-4222-8222-222222222222',$2,'b@example.com','User B')",[userA,userB]);
+    const purchaseSupplier='33333333-3333-4333-8333-333333333333';
+    const purchaseOrder='44444444-4444-4444-8444-444444444444';
+    await admin.query(
+      "INSERT INTO public.nodaltra_supplier_accounts(tenant_id,location_id,supplier_id,display_name,status,verification_status,created_by) VALUES ('tenant-a','location-a',$1,'Proveedor de prueba','active','verified',$2)",
+      [purchaseSupplier,userA]
+    );
+    await admin.query(
+      "INSERT INTO public.nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,idempotency_key,created_by) VALUES ('tenant-a','location-a',$1,$2,'PO-MAKER-CHECKER-001','submitted','MXN',10000,0,10000,'integration:maker-checker:001',$3)",
+      [purchaseOrder,purchaseSupplier,userA]
+    );
+    await assert.rejects(
+      () => admin.query(
+        "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+        [purchaseOrder,userA]
+      ),
+      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_maker_checker'
+    );
+    await assert.rejects(
+      () => admin.query(
+        "UPDATE public.nodaltra_purchase_orders SET created_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+        [purchaseOrder,userB]
+      ),
+      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_creator_immutable'
+    );
+    await admin.query(
+      "UPDATE public.nodaltra_purchase_orders SET status='approved',approved_by=$2,approved_at=now() WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+      [purchaseOrder,userB]
+    );
+    await assert.rejects(
+      () => admin.query(
+        "UPDATE public.nodaltra_purchase_orders SET approved_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",
+        [purchaseOrder,userA]
+      ),
+      error => error.code==='23514' && error.constraint==='nodaltra_purchase_orders_approval_immutable'
+    );
+    const approverAssignmentConstraint=await admin.query(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='public.nodaltra_purchase_order_assignments'::regclass AND conname='nodaltra_purchase_order_assignments_work_role_check'"
+    );
+    assert.match(approverAssignmentConstraint.rows[0].definition,/procurement_approver/);
+
     const causalModel = {
       schemaVersion:1,problemCode:"maize.commercialization",title:"Comercialización de maíz",
       summary:"Modelo inicial para integración y pruebas; relaciones hipotéticas.",
