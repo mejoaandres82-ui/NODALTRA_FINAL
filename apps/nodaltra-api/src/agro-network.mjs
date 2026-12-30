@@ -7,7 +7,7 @@ import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
 import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
-import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
+import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -752,6 +752,16 @@ api.post("/inputs/:inputItemId/consumptions",async ctx=>{
  const body=obj(await readJson(ctx,8*1024));
  const result=await scoped(ctx,"agro.inventory.issue","agro_production",async(c,a,u)=>
   issueAgroInput(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputItemId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/movements/:movementId/reversals",async ctx=>{
+ origin(ctx);
+ const movementId=id(ctx.req.param("movementId"),"movementId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  reverseAgroInputConsumption(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,movementId,input:body})
  );
  return ctx.json({ok:true,...result},result.replayed?200:201);
 });
