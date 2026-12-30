@@ -401,6 +401,15 @@ const unitForm=canProduce?'<section class="panel"><header><div><span class="eyeb
   '<section class="panel"><header><div><span class="eyebrow">COMERCIO B2B</span><h2>Pedidos de compra y venta</h2><p class="muted">Aceptación, preparación y coordinación de envíos entre organizaciones.</p></div><b>'+orders.length+'</b></header><div class="panel-list">'+(orderCards||'<p class="empty">No hay pedidos B2B en esta sucursal.</p>')+'</div></section>'+
   '<section class="panel"><header><div><span class="eyebrow">CUMPLIMIENTO Y TRANSPORTE</span><h2>Entregas por lote</h2><p class="muted">Cada fulfillment está ligado a un pedido, una reserva de lote y un envío listo.</p></div><b>'+fulfillments.length+'</b></header><div class="panel-list">'+(fulfillmentCards||'<p class="empty">Aún no hay entregas vinculadas a pedidos B2B.</p>')+'</div></section>';
 }
+function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
+ const rows=costEntries.slice(0,100).map(entry=>'<article class="list-card agro-cost-card"><div><strong>'+esc(agroCostCodeLabel(entry.costCode))+' · '+esc(agroCostDomainLabel(entry.domain))+'</strong><small>'+money(entry.amountMinor,entry.currency)+' · '+esc(agroCostBasisLabel(entry.recordBasis))+' · '+esc(agroCostRecognitionLabel(entry.recognitionBasis))+'</small><small>'+date(entry.incurredAt)+' · '+esc(entry.quantity||"—")+' '+esc(entry.quantityUnit||"")+'</small><small>'+esc(entry.evidenceStatus||"declarado")+' · '+esc(entry.sourceType||"manual")+'</small></div><span class="pill">'+(entry.entryType==="reversal"?"Reversión":"Costo")+'</span></article>').join("");
+ const capture=canCaptureCosts?'<section class="panel"><header><div><span class="eyebrow">CAPTURA DE COSTO</span><h2>Registrar un consumo o servicio</h2><p class="muted">No registres una compra, recepción de inventario o pago como costo productivo. Registra el recurso cuando se consume o el servicio cuando se recibe.</p></div></header><form id="agro-cost-entry-form" class="device-form"><div class="form-grid"><label>Dominio<select name="domain" id="agro-cost-domain"><option value="crop">Agrícola</option><option value="livestock">Pecuario</option><option value="shared">Compartido</option><option value="postharvest">Poscosecha</option></select></label><label>Concepto<select name="costCode" id="agro-cost-code">'+agroCostCodeOptionsMarkup("crop")+'</select></label></div><div class="form-grid"><label>Base del registro<select name="recordBasis"><option value="actual">Real incurrido</option><option value="estimated">Estimado</option><option value="budget">Presupuesto</option><option value="forecast">Pronóstico</option></select></label><label>Reconocimiento<select name="recognitionBasis"><option value="consumed_input">Insumo consumido</option><option value="service_received">Servicio recibido</option><option value="capital_service">Servicio de capital</option><option value="imputed_labor">Trabajo propio / familiar</option><option value="opportunity_cost">Costo de oportunidad</option><option value="financing_cost">Costo financiero</option></select></label></div><div class="form-grid"><label>Fecha efectiva<input name="incurredAt" type="datetime-local" required></label><label>Importe (MXN)<input name="amountMxn" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" required></label></div><div class="form-grid"><label>Cantidad (opcional)<input name="quantity" type="number" min="0.000001" step="0.000001" inputmode="decimal"></label><label>Unidad<select name="quantityUnit"><option value="">Sin cantidad</option><option value="kg">Kilogramos</option><option value="g">Gramos</option><option value="t">Toneladas métricas</option><option value="l">Litros</option><option value="m3">Metros cúbicos</option><option value="ha">Hectáreas</option><option value="m2">Metros cuadrados</option><option value="h">Horas</option><option value="day">Días</option><option value="animal_day">Animal-día</option><option value="kWh">kWh</option><option value="unit">Unidades</option><option value="piece">Piezas</option><option value="sack">Sacos</option><option value="bale">Pacas</option><option value="box">Cajas</option><option value="head">Cabezas</option></select></label></div><div class="form-grid"><label>Tipo de evidencia<select name="evidenceType"><option value="invoice">Factura</option><option value="receipt">Recibo</option><option value="work_log">Bitácora de trabajo</option><option value="measurement">Medición</option><option value="other">Otra evidencia</option></select></label><label>Folio o referencia<input name="evidenceRef" maxlength="240" placeholder="Folio del documento o bitácora"></label></div><label>Método de evidencia<input name="evidenceMethod" maxlength="180" placeholder="Bitácora, báscula, recibo, cálculo documentado"></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Guardar costo →</button><p class="muted">Trabajo familiar o imputado es costo económico, no salida de efectivo. Los presupuestos y pronósticos no se mezclan con costos reales. Una evidencia marcada como documentada requiere folio o referencia.</p></form></section>':"";
+ return heading("AGRO / CONTROL ECONÓMICO","Costos productivos","Captura costos por evento y conserva separados consumo, servicio, inventario y pago.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
+  '<section class="stats">'+stat("Registros",costEntries.length,"Fuentes de costo en esta sucursal","▧")+stat("Reales",costEntries.filter(x=>x.recordBasis==="actual"&&x.entryType!=="reversal").length,"Consumos o servicios incurridos","●")+stat("Estimados",costEntries.filter(x=>x.recordBasis==="estimated"&&x.entryType!=="reversal").length,"No son costo real verificado","◇")+stat("Reversiones",costEntries.filter(x=>x.entryType==="reversal").length,"Correcciones append-only","↶")+'</section>'+
+  capture+
+  '<section class="panel"><header><div><span class="eyebrow">LEDGER POR ORGANIZACIÓN / SUCURSAL</span><h2>Registro de costos</h2><p class="muted">Cada fila conserva fecha, concepto, unidad, base y referencia de origen. La asignación a ciclo/lote/hato corresponde a roles autorizados.</p></div><b>'+costEntries.length+'</b></header><div class="panel-list">'+(rows||'<p class="empty">Todavía no hay costos registrados en esta sucursal.</p>')+'</div></section>';
+}
+
 function renderAgroEconomicPage(data){
  const indicators=data.indicators||[],quotes=data.marketQuotes||[];
  const sources=[...new Set([...indicators.map(x=>x.source_code),...quotes.map(x=>x.source_code)].filter(Boolean))];
@@ -589,6 +598,17 @@ async function loadFinanceTab(page){
   canManage:state.scope.permissions.includes("finance.manage")
  });
  $("#updated-at").textContent="Finanzas · "+date(new Date().toISOString());
+}
+
+async function loadAgroCostsTab(page){
+ if(!canReadAgroCosts()){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Costos productivos","Tu membresía no tiene permiso para consultar este ledger.");
+  return;
+ }
+ const canCaptureCosts=state.scope?.permissions?.includes("agro.cost.capture")===true;
+ const data=await api("/api/agro/network/costs?limit=100");
+ page.innerHTML=renderAgroCostsWorkspace({costEntries:data.costEntries||[],canCaptureCosts});
+ $("#updated-at").textContent="Ledger de costos · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
 async function loadAgroNetworkTab(page){
@@ -793,7 +813,12 @@ async function loadTab(){
      marketQuotesPanel+
      '<section class="panel"><header><div><span class="eyebrow">METODOLOGÍA</span><h2>Cómo interpretar estos datos</h2></div></header><div class="panel-list"><p class="muted">Carne en canal, peso vivo, leche, huevo, miel e inventario tienen unidades y periodos diferentes. El INPC mide precios al consumidor; el INPP mide precios al productor; ninguno equivale automáticamente al precio medio rural de un productor concreto.</p><p class="muted">Corte de producción más reciente: '+esc(data.asOf?.latestProductionPeriod||"—")+'. Corte de indicadores: '+esc(data.asOf?.latestPriceIndicatorPeriod||"—")+'. '+esc(ingestionLabel)+'.</p></div></section>';
     $("#updated-at").textContent="SIAP / INEGI · Corte "+(data.asOf?.latestProductionPeriod||"—");
-}else if(state.tab==="agro-network"){
+}else if(state.tab==="agro-costs"){
+   if(!canReadAgroCosts()){
+    page.innerHTML=heading("ACCESO RESTRINGIDO","Costos productivos","Tu membresía no tiene permiso para consultar este ledger.");return;
+   }
+   await loadAgroCostsTab(page);
+  }else if(state.tab==="agro-network"){
    if(!canReadAgroNetwork()){
     page.innerHTML=heading("MÓDULO NO DISPONIBLE","Red de mercado","El perfil no tiene habilitado el mercado agroalimentario.");return;
    }
