@@ -192,6 +192,9 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "organization.industry_code", organization.industryCode, null, "declared", sourceId, retrievedAt);
   addFact(facts, "organization.structure", organization.organizationStructure, null, "declared", sourceId, retrievedAt);
   addFact(facts, "organization.profile_revision", organization.profileRevision, null, "observed", sourceId, retrievedAt);
+  for (const moduleCode of (Array.isArray(organization.enabledModules) ? organization.enabledModules : [])) {
+    addFact(facts, "organization.module_" + String(moduleCode).replace(/[^a-zA-Z0-9]/g, "_"), true, null, "declared", sourceId, retrievedAt);
+  }
   for (const permission of (Array.isArray(input.permissions) ? input.permissions : [])) {
     addFact(facts, "participant.permission_" + String(permission).replace(/[^a-zA-Z0-9]/g, "_"), true, null, "observed", scopeSourceId, retrievedAt);
   }
