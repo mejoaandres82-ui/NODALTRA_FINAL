@@ -287,7 +287,7 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_problem_observations','nodaltra_problem_intervention_events',
     'nodaltra_problem_intervention_task_events','nodaltra_problem_evolution_assessments',
     'nodaltra_field_intakes','nodaltra_field_intake_events',
-    'nodaltra_producer_signals','nodaltra_producer_signal_events'
+    'nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_security_audit_events'
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);
