@@ -142,9 +142,12 @@ test("construye un contexto de lote reproducible y fail-closed", async () => {
   assert.equal(result.decisionId, repeat.decisionId);
   assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.notEqual(result.context.tenantId, TENANT);
-  assert.equal(result.scope.tenantExternalId, TENANT);
-  assert.equal(result.scope.locationExternalId, LOCATION);
-  assert.equal(result.context.actorId, ACTOR);
+  assert.equal(result.scope.tenantContextUuid, result.context.tenantId);
+  assert.match(result.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(result.scope.tenantReferenceHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(result.scope.tenantReferenceHash, TENANT);
+  assert.match(result.context.actorId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(result.context.actorId, ACTOR);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
   assert.equal(result.context.economicAssessment.status, "insufficient");
   assert.equal(result.decisionGate.status, "review_required");
@@ -362,10 +365,10 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     assert.equal(call.params[1], LOCATION);
   }
   assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.equal(result.scope.tenantExternalId, TENANT);
-  assert.equal(result.scope.locationExternalId, LOCATION);
+  assert.equal(result.scope.tenantContextUuid, result.context.tenantId);
+  assert.match(result.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(result.organization.industryCode, "crop_producer");
-  assert.equal(result.participant.membershipId, null);
+  assert.equal(result.scope.membershipReferenceHash, null);
   assert.equal(result.operation.lotId, LOT);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
   await assert.rejects(
@@ -398,9 +401,11 @@ test("tenant contract UUID is stable without replacing los IDs reales de NODALTR
   const first = await buildAgroLotDecisionContext(input);
   const second = await buildAgroLotDecisionContext(input);
   assert.equal(first.context.tenantId, second.context.tenantId);
-  assert.equal(first.scope.tenantExternalId, input.tenantId);
-  assert.equal(first.scope.locationExternalId, input.locationId);
+  assert.match(first.scope.tenantContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(first.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(first.scope.tenantReferenceHash, /^[a-f0-9]{64}$/);
   assert.notEqual(first.context.tenantId, input.tenantId);
+  assert.notEqual(first.context.actorId, ACTOR);
   await assert.rejects(
     () => buildAgroLotDecisionContext({ ...input, tenantId: "tenant with spaces" }),
     { code: "INVALID_SCOPE_ID" }
