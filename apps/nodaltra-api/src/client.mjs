@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -97,6 +97,11 @@ function renderShell(){
  const groups=[
   {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[])]},
+  {label:"CADENA DE VALOR",items:[
+   ...(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read")?[["procurement","▤","Proveedores y compras"]]:[]),
+   ...((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read")?[["logistics","⇄","Logística y entregas"]]:[]),
+   ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
+  ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
@@ -107,6 +112,9 @@ function renderShell(){
  if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
+ if(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read"))tabs.push(["procurement","Compras"]);
+ if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read"))tabs.push(["logistics","Logística"]);
+ if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -125,13 +133,27 @@ function businessModelModuleMarkup(model){
   return '<article class="device-row"><div><strong>'+esc(module.name)+'</strong><small>'+esc(module.limitation||"Disponible en el perfil seleccionado.")+'</small></div><span class="status '+status+'">'+label+'</span></article>';
  }).join("")+'</div>';
 }
+function businessModelOptionalModuleMarkup(model,enabledModules=[]){
+ if(!model)return '<p class="empty">Selecciona un giro para revisar los módulos opcionales.</p>';
+ const enabled=new Set(enabledModules||[]);
+ const available=(model.modules||[]).filter(module=>(model.optionalModules||[]).includes(module.code)&&["implemented","partial"].includes(module.status));
+ if(!available.length)return '<p class="empty">Este giro no tiene módulos opcionales disponibles para habilitar.</p>';
+ return '<div class="optional-module-grid">'+available.map(module=>
+  '<label class="optional-module-choice"><input type="checkbox" name="enabledModules" value="'+esc(module.code)+'" '+(enabled.has(module.code)?"checked":"")+'><span><strong>'+esc(module.name)+'</strong><small>'+esc(module.limitation||"Disponible para este perfil.")+'</small></span><i>'+ (module.status==="partial"?"Parcial":"Disponible") +'</i></label>'
+ ).join("")+'</div><p class="muted">Activa únicamente los módulos que tu organización utilizará. La activación habilita sus pantallas y APIs; no crea proveedores, pedidos, cuentas ni movimientos.</p>';
+}
 function updateBusinessModelModulePreview(){
  const industry=$("#business-model-industry")?.value;
  const model=state.businessModels.find(item=>item.code===industry);
  const preview=$("#business-model-module-preview");
  const description=$("#business-model-description");
+ const optional=$("#business-model-optional-modules");
  if(preview)preview.innerHTML=businessModelModuleMarkup(model);
  if(description)description.textContent=model?.description||"Selecciona un giro para ver la configuración base.";
+ if(optional){
+  const enabled=state.businessProfile?.industryCode===industry?state.businessProfile.enabledModules:(model?.defaultModules||[]);
+  optional.innerHTML=businessModelOptionalModuleMarkup(model,enabled);
+ }
  if(model?.defaultSettings){
   const channelSelect=$("#business-model-channels");
   if(channelSelect){
@@ -381,6 +403,69 @@ async function loadProducerQueueTab(page){
  $("#updated-at").textContent="Atención a productores · "+date(new Date().toISOString());
 }
 
+
+async function loadProcurementTab(page){
+ if(!state.enabledModules.includes("procurement")||!state.scope?.permissions?.includes("procurement.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Abasto no habilitado","El perfil o los permisos de esta organización no incluyen compras.");
+  return;
+ }
+ const [supplierData,orderData]=await Promise.all([api("/api/economic/suppliers"),api("/api/economic/purchase-orders")]);
+ const orders=orderData.purchaseOrders||[];
+ let selectedOrder=null;
+ if(state.selectedPurchaseOrderId){
+  const match=orders.find(item=>item.purchaseOrderId===state.selectedPurchaseOrderId);
+  if(match){
+   const detail=await api("/api/economic/purchase-orders/"+encodeURIComponent(state.selectedPurchaseOrderId));
+   selectedOrder={...detail.purchaseOrder,supplierName:match.supplierName};
+  }else state.selectedPurchaseOrderId="";
+ }
+ const {renderProcurementView}=await import("./business-operations.mjs");
+ page.innerHTML=renderProcurementView({
+  suppliers:supplierData.suppliers||[],orders,selectedOrder,
+  canManage:state.scope.permissions.includes("procurement.manage")
+ });
+ $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
+}
+
+async function loadLogisticsTab(page){
+ const canCarriers=state.enabledModules.includes("carrier_network");
+ const canRoutes=state.enabledModules.includes("logistics_dispatch");
+ if((!canCarriers&&!canRoutes)||!state.scope?.permissions?.includes("logistics.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Logística no habilitada","El perfil o los permisos de esta organización no incluyen logística.");
+  return;
+ }
+ const [carrierData,routeData,shipmentData]=await Promise.all([
+  canCarriers?api("/api/economic/carriers"):Promise.resolve({carriers:[]}),
+  canRoutes?api("/api/economic/routes"):Promise.resolve({routes:[]}),
+  canRoutes?api("/api/economic/shipments"):Promise.resolve({shipments:[]})
+ ]);
+ const routes=routeData.routes||[];
+ const selectedRoute=canRoutes?routes.find(item=>item.routeId===state.selectedRouteId)||null:null;
+ let stops=[];
+ if(selectedRoute)stops=(await api("/api/economic/routes/"+encodeURIComponent(selectedRoute.routeId)+"/stops")).stops||[];
+ if(state.selectedRouteId&&!selectedRoute)state.selectedRouteId="";
+ const {renderLogisticsView}=await import("./business-operations.mjs");
+ page.innerHTML=renderLogisticsView({
+  carriers:carrierData.carriers||[],routes,shipments:shipmentData.shipments||[],selectedRoute,stops,
+  canManage:state.scope.permissions.includes("logistics.manage"),canCarriers,canRoutes
+ });
+ $("#updated-at").textContent="Logística · "+date(new Date().toISOString());
+}
+
+async function loadFinanceTab(page){
+ if(!state.enabledModules.includes("finance_cash_payments")||!state.scope?.permissions?.includes("finance.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Finanzas no habilitado","El perfil o los permisos de esta organización no incluyen pagos.");
+  return;
+ }
+ const [paymentData,reconciliationData]=await Promise.all([api("/api/economic/payments"),api("/api/economic/reconciliations")]);
+ const {renderFinanceView}=await import("./business-operations.mjs");
+ page.innerHTML=renderFinanceView({
+  payments:paymentData.payments||[],reconciliations:reconciliationData.reconciliations||[],
+  canManage:state.scope.permissions.includes("finance.manage")
+ });
+ $("#updated-at").textContent="Finanzas · "+date(new Date().toISOString());
+}
+
 async function loadAgroNetworkTab(page){
  const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace"),canDispatch=state.enabledModules.includes("logistics_dispatch");
  const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
@@ -417,6 +502,9 @@ async function loadTab(){
    await loadProducerQueueTab(page);
    return;
   }
+  if(state.tab==="procurement"){await loadProcurementTab(page);return;}
+  if(state.tab==="logistics"){await loadLogisticsTab(page);return;}
+  if(state.tab==="finance"){await loadFinanceTab(page);return;}
   if(state.tab==="flows"){
    page.innerHTML=heading("OBSERVABILIDAD / LEDGER","Flujos de datos","Sigue cada operación desde el comando aceptado hasta su entrega y acuse.")+'<div id="flow-explorer-root"></div>';
    const {mountFlowExplorer}=await import("./flow-explorer/mount.jsx");
@@ -577,11 +665,11 @@ async function loadTab(){
    const data=await api("/api/platform/business-model-profile");
    state.businessModels=data.models||[];
    const current=data.profile?.profile||null;
-   const settings=current?.settings||{currencyCode:"MXN",timeZone:"America/Mexico_City",channels:["counter","pickup"],inventoryMode:"ingredients"};
+   const settings=current?.settings||{currencyCode:"MXN",timeZone:"America/Mexico_City",channels:["wholesale"],inventoryMode:"none"};
    const industryOptions=state.businessModels.map(model=>'<option value="'+esc(model.code)+'" '+(current?.industryCode===model.code?"selected":"")+'>'+esc(model.name)+'</option>').join("");
    const structures=state.businessModels[0]?.organizationStructures||[];
    const structureOptions=structures.map(structure=>'<option value="'+esc(structure.code)+'" '+((current?.organizationStructure||"single_location")===structure.code?"selected":"")+' '+(structure.status==="planned"?"disabled":"")+'>'+esc(structure.name)+(structure.status==="partial"?" · Parcial":structure.status==="planned"?" · Próximamente":"")+'</option>').join("");
-   const channels=[["counter","Mostrador"],["table_service","Servicio en mesa"],["pickup","Recoger"],["delivery","Entrega"],["wholesale","Mayoreo"]];
+   const channels=[["wholesale","Mayoreo / B2B"],["pickup","Recoger en unidad"],["delivery","Entrega"]];
    const channelOptions=channels.map(([code,label])=>'<option value="'+code+'" '+((settings.channels||[]).includes(code)?"selected":"")+'>'+label+'</option>').join("");
    const profileStatus=data.configured?'<span class="pill">Configurado · revisión '+Number(data.revision)+'</span>':'<span class="pill">Pendiente de configurar</span>';
    page.innerHTML=heading("PLATAFORMA / CONFIGURACIÓN","Modelo de negocio","Define el giro y el alcance operativo de esta organización.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
@@ -590,8 +678,9 @@ async function loadTab(){
     '<form id="business-model-form" class="device-form"><input type="hidden" name="expectedRevision" value="'+Number(data.revision)+'">'+
     '<div class="form-grid"><label>Giro del negocio<select id="business-model-industry" name="industryCode" required><option value="">Selecciona un giro</option>'+industryOptions+'</select></label><label>Estructura organizacional<select name="organizationStructure" required>'+structureOptions+'</select></label></div>'+
     '<p id="business-model-description" class="muted">'+esc(state.businessModels.find(model=>model.code===current?.industryCode)?.description||"Selecciona un giro para ver la configuración base.")+'</p>'+
+    '<section class="optional-module-section"><div><span class="eyebrow">CAPACIDADES ADICIONALES</span><h3>Módulos opcionales</h3></div><div id="business-model-optional-modules">'+businessModelOptionalModuleMarkup(state.businessModels.find(model=>model.code===current?.industryCode),current?.enabledModules||[])+'</div></section>'+
     '<div class="form-grid"><label>Moneda ISO<input name="currencyCode" value="'+esc(settings.currencyCode||"MXN")+'" maxlength="3" pattern="[A-Z]{3}" required></label><label>Zona horaria<input name="timeZone" value="'+esc(settings.timeZone||"America/Mexico_City")+'" maxlength="80" required></label></div>'+
-    '<div class="form-grid"><label>Canales comerciales<select id="business-model-channels" name="channels" multiple size="5" required>'+channelOptions+'</select><small class="muted">Puedes seleccionar más de un canal con Ctrl o Cmd.</small></label><label>Tipo de inventario<select id="business-model-inventory-mode" name="inventoryMode"><option value="ingredients" '+(settings.inventoryMode==="ingredients"?"selected":"")+'>Ingredientes / insumos</option><option value="none" '+(settings.inventoryMode==="none"?"selected":"")+'>Sin inventario operativo</option><option value="goods" disabled>Mercancía · Próximamente</option><option value="mixed" disabled>Mixto · Próximamente</option></select><small class="muted">El control actual cubre ingredientes y recetas. Mercancía y operación mixta se habilitarán cuando sus ledgers estén implementados.</small></label></div>'+
+    '<div class="form-grid"><label>Canales comerciales<select id="business-model-channels" name="channels" multiple size="3" required>'+channelOptions+'</select><small class="muted">Selecciona uno o más canales comerciales para productores y compradores.</small></label><label>Inventario Agro<select id="business-model-inventory-mode" name="inventoryMode"><option value="none" '+(settings.inventoryMode==="none"?"selected":"")+'>Sin ledger comercial activo</option><option value="goods" disabled>Mercancía / producto terminado · En desarrollo</option><option value="mixed" disabled>Inventario mixto · En desarrollo</option></select><small class="muted">La producción y los lotes se registran en Agro; el ledger integral de existencias comerciales todavía no puede activarse.</small></label></div>'+
     '<div class="device-actions"><button class="button primary" type="submit">Guardar modelo · Crear revisión</button><span class="muted">Revisión esperada: '+Number(data.revision)+'</span></div></form></section>'+
     '<section class="panel"><header><div><span class="eyebrow">CAPACIDADES Y DISPONIBILIDAD</span><h2>Módulos del perfil seleccionado</h2></div></header><div id="business-model-module-preview">'+businessModelModuleMarkup(state.businessModels.find(model=>model.code===current?.industryCode))+'</div>'+
     '<p class="muted">Los módulos planeados se muestran como roadmap, pero el servidor rechaza su activación hasta que su API, permisos, persistencia y pruebas estén implementados. Franquicias y grupos multiempresa aún no se habilitan.</p></section>';
@@ -651,6 +740,150 @@ async function logout(){
 }
 
 root.addEventListener("submit",async event=>{
+
+ if(event.target.id==="supplier-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/suppliers",{method:"POST",body:JSON.stringify({
+    displayName:values.displayName,legalName:values.legalName||null,taxId:values.taxId||null,
+    email:values.email||null,phone:values.phone||null,
+    paymentTermsDays:Math.max(0,Math.min(365,Number(values.paymentTermsDays)||0)),
+    defaultCurrency:values.defaultCurrency||"MXN"
+   })});
+   toast("Proveedor registrado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="purchase-order-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const price=Number(values.unitPriceMxn),tax=Number(values.taxMxn||0);
+  if(!Number.isFinite(price)||price<0||price*100>Number.MAX_SAFE_INTEGER||
+     !Number.isFinite(tax)||tax<0||tax*100>Number.MAX_SAFE_INTEGER){
+   toast("Revisa el precio y el impuesto de la orden.",true);return;
+  }
+  const body={
+   supplierId:values.supplierId,currency:"MXN",expectedAt:values.expectedAt||null,notes:values.notes||null,
+   taxMinor:Math.round(tax*100),idempotencyKey:crypto.randomUUID(),
+   lines:[{name:values.lineName,quantity:values.quantity,purchaseUnit:values.purchaseUnit,
+    unitPriceMinor:Math.round(price*100),inventoryQuantityPerPurchaseUnit:"1"}]
+  };
+  try{
+   const result=await api("/api/economic/purchase-orders",{method:"POST",body:JSON.stringify(body)});
+   state.selectedPurchaseOrderId=result.purchaseOrder.purchaseOrderId;
+   toast("Borrador de compra guardado · "+result.purchaseOrder.orderNumber);
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="purchase-order-receive-form"){
+  event.preventDefault();
+  const form=event.target,values=new FormData(form),ids=values.getAll("purchaseOrderLineId");
+  const accepted=values.getAll("acceptedQuantity"),rejected=values.getAll("rejectedQuantity"),reasons=values.getAll("rejectionReason");
+  const lines=ids.map((purchaseOrderLineId,index)=>({
+   purchaseOrderLineId,
+   acceptedQuantity:String(accepted[index]||"0").trim(),
+   rejectedQuantity:String(rejected[index]||"0").trim(),
+   rejectionReason:String(reasons[index]||"").trim()||null
+  }));
+  try{
+   const result=await api("/api/economic/purchase-orders/"+encodeURIComponent(form.dataset.poId)+"/receive",{
+    method:"POST",body:JSON.stringify({idempotencyKey:crypto.randomUUID(),reference:values.get("reference")||null,lines})
+   });
+   toast(result.receipt?.replayed?"Esta recepción ya estaba registrada.":"Recepción guardada · "+result.receipt?.purchaseOrderStatus);
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="carrier-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/carriers",{method:"POST",body:JSON.stringify({
+    name:values.name,carrierType:values.carrierType,contactName:values.contactName||null,
+    phone:values.phone||null,email:values.email||null,serviceRegions:[]
+   })});
+   toast("Transportista registrado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="route-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/routes",{method:"POST",body:JSON.stringify({
+    routeCode:values.routeCode,carrierId:values.carrierId||null,
+    plannedStart:values.plannedStart?new Date(values.plannedStart).toISOString():null,
+    driverName:values.driverName||null,vehicleReference:values.vehicleReference||null
+   })});
+   toast("Ruta planificada. Agrega sus paradas antes de despacharla.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="route-stop-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  try{
+   await api("/api/economic/routes/"+encodeURIComponent(form.dataset.routeId)+"/stops",{
+    method:"POST",body:JSON.stringify({
+     sequence:Number(values.sequence),stopType:values.stopType,
+     address:{address:values.address,city:values.city,state:values.state||null,country:values.country||"México"},
+     contactName:values.contactName||null,contactPhone:values.contactPhone||null,
+     plannedArrival:values.plannedArrival?new Date(values.plannedArrival).toISOString():null
+    })
+   });
+   toast("Parada agregada a la ruta.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="shipment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/shipments",{method:"POST",body:JSON.stringify({
+    sourceType:"manual",direction:"outbound",carrierId:values.carrierId||null,
+    recipientName:values.recipientName,address:{address:values.address,city:values.city,state:values.state||null,country:"México"},
+    trackingNumber:values.trackingNumber||null,
+    expectedDeliveryAt:values.expectedDeliveryAt?new Date(values.expectedDeliveryAt).toISOString():null,
+    idempotencyKey:crypto.randomUUID()
+   })});
+   toast("Envío creado en estado listo.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="payment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const amount=Number(values.amountMxn);
+  if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe debe ser mayor que cero.",true);return;}
+  try{
+   await api("/api/economic/payments",{method:"POST",body:JSON.stringify({
+    direction:values.direction,sourceType:"manual",amountMinor:Math.round(amount*100),
+    currency:"MXN",method:values.method,externalReference:values.externalReference||null,
+    notes:values.notes||null,idempotencyKey:crypto.randomUUID()
+   })});
+   toast("Registro de pago guardado como pendiente. No se movió dinero.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="reconciliation-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const amount=Number(values.statementAmountMxn);
+  if(!Number.isFinite(amount)||amount<0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe del estado de cuenta no es válido.",true);return;}
+  try{
+   const result=await api("/api/economic/reconciliations",{method:"POST",body:JSON.stringify({
+    source:values.source,statementReference:values.statementReference||null,currency:"MXN",
+    lines:[{statementAmountMinor:Math.round(amount*100),paymentId:values.paymentId||null}]
+   })});
+   const batch=result.reconciliation;
+   toast("Conciliación registrada · "+batch.matched+" coincidencias, "+batch.differences+" diferencias.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+
  if(event.target.matches(".agro-shipment-form")){
   event.preventDefault();
   const form=event.target,v=Object.fromEntries(new FormData(form).entries()),orderId=form.dataset.orderId;
@@ -744,6 +977,7 @@ root.addEventListener("submit",async event=>{
     expectedRevision:Number(values.get("expectedRevision")),
     industryCode:values.get("industryCode"),
     organizationStructure:values.get("organizationStructure"),
+    enabledModules:values.getAll("enabledModules"),
     settings:{
      currencyCode:String(values.get("currencyCode")||"").trim().toUpperCase(),
      timeZone:String(values.get("timeZone")||"").trim(),
@@ -899,6 +1133,53 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
+
+ const poOpen=event.target.closest("[data-po-open]");
+ if(poOpen){state.selectedPurchaseOrderId=poOpen.dataset.poOpen;await loadTab();return;}
+ const poTransition=event.target.closest("[data-po-transition]");
+ if(poTransition){
+  const action=poTransition.dataset.poTransition;
+  if(!["submit","approve","order","cancel"].includes(action)){toast("Transición de compra no permitida.",true);return;}
+  try{
+   await api("/api/economic/purchase-orders/"+encodeURIComponent(poTransition.dataset.poId)+"/"+action,{method:"POST",body:JSON.stringify({})});
+   toast("Estado de la orden actualizado · "+action+".");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const routeOpen=event.target.closest("[data-route-open]");
+ if(routeOpen){state.selectedRouteId=routeOpen.dataset.routeOpen;await loadTab();return;}
+ const routeDispatch=event.target.closest("[data-route-dispatch]");
+ if(routeDispatch){
+  try{await api("/api/economic/routes/"+encodeURIComponent(routeDispatch.dataset.routeDispatch)+"/dispatch",{method:"POST",body:JSON.stringify({})});toast("Ruta despachada.");await loadTab();}
+  catch(error){toast(error.message,true);}
+  return;
+ }
+ const stopStatus=event.target.closest("[data-stop-status]");
+ if(stopStatus){
+  try{
+   await api("/api/economic/routes/"+encodeURIComponent(stopStatus.dataset.routeId)+"/stops/"+encodeURIComponent(stopStatus.dataset.stopId)+"/status",{method:"POST",body:JSON.stringify({status:stopStatus.dataset.stopStatus})});
+   toast("Parada actualizada · "+stopStatus.dataset.stopStatus+".");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const shipmentStatusButton=event.target.closest("[data-shipment-status]");
+ if(shipmentStatusButton){
+  try{
+   await api("/api/economic/shipments/"+encodeURIComponent(shipmentStatusButton.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:shipmentStatusButton.dataset.shipmentStatus})});
+   toast("Estado del envío actualizado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const paymentStatusButton=event.target.closest("[data-payment-status]");
+ if(paymentStatusButton){
+  try{
+   await api("/api/economic/payments/"+encodeURIComponent(paymentStatusButton.dataset.paymentId)+"/status",{method:"POST",body:JSON.stringify({status:paymentStatusButton.dataset.paymentStatus})});
+   toast(paymentStatusButton.dataset.paymentStatus==="settled"?"Liquidación registrada manualmente.":"Estado del pago actualizado.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+
  const recoveryAction=event.target.closest("[data-action]")?.dataset.action;
  if(recoveryAction==="forgot-password"){
   const email=$("#login-form")?.elements.email?.value||"";
@@ -1096,9 +1377,12 @@ async function enterWorkspace(preferredTab=null){
   state.tab=canManage?"organization":"overview";
  }else{
   state.tab=preferredTab||state.tab||"overview";
-  const needed={orders:"orders_basic",kitchen:"kitchen_kds",catalog:"catalog_basic",inventory:"inventory_ingredient_ledger"};
+  const needed={orders:"orders_basic",kitchen:"kitchen_kds",catalog:"catalog_basic",inventory:"inventory_ingredient_ledger",procurement:"procurement",finance:"finance_cash_payments"};
   const required=needed[state.tab];
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
+  if(state.tab==="logistics"&&!(state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch")))state.tab="overview";
+  const readPermissions={procurement:"procurement.read",logistics:"logistics.read",finance:"finance.read"};
+  if(readPermissions[state.tab]&&!state.scope?.permissions?.includes(readPermissions[state.tab]))state.tab="overview";
   if((state.tab==="team"||state.tab==="requests")&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";

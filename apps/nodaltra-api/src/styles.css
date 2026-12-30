@@ -263,3 +263,47 @@ input::placeholder,textarea::placeholder{color:#6f8877}input:focus,select:focus,
 .queue-privacy-note{margin:15px 0;font-size:10px}
 @media(max-width:760px){.queue-details{grid-template-columns:repeat(2,minmax(0,1fr))}.queue-card>header{padding:15px}}
 @media(max-width:440px){.queue-details{grid-template-columns:1fr}.queue-switch .button{width:100%}}
+
+
+/* Supply-chain and financial operation workspaces. */
+.ops-panel{min-width:0;margin-bottom:14px}
+.ops-panel>header{align-items:center;gap:12px}
+.ops-panel .panel-list{padding:10px 12px;gap:8px}
+.ops-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;padding:11px 12px;border:1px solid #2e4d39;border-radius:9px;background:linear-gradient(145deg,#173225,#10251b);color:#eaf2e7}
+.ops-row>div{flex:1;min-width:160px}
+.ops-row strong,.ops-row small{display:block}
+.ops-row strong{font-size:10px;color:#edf4ec;overflow-wrap:anywhere}
+.ops-row small{font-size:9px;color:#9aafa0;margin-top:3px;line-height:1.45}
+.ops-row .button,.ops-row .text-link{flex:0 0 auto}
+.ops-form{margin:12px;padding:14px;border:1px solid #2e4d39;border-radius:10px;background:linear-gradient(145deg,#142d21,#0c1e15)}
+.ops-form h3{margin:5px 0 13px;color:#edf4ec;font-size:13px}
+.ops-form .form-grid{gap:10px}
+.ops-form label{min-width:0}
+.ops-form input,.ops-form select,.ops-form textarea{display:block;width:100%;min-width:0;margin-top:6px;padding:10px 11px;border:1px solid #35513d;border-radius:8px;background:#0c1e15;color:#edf4ec;font:inherit;font-size:11px}
+.ops-form textarea{resize:vertical}
+.ops-form input:focus,.ops-form select:focus,.ops-form textarea:focus{outline:none;border-color:#a3e36e;box-shadow:0 0 0 3px #a3e36e1c}
+.ops-form .button{margin-top:13px}
+.ops-form .muted{font-size:9px;line-height:1.5}
+.ops-toolbar{display:flex;gap:8px;flex-wrap:wrap;padding:13px 16px}
+.ops-summary{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-top:1px solid #2a4637;color:#9aafa0;font-size:10px}
+.ops-summary strong{color:#c9ee9a;font-size:16px}
+.ops-receipt-line{margin:10px 0;padding:11px;border:1px solid #2b4938;border-radius:8px;background:#10251b}
+.ops-receipt-line>strong,.ops-receipt-line>small{display:block}
+.ops-receipt-line>strong{font-size:10px;color:#edf4ec}
+.ops-receipt-line>small{margin-top:3px;color:#9aafa0;font-size:9px}
+.ops-footnote{margin:12px 0;color:#9aafa0;font-size:9px;line-height:1.6}
+@media(max-width:760px){.ops-row{align-items:flex-start}.ops-row>div{min-width:100%}.ops-row .status{margin-right:auto}.ops-form .form-grid{grid-template-columns:1fr}}
+
+
+/* Explicit organization-level controls for optional, supported modules. */
+.optional-module-section{margin:18px 0;padding:15px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#111a16,#0c100e)}
+.optional-module-section h3{margin:5px 0 12px;color:var(--ink);font-size:13px}
+.optional-module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.optional-module-choice{display:flex;align-items:flex-start;gap:9px;min-width:0;padding:11px;border:1px solid #354b3c;border-radius:8px;background:#111f17;cursor:pointer}
+.optional-module-choice input{flex:0 0 auto;width:15px;height:15px;margin:2px 0 0;accent-color:#b58a77}
+.optional-module-choice span{flex:1;min-width:0}
+.optional-module-choice strong,.optional-module-choice small{display:block}
+.optional-module-choice strong{color:#f2efed;font-size:10px}
+.optional-module-choice small{margin-top:4px;color:#a49a95;font-size:9px;line-height:1.4}
+.optional-module-choice>i{flex:0 0 auto;color:#a9d28f;font-size:8px;font-style:normal;text-transform:uppercase;letter-spacing:.08em}
+@media(max-width:700px){.optional-module-grid{grid-template-columns:1fr}}
