@@ -239,8 +239,8 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "production_cycle.expected_ends_on", lot.cycleExpectedEndsOn, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.planned_quantity", lot.cyclePlannedQuantity, lot.cycleQuantityUnit, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.actual_quantity", lot.cycleActualQuantity, lot.cycleQuantityUnit, "declared", sourceId, retrievedAt);
-  addFact(facts, "production_cycle.area_planted", lot.cycleAreaPlanted, "ha", "declared", sourceId, retrievedAt);
-  addFact(facts, "production_cycle.area_harvested", lot.cycleAreaHarvested, "ha", "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.area_planted", lot.cycleAreaPlanted, lot.areaUnit, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.area_harvested", lot.cycleAreaHarvested, lot.areaUnit, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.status", lot.cycleStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "quality.check_count", Number(quality.count || 0), "checks", "observed", sourceId, retrievedAt);
   addFact(facts, "quality.latest_status", quality.latestStatus, null, "observed", sourceId, retrievedAt);
