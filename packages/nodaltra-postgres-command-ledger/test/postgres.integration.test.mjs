@@ -122,7 +122,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
       [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations']]
     );
-    assert.equal(assignmentRls.rowCount,5,'all assignment and security audit tables exist');
+    assert.equal(assignmentRls.rowCount,7,'all assignment, security audit and Agro cost ledger tables exist');
     for(const row of assignmentRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
