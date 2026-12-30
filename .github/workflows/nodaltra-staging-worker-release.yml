@@ -103,8 +103,7 @@ jobs:
           }
           writeFileSync(
             process.env.RUNNER_TEMP + "/nodaltra-staging-secrets.env",
-            "SUPABASE_PUBLISHABLE_KEY=" + JSON.stringify(value) + "
-",
+            "SUPABASE_PUBLISHABLE_KEY=" + JSON.stringify(value) + String.fromCharCode(10),
             { mode: 0o600 }
           );
           NODE
