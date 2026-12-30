@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { classifySensitiveRequest } from "../src/security-audit-policy.mjs";
+
+test("audit coverage includes MFA, organization, catalog, membership, field and Agro endpoints", () => {
+  const cases = [
+    ["GET","/api/auth/mfa/status","mfa-factor","mfa-factor.list"],
+    ["POST","/api/auth/mfa/verify","mfa-factor","mfa-factor.mutate"],
+    ["POST","/api/platform/bootstrap","platform","platform.mutate"],
+    ["POST","/api/platform/business-model-profile","platform","platform.mutate"],
+    ["GET","/api/catalog/items","catalog","catalog.list"],
+    ["PUT","/api/catalog/items/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","catalog","catalog.update"],
+    ["POST","/api/members/invitations/accept","membership","membership.mutate"],
+    ["POST","/api/field/intakes","field-intake","field-intake.mutate"],
+    ["POST","/api/field/signals","producer-signal","producer-signal.mutate"],
+    ["POST","/api/agents/assist","producer-signal","producer-signal.mutate"],
+    ["POST","/api/agro/network/lots","agro-record","agro-record.mutate"],
+    ["GET","/api/ops/flow-events","agro-record","agro-record.list"]
+  ];
+  for (const [method,path,resourceType,action] of cases) {
+    const classified = classifySensitiveRequest(method,path);
+    assert.equal(classified.resourceType,resourceType,path);
+    assert.equal(classified.action,action,path);
+  }
+});
+
+test("audit classifier avoids duplicate events for modules with their own audit transaction", () => {
+  for (const path of [
+    "/api/economic/purchase-orders",
+    "/api/problems/cases",
+    "/api/security/assignments"
+  ]) assert.equal(classifySensitiveRequest("POST",path),null);
+  assert.equal(classifySensitiveRequest("POST","/api/members/invitations"),null);
+  assert.equal(classifySensitiveRequest("POST","/api/members/invitations/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/revoke"),null);
+  assert.equal(classifySensitiveRequest("POST","/api/members/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/suspend"),null);
+});
+
+test("audit metadata normalizes UUIDs and classifies only API paths", () => {
+  const event = classifySensitiveRequest("GET","/api/catalog/items/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  assert.equal(event.endpoint,"/api/catalog/items/:id");
+  assert.equal(classifySensitiveRequest("GET","/api/catalog/items/public"),null);
+  assert.equal(classifySensitiveRequest("GET","/healthz"),null);
+});
