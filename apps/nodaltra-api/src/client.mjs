@@ -1123,8 +1123,17 @@ root.addEventListener("submit",async event=>{
   catch(e){toast(e.message,true);}
  }
  if(event.target.id==="agro-demand-form"){
-  event.preventDefault();const v=Object.fromEntries(new FormData(event.target).entries()),price=Number(v.targetPriceMxn);
-  const body={productName:v.productName,productCategory:v.productCategory,quantity:v.quantity,quantityUnit:v.quantityUnit,targetPriceMinor:v.targetPriceMxn===""?null:Math.round(price*100),currency:"MXN",destinationStateCode:"MX-QRO",destinationMunicipalityCode:"22-014",destinationMunicipalityName:v.destinationMunicipalityName,visibility:"public"};
+  event.preventDefault();const form=event.target,v=Object.fromEntries(new FormData(form).entries()),price=Number(v.targetPriceMxn),qualityAttributes=[];
+  for(let index=0;index<3;index++){
+   const code=v["qualityCode"+index]||"",rawValue=v["qualityValue"+index]||"";
+   if(!code&&!rawValue)continue;
+   if(!code||rawValue===""){toast("Completa el parámetro y su valor, o deja la fila vacía.",true);return;}
+   const option=form.querySelector('select[name="qualityCode'+index+'"]')?.selectedOptions?.[0],value=Number(rawValue);
+   if(!option?.dataset.unit||!Number.isFinite(value)){toast("Revisa la medición de calidad "+(index+1)+".",true);return;}
+   qualityAttributes.push({code,operator:v["qualityOperator"+index]||"lte",value,unit:option.dataset.unit,evidencePolicy:v.qualityEvidencePolicy||"instrument_or_lab",maxAgeDays:Number(v.qualityMaxAgeDays)||30});
+  }
+  if(new Set(qualityAttributes.map(item=>item.code)).size!==qualityAttributes.length){toast("No repitas el mismo parámetro de calidad.",true);return;}
+  const body={productName:v.productName,productCategory:v.productCategory,quantity:v.quantity,quantityUnit:v.quantityUnit,targetPriceMinor:v.targetPriceMxn===""?null:Math.round(price*100),currency:"MXN",destinationStateCode:"MX-QRO",destinationMunicipalityCode:"22-014",destinationMunicipalityName:v.destinationMunicipalityName,visibility:"public",qualityRequirements:qualityAttributes.length?{schemaVersion:1,attributes:qualityAttributes}:{}};
   try{await api("/api/agro/network/demand",{method:"POST",body:JSON.stringify(body)});toast("Necesidad publicada.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
@@ -1145,7 +1154,18 @@ root.addEventListener("submit",async event=>{
  if(event.target.matches(".agro-quality-form")){
   event.preventDefault();
   const form=event.target,values=Object.fromEntries(new FormData(form).entries()),lotId=form.dataset.lotId;
-  const body={status:values.status,checkType:values.checkType,method:values.method,notes:values.notes,results:{capturedIn:"NODALTRA Agro"},evidence:[]};
+  const selectedMeasurements=[];
+  for(let index=0;index<3;index++){
+   const code=values["qualityCode"+index]||"",rawValue=values["qualityValue"+index]||"";
+   if(!code&&!rawValue)continue;
+   if(!code||rawValue===""){toast("Completa el parámetro y el valor de cada medición.",true);return;}
+   const option=form.querySelector('select[name="qualityCode'+index+'"]')?.selectedOptions?.[0],value=Number(rawValue);
+   if(!option?.dataset.unit||!Number.isFinite(value)){toast("Revisa la medición de calidad "+(index+1)+".",true);return;}
+   selectedMeasurements.push({code,value,unit:option.dataset.unit,evidenceType:values.evidenceType||"instrument_measured",method:values.method,evidenceRef:values.evidenceRef||undefined,observedAt:values.observedAt?new Date(values.observedAt).toISOString():undefined});
+  }
+  if(selectedMeasurements.length&&(!values.method||!values.observedAt)){toast("Cada control medido requiere método y fecha de observación.",true);return;}
+  if(selectedMeasurements.length&&["laboratory_test","certificate"].includes(values.evidenceType)&&!values.evidenceRef){toast("Agrega el folio del laboratorio o certificado.",true);return;}
+  const body={status:values.status,checkType:values.checkType,method:values.method,notes:values.notes,results:selectedMeasurements.length?{schemaVersion:1,attributes:selectedMeasurements}:{capturedIn:"NODALTRA Agro"},evidence:values.evidenceRef?[{reference:values.evidenceRef,type:values.evidenceType}]:[]};
   try{
    await api("/api/agro/network/lots/"+encodeURIComponent(lotId)+"/quality-checks",{method:"POST",body:JSON.stringify(body)});
    toast("Control de calidad guardado en la trazabilidad del lote.");
@@ -1400,6 +1420,11 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
+ if(event.target.id==="agro-demand-category"){
+  const form=event.target.closest("#agro-demand-form"),options=agroQualityOptionsMarkup(event.target.value);
+  if(form)for(let index=0;index<3;index++){const select=form.querySelector('select[name="qualityCode'+index+'"]');if(select)select.innerHTML='<option value="">Sin requisito adicional</option>'+options;}
+  return;
+ }
  if(event.target.id==="agro-municipality"){
   state.municipalityCode=event.target.value||"";
   await loadTab();
