@@ -289,6 +289,7 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_field_intakes','nodaltra_field_intake_events',
     'nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_security_audit_events',
     'nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations',
+    'nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events',
     'nodaltra_agro_input_lot_status_events',
     'nodaltra_agro_input_movements',
     'nodaltra_agro_input_lots'
