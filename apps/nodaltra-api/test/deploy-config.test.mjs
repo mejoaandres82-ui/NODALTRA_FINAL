@@ -10,7 +10,7 @@ const baseEnv = {
   CLOUDFLARE_HYPERDRIVE_ID: "11111111-1111-4111-8111-111111111111",
   SUPABASE_URL: "https://upjnqzfwujoebzwekpiw.supabase.co",
   SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key_for_preflight_only",
-  APP_ORIGIN: "https://nodaltra.example.com"
+  APP_ORIGIN: "https://nodaltra-api.nodaltra-mx.workers.dev"
 };
 
 function run(overrides = {}) {
@@ -23,7 +23,7 @@ function run(overrides = {}) {
 test("el Worker declara un rate limiter dedicado para refresh/logout", () => {
   const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
   assert.match(config, /AUTH_SESSION_LIMITER:\s*bindings\.rateLimit\(/);
-  assert.match(config, /namespace:\s*"1206101003"/);
+  assert.match(config, /session:\s*"1206101003"/);
   assert.match(config, /simple:\s*\{\s*limit:\s*60,\s*period:\s*60\s*\}/);
 });
 test("deploy preflight accepts the configured Supabase project and publishable key type", () => {
@@ -59,7 +59,7 @@ test("la identidad de producción usa exclusivamente el origen workers.dev de NO
   const config = readFileSync(new URL("../cloudflare.config.ts", import.meta.url), "utf8");
   const workflow = readFileSync(new URL("../../../.github/workflows/nodaltra-cloudflare-api.yml", import.meta.url), "utf8");
   const origin = "https://nodaltra-api.nodaltra-mx.workers.dev";
-  assert.ok(config.includes(`APP_ORIGIN: bindings.text("${origin}")`));
+  assert.ok(config.includes(`appOrigin: "${origin}"`));
   assert.ok(workflow.includes(`APP_ORIGIN: ${origin}`));
   assert.ok(workflow.includes(`WORKER_URL: ${origin}`));
   assert.equal(config.includes("koffein.workers.dev"), false);
