@@ -146,7 +146,8 @@ test("Agro input inventory routes preserve purchase, lot, consumption and cost b
   read("../src/role-templates.mjs"),
   read("../src/client.mjs")
  ]);
- for(const permission of ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"])assert.match(router,new RegExp(permission.replaceAll(".","\\.")));
+ for(const permission of ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"])assert.match(router,new RegExp(permission.replaceAll(".","\\.")));
+ assert.match(economic,/agro\.inventory\.receive/);
  assert.match(router,/api\.post\("\/inputs\/movements\/:movementId\/reversals"/);
  assert.match(router,/reverseAgroInputConsumption/);
  assert.match(economic,/agro_input_item_id/);
