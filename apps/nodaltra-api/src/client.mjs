@@ -173,8 +173,12 @@ function chooseScope(){
 function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
+ const canReceiveAgroOnly=state.scope?.permissions?.includes("agro.inventory.receive")===true&&
+  !state.scope?.permissions?.includes("procurement.read")&&
+  !state.scope?.permissions?.includes("procurement.assigned.read")&&
+  state.enabledModules.includes("agro_production");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[]),...(canReceiveAgroOnly?[["procurement","▤","Recepciones de insumos"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"CADENA DE VALOR",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Compras asignadas"]]:[]),
@@ -193,6 +197,7 @@ function renderShell(){
  if(canReadAgroInputs())tabs.push(["agro-inputs","Insumos"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
+ if(canReceiveAgroOnly)tabs.push(["procurement","Recepciones"]);
  if(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read")))tabs.push(["procurement","Compras"]);
  if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&(state.scope?.permissions?.includes("logistics.read")||state.scope?.permissions?.includes("logistics.assigned.read")))tabs.push(["logistics","Logística"]);
  if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
