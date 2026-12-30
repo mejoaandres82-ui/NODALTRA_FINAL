@@ -169,7 +169,6 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
  if(prior.rowCount){if(prior.rows.some(row=>row.requestSha256!==requestHash))fail("IDEMPOTENCY_CONFLICT","La clave ya se usó para otro consumo.",409);return{replayed:true,movements:prior.rows};}
  const ir=await client.query("SELECT input_category,domain,base_unit,issue_policy,status FROM public.nodaltra_agro_input_items WHERE tenant_id=$1 AND location_id=$2 AND input_item_id=$3",[tenantId,locationId,inputItemId]);
  if(!ir.rowCount||ir.rows[0].status!=="active")fail("AGRO_INPUT_ITEM_NOT_FOUND","Artículo de insumo inexistente o inactivo.",404);
- await validateTarget(client,tenantId,locationId,target);
  const item=ir.rows[0];
  const targetDomain=await validateTarget(client,tenantId,locationId,target,item.domain);
  const initial=await selectAvailableLots(client,{tenantId,locationId,inputItemId,inputLotId,lotIds:null,issuePolicy:item.issue_policy});
