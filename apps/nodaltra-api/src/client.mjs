@@ -564,7 +564,9 @@ async function loadProcurementTab(page){
  const canReadAll=state.scope?.permissions?.includes("procurement.read")===true;
  const canReadAssigned=state.scope?.permissions?.includes("procurement.assigned.read")===true;
  const canReceiveAgro=state.scope?.permissions?.includes("agro.inventory.receive")===true;
- if(!state.enabledModules.includes("procurement")||(!canReadAll&&!canReadAssigned&&!canReceiveAgro)){
+ const procurementModuleAvailable=state.enabledModules.includes("procurement");
+ const agroReceivingModuleAvailable=canReceiveAgro&&state.enabledModules.includes("agro_production");
+ if((!procurementModuleAvailable&&!agroReceivingModuleAvailable)||(!canReadAll&&!canReadAssigned&&!canReceiveAgro)){
   page.innerHTML=heading("ACCESO RESTRINGIDO","Compras no habilitadas","Tu cuenta no tiene acceso a las órdenes de compra de esta organización.");
   return;
  }
