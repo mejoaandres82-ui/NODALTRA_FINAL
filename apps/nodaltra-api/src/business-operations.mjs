@@ -43,7 +43,7 @@ const routeStatus = status => ({
   in_progress: "En curso", completed: "Completada", cancelled: "Cancelada"
 }[status] || status);
 
-export function renderProcurementView({ suppliers = [], orders = [], selectedOrder = null, canManage = false }) {
+export function renderProcurementView({ suppliers = [], orders = [], selectedOrder = null, canManage = false, canCreateOrder = canManage, canSubmitOrder = canManage, canApproveOrder = canManage, canIssueOrder = canManage, canCancelOrder = canManage, canReceiveOrder = canManage, canManageSuppliers = canManage }) {
   const supplierRows = suppliers.map(supplier =>
     '<article class="ops-row"><div><strong>' + esc(supplier.displayName) + '</strong>' +
     '<small>' + esc(supplier.legalName || "Proveedor") + ' · ' + esc(supplier.email || supplier.phone || "Sin contacto") +
@@ -60,17 +60,17 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
     esc(purchaseStatus(order.status)) + '</span><button class="text-link" type="button" data-po-open="' +
     esc(order.purchaseOrderId) + '">Abrir →</button></article>'
   ).join("");
-  const orderActions = selectedOrder && canManage ? ([
-    ["draft", "submit", "Enviar a revisión"],
-    ["submitted", "approve", "Aprobar"],
-    ["approved", "order", "Emitir al proveedor"]
-  ].filter(([from]) => selectedOrder.status === from).map(([, action, label]) =>
+  const orderActions = selectedOrder ? ([
+    ...(selectedOrder.status === "draft" && canSubmitOrder ? [["submit","Enviar a revisión"]] : []),
+    ...(selectedOrder.status === "submitted" && canApproveOrder ? [["approve","Aprobar orden"]] : []),
+    ...(selectedOrder.status === "approved" && canIssueOrder ? [["order","Emitir al proveedor"]] : [])
+  ].map(([action,label]) =>
     '<button class="button primary small" data-po-transition="' + action + '" data-po-id="' +
     esc(selectedOrder.purchaseOrderId) + '" type="button">' + label + ' →</button>'
   ).join("") +
-  (["draft", "submitted", "approved"].includes(selectedOrder.status) ?
-    '<button class="button secondary small" data-po-transition="cancel" data-po-id="' +
-    esc(selectedOrder.purchaseOrderId) + '" type="button">Cancelar</button>' : "")) : "";
+  (canCancelOrder && ["draft","submitted","approved"].includes(selectedOrder.status)
+    ? '<button class="button secondary small" data-po-transition="cancel" data-po-id="' +
+      esc(selectedOrder.purchaseOrderId) + '" type="button">Cancelar</button>' : "")) : "";
   const orderLines = selectedOrder?.lines || [];
   const detailLines = orderLines.map(line =>
     '<tr><td><strong>' + esc(line.name) + '</strong><small>' + esc(line.sku || "Sin SKU") + '</small></td>' +
@@ -78,7 +78,7 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
     '<td>' + esc(line.quantityReceived) + ' ' + esc(line.purchaseUnit) + '</td>' +
     '<td>' + moneyLabel(line.lineTotalMinor, selectedOrder.currency) + '</td></tr>'
   ).join("");
-  const receiveForm = selectedOrder && canManage && ["ordered", "partially_received"].includes(selectedOrder.status)
+  const receiveForm = selectedOrder && canReceiveOrder && ["ordered", "partially_received"].includes(selectedOrder.status)
     ? '<form id="purchase-order-receive-form" class="device-form ops-form" data-po-id="' + esc(selectedOrder.purchaseOrderId) + '">' +
       '<span class="eyebrow">RECEPCIÓN FÍSICA</span><h3>Registrar cantidades recibidas</h3>' +
       orderLines.map(line => {
@@ -102,7 +102,7 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
       '<div class="ops-summary"><span>Total</span><strong>' + moneyLabel(selectedOrder.totalMinor, selectedOrder.currency) + '</strong></div>' +
       receiveForm + '</section>'
     : '<section class="panel ops-panel"><p class="empty">Abre una orden para revisar sus líneas, aprobarla, emitirla o registrar una recepción parcial.</p></section>';
-  const createOrder = canManage
+  const createOrder = canCreateOrder && suppliers.some(item => item.status === "active")
     ? '<form id="purchase-order-form" class="device-form ops-form"><span class="eyebrow">NUEVA ORDEN</span><h3>Crear orden de compra</h3>' +
       '<div class="form-grid"><label>Proveedor<select name="supplierId" required>' +
       selectOptions(suppliers.filter(item => item.status === "active"), "supplierId", "displayName", "Selecciona proveedor") +
@@ -115,8 +115,8 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
       '<label>Notas<input name="notes" maxlength="2000" placeholder="Condiciones, entrega, especificaciones"></label>' +
       '<button class="button primary" type="submit">Guardar borrador →</button>' +
       '<p class="muted">El primer flujo registra una línea manual. La orden queda como borrador; emitirla requiere aprobación explícita.</p></form>'
-    : '<p class="empty">Tu cuenta tiene permiso de consulta, pero no de crear o aprobar compras.</p>';
-  const createSupplier = canManage
+    : '<p class="empty">No tienes proveedores activos o permiso de captura de órdenes en esta sucursal.</p>';
+  const createSupplier = canManageSuppliers
     ? '<form id="supplier-form" class="device-form ops-form"><span class="eyebrow">ALTA DE PROVEEDOR</span><h3>Registrar proveedor</h3>' +
       '<div class="form-grid"><label>Nombre comercial<input name="displayName" maxlength="180" required></label>' +
       '<label>Razón social<input name="legalName" maxlength="240"></label>' +
