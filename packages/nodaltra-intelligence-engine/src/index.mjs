@@ -146,6 +146,7 @@ export async function buildAgroLotDecisionContext(input) {
     tenantRef, tenantContractId: tenantId, actorId, locationRef, operationDate,
     organization: {
       tenantName: organization.tenantName || null,
+      locationName: organization.locationName || null,
       industryCode: organization.industryCode || null,
       organizationStructure: organization.organizationStructure || null,
       profileRevision: organization.profileRevision || null,
