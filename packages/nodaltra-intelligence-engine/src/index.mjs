@@ -107,6 +107,10 @@ function normalizeTemporal(value) {
   if (value instanceof Date) return value.toISOString();
   return value == null ? null : String(value);
 }
+function normalizeDate(value) {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return value == null ? null : String(value);
+}
 function mexicoCalendarDate(value) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit"
@@ -117,8 +121,9 @@ function mexicoCalendarDate(value) {
 function addFact(facts, key, value, unit, classification, sourceId, observedAt) {
   if (value === undefined || value === null || value === "") return;
   if (!CODE.test(key)) fail("INVALID_FACT_KEY", "Clave de hecho no válida: " + key);
+  const normalizedValue = value instanceof Date ? value.toISOString().slice(0, 10) : value;
   facts.push({
-    key, value: typeof value === "number" || typeof value === "boolean" ? value : String(value),
+    key, value: typeof normalizedValue === "number" || typeof normalizedValue === "boolean" ? normalizedValue : String(normalizedValue),
     unit: unit || null, classification, sourceIds: [sourceId], observedAt
   });
 }
@@ -170,15 +175,15 @@ export async function buildAgroLotDecisionContext(input) {
       quantityProduced: lot.quantityProduced, quantityAvailable: lot.quantityAvailable,
       quantityReserved: lot.quantityReserved, quantitySold: lot.quantitySold, quantityLost: lot.quantityLost,
       quantityUnit: lot.quantityUnit, currency: lot.currency,
-      producedOn: normalizeTemporal(lot.producedOn), harvestOn: normalizeTemporal(lot.harvestOn),
-      bestBefore: normalizeTemporal(lot.bestBefore), qualityStatus: lot.qualityStatus, status: lot.status,
+      producedOn: normalizeDate(lot.producedOn), harvestOn: normalizeDate(lot.harvestOn),
+      bestBefore: normalizeDate(lot.bestBefore), qualityStatus: lot.qualityStatus, status: lot.status,
       stateCode, municipalityName: lot.municipalityName,
       productionUnitName: lot.productionUnitName, productionUnitType: lot.productionUnitType,
       productionUnitVerificationStatus: lot.productionUnitVerificationStatus || null,
       productiveArea: lot.productiveArea || null, areaUnit: lot.areaUnit || null,
       cycleType: lot.cycleType, cycleProductName: lot.cycleProductName, cycleSpeciesName: lot.cycleSpeciesName,
       cycleVarietyOrBreed: lot.cycleVarietyOrBreed || null, cycleProductionSystem: lot.cycleProductionSystem || null,
-      cycleStartsOn: normalizeTemporal(lot.cycleStartsOn), cycleExpectedEndsOn: normalizeTemporal(lot.cycleExpectedEndsOn),
+      cycleStartsOn: normalizeDate(lot.cycleStartsOn), cycleExpectedEndsOn: normalizeDate(lot.cycleExpectedEndsOn),
       cyclePlannedQuantity: lot.cyclePlannedQuantity || null, cycleActualQuantity: lot.cycleActualQuantity || null,
       cycleQuantityUnit: lot.cycleQuantityUnit || null, cycleAreaPlanted: lot.cycleAreaPlanted || null,
       cycleAreaHarvested: lot.cycleAreaHarvested || null, cycleStatus: lot.cycleStatus || null
