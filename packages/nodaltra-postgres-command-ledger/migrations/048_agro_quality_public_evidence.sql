@@ -27,7 +27,16 @@ AS $function$
     latest.status AS quality_check_status,
     l.quality_status AS lot_quality_status,
     latest.checked_at AS quality_checked_at,
-    latest.results -> 'attributes' AS quality_attributes
+    CASE
+      WHEN latest.status = 'passed'
+       AND l.quality_status = 'verified'
+       AND jsonb_typeof(latest.results) = 'object'
+       AND latest.results ->> 'schemaVersion' = '1'
+       AND jsonb_typeof(latest.results -> 'attributes') = 'array'
+       AND jsonb_array_length(latest.results -> 'attributes') > 0
+      THEN latest.results -> 'attributes'
+      ELSE NULL
+    END AS quality_attributes
   FROM public.nodaltra_agro_supply_offers o
   JOIN public.nodaltra_b2b_listings listing
     ON listing.tenant_id = o.seller_tenant_id
@@ -37,7 +46,7 @@ AS $function$
     ON l.tenant_id = o.seller_tenant_id
    AND l.location_id = o.seller_location_id
    AND l.production_lot_id = o.production_lot_id
-  JOIN LATERAL (
+  LEFT JOIN LATERAL (
     SELECT q.status, q.checked_at, q.results
     FROM public.nodaltra_agro_quality_checks q
     WHERE q.tenant_id = o.seller_tenant_id
@@ -49,13 +58,7 @@ AS $function$
   WHERE o.status = 'published'
     AND o.quantity_available > 0
     AND listing.published = true
-    AND listing.status = 'active'
-    AND l.quality_status = 'verified'
-    AND latest.status = 'passed'
-    AND jsonb_typeof(latest.results) = 'object'
-    AND latest.results ->> 'schemaVersion' = '1'
-    AND jsonb_typeof(latest.results -> 'attributes') = 'array'
-    AND jsonb_array_length(latest.results -> 'attributes') > 0;
+    AND listing.status = 'active';
 $function$;
 
 REVOKE ALL ON FUNCTION public.nodaltra_agro_public_quality_evidence_read()
