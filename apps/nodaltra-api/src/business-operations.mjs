@@ -85,9 +85,17 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
         const remaining = Math.max(0, Number(line.quantityOrdered) - Number(line.quantityReceived));
         return '<div class="ops-receipt-line"><strong>' + esc(line.name) + '</strong><small>Pendiente: ' + esc(remaining) + ' ' + esc(line.purchaseUnit) + '</small>' +
           '<input type="hidden" name="purchaseOrderLineId" value="' + esc(line.lineId) + '">' +
+          '<input type="hidden" name="agroInputItemId" value="' + esc(line.agroInputItemId || "") + '">' +
           '<div class="form-grid"><label>Aceptada<input name="acceptedQuantity" inputmode="decimal" value="' + esc(remaining) + '" required></label>' +
           '<label>Rechazada<input name="rejectedQuantity" inputmode="decimal" value="0" required></label>' +
-          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div></div>';
+          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div>' +
+          (line.agroInputItemId ? '<div class="agro-receipt-fields"><small>LOTE DE INSUMO AGRO · Unidad base: ' + esc(line.agroInputBaseUnit || "—") + ' · Conversión congelada: ' + esc(line.agroInputConversionFactor || "—") + '</small>' +
+            '<div class="form-grid"><label>Lote del proveedor' + (line.requiresSupplierBatch ? ' · obligatorio' : '') + '<input name="supplierLotCode" maxlength="120" ' + (line.requiresSupplierBatch ? 'required' : '') + ' placeholder="Lote impreso en envase"></label>' +
+            '<label>Inspección<select name="inspectionStatus"><option value="accepted">Aceptado</option><option value="quarantined">Cuarentena</option><option value="rejected">Rechazado</option></select></label>' +
+            '<label>Fabricación<input name="manufacturedOn" type="date"></label>' +
+            '<label>Caducidad' + (line.expiryRequired ? ' · obligatoria' : '') + '<input name="expiresOn" type="date" ' + (line.expiryRequired ? 'required' : '') + '></label>' +
+            '<label>Área de almacén<input name="storageArea" maxlength="120" placeholder="Bodega seca A / anaquel 3"></label>' +
+            '<label>Folio de certificado / análisis<input name="certificateReference" maxlength="180" placeholder="Solo referencia declarada"></label></div></div>' : '') + '</div>';
       }).join("") +
       '<label>Referencia / remisión<input name="reference" maxlength="120" placeholder="Folio de entrega o remisión"></label>' +
       '<button class="button primary" type="submit">Confirmar recepción →</button>' +
