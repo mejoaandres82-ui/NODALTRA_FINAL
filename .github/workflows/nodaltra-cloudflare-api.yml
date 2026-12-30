@@ -2,7 +2,7 @@ name: NODALTRA Cloudflare Edge API
 
 on:
   pull_request:
-    branches: [feat/nodaltra-authenticated-command-ingress, main, security/p0-b2b-and-role-minimum-privilege]
+    branches: [feat/nodaltra-authenticated-command-ingress, main, security/p0-b2b-and-role-minimum-privilege, security/p1-resource-assignments-audit]
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
