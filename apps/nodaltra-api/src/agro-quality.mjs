@@ -230,14 +230,13 @@ export function evaluateAgroQualityCompatibility(demand, offer, { now = new Date
   } catch (error) {
     return { eligible: false, status: "invalid_requirements", reason: error.message, matchedAttributes: [], missingAttributes: [], failedAttributes: [] };
   }
-  if (requirements.attributes.length === 0) {
-    return { eligible: true, status: "not_requested", reason: "La demanda no especificó requisitos de calidad.", matchedAttributes: [], missingAttributes: [], failedAttributes: [] };
-  }
-
   const checkStatus = offer?.quality_check_status;
   const lotStatus = offer?.lot_quality_status;
   if (checkStatus === "failed" || lotStatus === "rejected") {
-    return { eligible: false, status: "incompatible", reason: "El control vigente reporta rechazo de calidad.", matchedAttributes: [], missingAttributes: [], failedAttributes: requirements.attributes.map(x => x.code) };
+    return { eligible: false, status: "incompatible", reason: "El control vigente reporta rechazo de calidad.", matchedAttributes: [], missingAttributes: requirements.attributes.map(x => x.code), failedAttributes: requirements.attributes.map(x => x.code) };
+  }
+  if (requirements.attributes.length === 0) {
+    return { eligible: true, status: "not_requested", reason: "La demanda no especificó requisitos de calidad.", matchedAttributes: [], missingAttributes: [], failedAttributes: [] };
   }
   if (checkStatus !== "passed" || lotStatus !== "verified") {
     return { eligible: false, status: "insufficient_evidence", reason: "El lote no tiene un control de calidad vigente aprobado.", matchedAttributes: [], missingAttributes: requirements.attributes.map(x => x.code), failedAttributes: [] };
