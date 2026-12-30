@@ -15,6 +15,9 @@ test("route stop failures require and persist an incident reason", async () => {
   assert.match(route, /optionalString\(body\.note, 500\)/);
   assert.match(route, /notes=CASE WHEN \$5='failed'/);
   assert.match(route, /CONCAT_WS\(E'\\\\n'/);
+  assert.match(route, /UPDATE nodaltra_shipments SET status='failed'/);
+  assert.match(route, /event_type,actor_id,details/);
+  assert.match(route, /JSON\.stringify\(\{ routeId, stopId, note: incidentNote \}\)/);
 });
 
 test("payment creation links a purchase or B2B order and derives the participant direction", async () => {
