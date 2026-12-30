@@ -224,7 +224,7 @@ export function validateAgentDecisionContext(input) {
       exactKeys(rule, ["ruleId","version","status","sourceIds"], "ruleRefs[" + i + "]");
       const refs = stringArray(rule.sourceIds, "ruleRefs.sourceIds", null, 1, 20);
       for (const ref of refs) if (!sourceIds.has(ref)) fail("UNKNOWN_RULE_SOURCE", "Una regla referencia una fuente inexistente: " + ref);
-      return { ruleId: code(rule.ruleId, "ruleId"), version: positiveInteger(rule.version, "rule.version"), status: oneOf(rule.status, new Set(["active","approved","verified","not_applicable","unknown","draft","rejected"]), "rule.status"), sourceIds: refs };
+      return { ruleId: code(rule.ruleId, "ruleId"), version: positiveInteger(rule.version, "rule.version"), status: oneOf(rule.status, new Set(["draft","review_pending","approved","rejected"]), "rule.status"), sourceIds: refs };
     }),
     missingFacts: stringArray(input.legalAssessment.missingFacts, "legalAssessment.missingFacts", null, 0, 100),
     blockingIssues: stringArray(input.legalAssessment.blockingIssues, "legalAssessment.blockingIssues", null, 0, 100),
@@ -283,7 +283,7 @@ export function evaluateDecisionGate(input) {
   if (legal.status === "REVIEW_REQUIRED" || legal.professionalReviewRequired) reasons.push("La evaluación requiere revisión profesional o humana.");
   if (legal.missingFacts.length) reasons.push("Faltan hechos jurídicamente relevantes: " + legal.missingFacts.join(", "));
   if (legal.conditionsOutstanding.length) reasons.push("Hay condiciones pendientes: " + legal.conditionsOutstanding.join(", "));
-  const unusableRules = legal.ruleRefs.filter(rule => !["active","not_applicable"].includes(rule.status));
+  const unusableRules = legal.ruleRefs.filter(rule => rule.status !== "approved");
   if (unusableRules.length) reasons.push("Hay reglas jurídicas no activas, no verificadas o rechazadas: " + unusableRules.map(rule => rule.ruleId).join(", "));
   if ((legal.status === "ALLOW" || legal.status === "ALLOW_WITH_CONDITIONS") && legal.ruleRefs.length === 0) reasons.push("No hay referencias versionadas de reglas que sustenten el resultado jurídico.");
   const legalSourceIds = new Set(legal.ruleRefs.flatMap(rule => rule.sourceIds));
