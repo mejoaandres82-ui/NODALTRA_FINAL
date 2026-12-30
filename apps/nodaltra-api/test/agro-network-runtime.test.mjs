@@ -31,6 +31,9 @@ test("the Worker mounts the protected Agro network behind existing restaurant de
  assert.match(router,/authorizeScope/);
  assert.match(router,/assertBusinessModelModule/);
  assert.match(router,/requireOrigin/);
+ assert.match(router,/normalizeAgroQualityRequirements/);
+ assert.match(router,/evaluateAgroQualityCompatibility/);
+ assert.match(router,/nodaltra_agro_quality_checks/);
 });
 
 test("the authenticated client exposes only Agro operations, traceability and organization controls",async()=>{
@@ -60,4 +63,23 @@ test("the authenticated Agro interface connects cycle planning, lot linkage, ord
  assert.match(client,/api\("\/api\/economic\/shipments"/);
  assert.match(client,/api\("\/api\/agro\/network\/fulfillments"/);
  assert.match(client,/data-agro-fulfillment-status/);
+});
+
+
+test("buyer demands and producer lot controls expose the versioned quality contract", async () => {
+ const [client,router,quality] = await Promise.all([
+  read("../src/client.mjs"),
+  read("../src/agro-network.mjs"),
+  read("../src/agro-quality.mjs")
+ ]);
+ assert.match(client,/id="agro-demand-category"/);
+ assert.match(client,/name="qualityCode0"/);
+ assert.match(client,/name="qualityValue0"/);
+ assert.match(client,/name="evidenceType"/);
+ assert.match(client,/name="observedAt"/);
+ assert.match(router,/normalizeAgroQualityRequirements/);
+ assert.match(router,/normalizeAgroQualityResults/);
+ assert.match(router,/quality_check_results/);
+ assert.match(router,/lot_quality_status/);
+ assert.match(quality,/export function evaluateAgroQualityCompatibility/);
 });
