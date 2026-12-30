@@ -1,0 +1,17 @@
+{
+  "name": "@nodaltra/intelligence-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./service-profile-schema": "./schemas/service-intelligence-profile.v1.schema.json",
+    "./decision-context-schema": "./schemas/agent-decision-context.v1.schema.json"
+  },
+  "scripts": {
+    "check": "node --check src/index.mjs && node --test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
