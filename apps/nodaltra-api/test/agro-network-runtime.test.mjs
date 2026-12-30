@@ -87,3 +87,23 @@ test("buyer demands and producer lot controls expose the versioned quality contr
  assert.match(client,/REVISIÓN DE CALIDAD/);
  assert.match(quality,/export function evaluateAgroQualityCompatibility/);
 });
+
+test("Agro cost ledger routes require dedicated read, capture, allocation and reversal permissions", async () => {
+ const [router,contract,roles] = await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/agro-costs.mjs"),
+  read("../src/role-templates.mjs")
+ ]);
+ assert.match(router,/agro\.cost\.read/);
+ assert.match(router,/agro\.cost\.capture/);
+ assert.match(router,/agro\.cost\.allocate/);
+ assert.match(router,/agro\.cost\.reverse/);
+ assert.match(router,/api\.get\("\/costs"/);
+ assert.match(router,/api\.get\("\/costs\/summary"/);
+ assert.match(router,/api\.post\("\/costs"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/allocations"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/reversals"/);
+ assert.match(contract,/normalizeAgroCostEntry/);
+ assert.match(contract,/normalizeAgroCostAllocation/);
+ assert.match(roles,/agro_cost_recorder/);
+});
