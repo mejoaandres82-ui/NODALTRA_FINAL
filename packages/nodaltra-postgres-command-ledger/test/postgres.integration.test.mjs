@@ -1310,18 +1310,53 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             [herdA]
           );
           assert.equal(netAllocation.rows[0].net,"0",'reversals negate cost allocations without mutating their source');
+
+
+          await livestockClient.query(
+            "INSERT INTO nodaltra_agro_livestock_weight_records(tenant_id,location_id,weight_record_id,herd_batch_id,animals_sampled,average_weight_kg,method,measured_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','16000000-0000-4000-8000-000000000001',$1,10,282,'Báscula calibrada','2026-12-22T08:00:00Z','livestock-weight-a1',$2)",
+            [herdA,userA]
+          );
+          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET average_live_weight_kg=282 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
+          await livestockClient.query(
+            "INSERT INTO nodaltra_agro_livestock_reproduction_events(tenant_id,location_id,reproduction_event_id,herd_batch_id,event_type,animals_involved,offspring_count,occurred_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','17000000-0000-4000-8000-000000000001',$1,'birth',1,2,'2026-12-22T11:00:00Z','livestock-birth-a1',$2)",
+            [herdA,userA]
+          );
+          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count+2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
+          await livestockClient.query(
+            "INSERT INTO nodaltra_agro_livestock_movements(tenant_id,location_id,movement_id,source_herd_batch_id,destination_herd_batch_id,movement_type,animals_moved,destination_snapshot,external_document_status,moved_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','18000000-0000-4000-8000-000000000001',$1,$2,'transfer',3,'{}'::jsonb,'evidence_recorded','2026-12-22T15:00:00Z','livestock-transfer-a1',$3)",
+            [herdA,herdB,userA]
+          );
+          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count-3 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
+          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count+3 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdB]);
+          const herdCounts=await livestockClient.query("SELECT batch_code,animal_count,average_live_weight_kg::text AS average_weight FROM nodaltra_agro_herd_batches WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=ANY($1::uuid[]) ORDER BY batch_code",[[herdA,herdB]]);
+          assert.deepEqual(herdCounts.rows,[
+            {batch_code:'HERD-A',animal_count:9,average_weight:'282.000000'},
+            {batch_code:'HERD-B',animal_count:3,average_weight:null}
+          ]);
+          await livestockClient.query('COMMIT');
           // Competing allocation requests serialize on the same per-cost advisory lock.
           const concurrentCostEntry='18000000-0000-4000-8000-000000000002';
-          await livestockClient.query(
+          await allocationRaceA.query(
             "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',100000,'MXN','manual','integration-feed-cost-race','primary','declared','[]'::jsonb,'integration:cost:race:entry',$2,$3)",
             [concurrentCostEntry,'f'.repeat(64),userA]
           );
+          await allocationRaceA.query('COMMIT');
+          await allocationRaceA.query('BEGIN');
+          await allocationRaceA.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
           const allocationRaceA=await app.connect();
           const allocationRaceB=await app.connect();
           try {
             await allocationRaceA.query('BEGIN');
-            await allocationRaceB.query('BEGIN');
             await allocationRaceA.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+            await allocationRaceA.query(
+              "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',100000,'MXN','manual','integration-feed-cost-race','primary','declared','[]'::jsonb,'integration:cost:race:entry',$2,$3)",
+              [concurrentCostEntry,'f'.repeat(64),userA]
+            );
+            await allocationRaceA.query('COMMIT');
+            await allocationRaceA.query('BEGIN');
+            await allocationRaceA.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+            await allocationRaceB.query('BEGIN');
+            await allocationRaceB.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
             await allocationRaceB.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
             await allocationRaceA.query(
               "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000003',$1,'herd_batch',$2,60000,'direct','integration:cost:race:alloc-a',$3,$4)",
@@ -1351,29 +1386,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             allocationRaceB.release();
           }
 
-
-          await livestockClient.query(
-            "INSERT INTO nodaltra_agro_livestock_weight_records(tenant_id,location_id,weight_record_id,herd_batch_id,animals_sampled,average_weight_kg,method,measured_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','16000000-0000-4000-8000-000000000001',$1,10,282,'Báscula calibrada','2026-12-22T08:00:00Z','livestock-weight-a1',$2)",
-            [herdA,userA]
-          );
-          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET average_live_weight_kg=282 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
-          await livestockClient.query(
-            "INSERT INTO nodaltra_agro_livestock_reproduction_events(tenant_id,location_id,reproduction_event_id,herd_batch_id,event_type,animals_involved,offspring_count,occurred_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','17000000-0000-4000-8000-000000000001',$1,'birth',1,2,'2026-12-22T11:00:00Z','livestock-birth-a1',$2)",
-            [herdA,userA]
-          );
-          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count+2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
-          await livestockClient.query(
-            "INSERT INTO nodaltra_agro_livestock_movements(tenant_id,location_id,movement_id,source_herd_batch_id,destination_herd_batch_id,movement_type,animals_moved,destination_snapshot,external_document_status,moved_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','18000000-0000-4000-8000-000000000001',$1,$2,'transfer',3,'{}'::jsonb,'evidence_recorded','2026-12-22T15:00:00Z','livestock-transfer-a1',$3)",
-            [herdA,herdB,userA]
-          );
-          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count-3 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdA]);
-          await livestockClient.query("UPDATE nodaltra_agro_herd_batches SET animal_count=animal_count+3 WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=$1",[herdB]);
-          const herdCounts=await livestockClient.query("SELECT batch_code,animal_count,average_live_weight_kg::text AS average_weight FROM nodaltra_agro_herd_batches WHERE tenant_id='tenant-a' AND location_id='location-a' AND herd_batch_id=ANY($1::uuid[]) ORDER BY batch_code",[[herdA,herdB]]);
-          assert.deepEqual(herdCounts.rows,[
-            {batch_code:'HERD-A',animal_count:9,average_weight:'282.000000'},
-            {batch_code:'HERD-B',animal_count:3,average_weight:null}
-          ]);
-          await livestockClient.query('COMMIT');
           await assert.rejects(
             admin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND cost_entry_id='18000000-0000-4000-8000-000000000001'"),
             error=>error.code==='55000'
