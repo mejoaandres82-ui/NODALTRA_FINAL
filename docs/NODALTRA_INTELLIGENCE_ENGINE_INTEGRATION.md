@@ -44,7 +44,17 @@ The present applicability evaluator is intentionally narrow:
 
 This is not yet a full operation/service applicability engine. It does not currently expose a general operation snapshot with product, presentation, transformation, origin, destination, custody, transport, counterparties and money flow. Extending those dimensions must happen within M26's versioned rule governance, not in an LLM prompt or a parallel evaluator.
 
-Sources: products/accountant-os/apps/api/src/requirement-rules.ts and requirement-rule-api.ts.
+A critical boundary is explicit in the migration itself: the current rules are tenant-authored and no statutory requirements are seeded or inferred. Therefore, M26 is a governed tenant rule-authoring/evaluation foundation, not yet a centrally curated corpus of Mexican federal, state and municipal law. Its current onboarding evaluator selects approved rule versions by one exact jurisdiction code and an accounting cutover date, then evaluates only the onboarding business/tax snapshots. It does not yet resolve a federal-to-state-to-municipal hierarchy or the legal role of each participant in a service transaction.
+
+The target architecture must keep three classes separate:
+
+1. A platform-curated statutory and regulatory catalog, with official source artifacts, legal authority, jurisdiction hierarchy, publication/effective/expiry dates and professional approval.
+2. Tenant-specific policies, contractual requirements and organization facts, which must not be mislabeled as statutory law.
+3. Operation-specific applicability decisions, evaluated against the authenticated entity, activity, service, product, movement, counterparties, custody, transaction date and geography.
+
+A new legal catalog must not silently seed binding rules. Every executable legal rule still requires a source-backed version, an explicit applicability model, independent review and tests. This PR only creates the contract boundary; it does not claim to have populated that legal corpus.
+
+Sources: products/accountant-os/apps/api/src/requirement-rules.ts, requirement-rule-api.ts and specification/v4/migrations/0014_versioned_day_zero_requirement_rules.sql.
 
 ### 2.3 Source governance
 
@@ -119,6 +129,7 @@ The gate does not calculate legal or economic results. Those results must be gen
 
 | Priority | Gap | Required implementation | Dependency / acceptance |
 |---|---|---|---|
+| P0 | There is no centrally curated statutory rule corpus; current M26 rules are tenant-authored | Establish a platform-curated, source-backed federal/state/municipal rule catalog with separate tenant-policy overlays; require independent legal approval before a rule is executable | Verified official sources, jurisdiction precedence, legal reviewer approval, temporal and golden-case tests |
 | P0 | M26 only evaluates a narrow business/tax profile | Add a versioned operation/service context and approved condition paths for activity, product, transformation, origin/destination, actor roles, custody, transport and operation date | Legal review, schema migration, positive and negative applicability tests |
 | P0 | NODALTRA agent has no read-only legal assessment tool | Expose a tenant/entity-scoped read-only M26 assessment adapter; derive actor and tenant from authenticated session | No client-supplied tenant authority; tests for cross-tenant access and stale rules |
 | P0 | Economic calculations are not yet unified in Acompaña | Connect the reviewed cost ledger and price comparison components; return calculation version, units, costs, scenarios and missing inputs | Review/merge cost ledger workstream; reconciliation and numerical golden tests |
