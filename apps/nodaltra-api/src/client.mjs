@@ -133,13 +133,27 @@ function businessModelModuleMarkup(model){
   return '<article class="device-row"><div><strong>'+esc(module.name)+'</strong><small>'+esc(module.limitation||"Disponible en el perfil seleccionado.")+'</small></div><span class="status '+status+'">'+label+'</span></article>';
  }).join("")+'</div>';
 }
+function businessModelOptionalModuleMarkup(model,enabledModules=[]){
+ if(!model)return '<p class="empty">Selecciona un giro para revisar los módulos opcionales.</p>';
+ const enabled=new Set(enabledModules||[]);
+ const available=(model.modules||[]).filter(module=>(model.optionalModules||[]).includes(module.code)&&["implemented","partial"].includes(module.status));
+ if(!available.length)return '<p class="empty">Este giro no tiene módulos opcionales disponibles para habilitar.</p>';
+ return '<div class="optional-module-grid">'+available.map(module=>
+  '<label class="optional-module-choice"><input type="checkbox" name="enabledModules" value="'+esc(module.code)+'" '+(enabled.has(module.code)?"checked":"")+'><span><strong>'+esc(module.name)+'</strong><small>'+esc(module.limitation||"Disponible para este perfil.")+'</small></span><i>'+ (module.status==="partial"?"Parcial":"Disponible") +'</i></label>'
+ ).join("")+'</div><p class="muted">Activa únicamente los módulos que tu organización utilizará. La activación habilita sus pantallas y APIs; no crea proveedores, pedidos, cuentas ni movimientos.</p>';
+}
 function updateBusinessModelModulePreview(){
  const industry=$("#business-model-industry")?.value;
  const model=state.businessModels.find(item=>item.code===industry);
  const preview=$("#business-model-module-preview");
  const description=$("#business-model-description");
+ const optional=$("#business-model-optional-modules");
  if(preview)preview.innerHTML=businessModelModuleMarkup(model);
  if(description)description.textContent=model?.description||"Selecciona un giro para ver la configuración base.";
+ if(optional){
+  const enabled=state.businessProfile?.industryCode===industry?state.businessProfile.enabledModules:(model?.defaultModules||[]);
+  optional.innerHTML=businessModelOptionalModuleMarkup(model,enabled);
+ }
  if(model?.defaultSettings){
   const channelSelect=$("#business-model-channels");
   if(channelSelect){
@@ -664,6 +678,7 @@ async function loadTab(){
     '<form id="business-model-form" class="device-form"><input type="hidden" name="expectedRevision" value="'+Number(data.revision)+'">'+
     '<div class="form-grid"><label>Giro del negocio<select id="business-model-industry" name="industryCode" required><option value="">Selecciona un giro</option>'+industryOptions+'</select></label><label>Estructura organizacional<select name="organizationStructure" required>'+structureOptions+'</select></label></div>'+
     '<p id="business-model-description" class="muted">'+esc(state.businessModels.find(model=>model.code===current?.industryCode)?.description||"Selecciona un giro para ver la configuración base.")+'</p>'+
+    '<section class="optional-module-section"><div><span class="eyebrow">CAPACIDADES ADICIONALES</span><h3>Módulos opcionales</h3></div><div id="business-model-optional-modules">'+businessModelOptionalModuleMarkup(state.businessModels.find(model=>model.code===current?.industryCode),current?.enabledModules||[])+'</div></section>'+
     '<div class="form-grid"><label>Moneda ISO<input name="currencyCode" value="'+esc(settings.currencyCode||"MXN")+'" maxlength="3" pattern="[A-Z]{3}" required></label><label>Zona horaria<input name="timeZone" value="'+esc(settings.timeZone||"America/Mexico_City")+'" maxlength="80" required></label></div>'+
     '<div class="form-grid"><label>Canales comerciales<select id="business-model-channels" name="channels" multiple size="5" required>'+channelOptions+'</select><small class="muted">Puedes seleccionar más de un canal con Ctrl o Cmd.</small></label><label>Tipo de inventario<select id="business-model-inventory-mode" name="inventoryMode"><option value="ingredients" '+(settings.inventoryMode==="ingredients"?"selected":"")+'>Ingredientes / insumos</option><option value="none" '+(settings.inventoryMode==="none"?"selected":"")+'>Sin inventario operativo</option><option value="goods" disabled>Mercancía · Próximamente</option><option value="mixed" disabled>Mixto · Próximamente</option></select><small class="muted">El control actual cubre ingredientes y recetas. Mercancía y operación mixta se habilitarán cuando sus ledgers estén implementados.</small></label></div>'+
     '<div class="device-actions"><button class="button primary" type="submit">Guardar modelo · Crear revisión</button><span class="muted">Revisión esperada: '+Number(data.revision)+'</span></div></form></section>'+
@@ -962,6 +977,7 @@ root.addEventListener("submit",async event=>{
     expectedRevision:Number(values.get("expectedRevision")),
     industryCode:values.get("industryCode"),
     organizationStructure:values.get("organizationStructure"),
+    enabledModules:values.getAll("enabledModules"),
     settings:{
      currencyCode:String(values.get("currencyCode")||"").trim().toUpperCase(),
      timeZone:String(values.get("timeZone")||"").trim(),
