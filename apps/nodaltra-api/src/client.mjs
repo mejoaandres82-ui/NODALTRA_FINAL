@@ -1471,7 +1471,7 @@ root.addEventListener("change",async event=>{
  if(event.target.id==="assignment-resource"){
   const type=String(event.target.value||"").split("::")[0];
   const roles={
-   "purchase-order":[["procurement_clerk","Auxiliar de compras"],["procurement_approver","Aprobador de compras"],["observer","Observador"]],
+   "purchase-order":[["procurement_clerk","Auxiliar de compras"],["observer","Observador"]],
    "shipment":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
    "route":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
    "problem-case":[["field_advisor","Técnico de campo"],["quality_inspector","Inspector de calidad"],["case_owner","Responsable del expediente"]]
