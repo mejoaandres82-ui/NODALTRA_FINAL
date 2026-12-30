@@ -2,14 +2,15 @@
  * Versioned role templates used by NODALTRA bootstrap and membership invitations.
  * Assigned-read roles receive access only to records linked to their membership.
  */
-export const ROLE_TEMPLATE_VERSION = 4;
+export const ROLE_TEMPLATE_VERSION = 5;
 
 const OWNER_PERMISSIONS = Object.freeze([
   "operations.read", "operations.manage", "team.manage", "platform.organization.manage",
   "catalog.manage", "procurement.read", "procurement.manage", "logistics.read",
   "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage",
   "security.assignments.manage", "security.audit.read",
-  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read"
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
+  "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse"
 ]);
 
 const MANAGER_PERMISSIONS = Object.freeze([
@@ -33,5 +34,6 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
-  Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) })
+  Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) }),
+  Object.freeze({ code: "agro_cost_recorder", name: "Capturista de costos", permissions: Object.freeze(["agro.cost.read", "agro.cost.capture"]) })
 ]);
