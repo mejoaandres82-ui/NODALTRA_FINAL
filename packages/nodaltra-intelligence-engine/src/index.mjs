@@ -159,13 +159,22 @@ export async function buildAgroLotDecisionContext(input) {
     lot: {
       productionLotId: lot.productionLotId, lotCode: lot.lotCode, productCode: lot.productCode,
       productName: lot.productName, productCategory: lot.productCategory, speciesName: lot.speciesName,
+      varietyOrBreed: lot.varietyOrBreed || null,
       quantityProduced: lot.quantityProduced, quantityAvailable: lot.quantityAvailable,
       quantityReserved: lot.quantityReserved, quantitySold: lot.quantitySold, quantityLost: lot.quantityLost,
-      quantityUnit: lot.quantityUnit, currency: lot.currency, harvestOn: lot.harvestOn,
-      bestBefore: lot.bestBefore, qualityStatus: lot.qualityStatus, status: lot.status,
+      quantityUnit: lot.quantityUnit, currency: lot.currency,
+      producedOn: normalizeTemporal(lot.producedOn), harvestOn: normalizeTemporal(lot.harvestOn),
+      bestBefore: normalizeTemporal(lot.bestBefore), qualityStatus: lot.qualityStatus, status: lot.status,
       stateCode, municipalityName: lot.municipalityName,
       productionUnitName: lot.productionUnitName, productionUnitType: lot.productionUnitType,
-      cycleType: lot.cycleType, cycleProductName: lot.cycleProductName, cycleSpeciesName: lot.cycleSpeciesName
+      productionUnitVerificationStatus: lot.productionUnitVerificationStatus || null,
+      productiveArea: lot.productiveArea || null, areaUnit: lot.areaUnit || null,
+      cycleType: lot.cycleType, cycleProductName: lot.cycleProductName, cycleSpeciesName: lot.cycleSpeciesName,
+      cycleVarietyOrBreed: lot.cycleVarietyOrBreed || null, cycleProductionSystem: lot.cycleProductionSystem || null,
+      cycleStartsOn: normalizeTemporal(lot.cycleStartsOn), cycleExpectedEndsOn: normalizeTemporal(lot.cycleExpectedEndsOn),
+      cyclePlannedQuantity: lot.cyclePlannedQuantity || null, cycleActualQuantity: lot.cycleActualQuantity || null,
+      cycleQuantityUnit: lot.cycleQuantityUnit || null, cycleAreaPlanted: lot.cycleAreaPlanted || null,
+      cycleAreaHarvested: lot.cycleAreaHarvested || null, cycleStatus: lot.cycleStatus || null
     },
     quality: { count: Number(quality.count || 0), latestStatus: quality.latestStatus || null, latestCheckedAt: normalizeTemporal(quality.latestCheckedAt) },
     traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: normalizeTemporal(traceability.latestOccurredAt), latestEventHash: traceability.latestEventHash || null }
@@ -215,11 +224,24 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "lot.best_before", lot.bestBefore, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.state_code", stateCode, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.municipality", lot.municipalityName, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "lot.produced_on", lot.producedOn, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "lot.variety_or_breed", lot.varietyOrBreed, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_unit.name", lot.productionUnitName, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_unit.type", lot.productionUnitType, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_unit.verification_status", lot.productionUnitVerificationStatus, null, "observed", sourceId, retrievedAt);
+  addFact(facts, "production_unit.productive_area", lot.productiveArea, lot.areaUnit, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.type", lot.cycleType, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.product", lot.cycleProductName, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_cycle.species", lot.cycleSpeciesName, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.variety_or_breed", lot.cycleVarietyOrBreed, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.production_system", lot.cycleProductionSystem, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.starts_on", lot.cycleStartsOn, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.expected_ends_on", lot.cycleExpectedEndsOn, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.planned_quantity", lot.cyclePlannedQuantity, lot.cycleQuantityUnit, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.actual_quantity", lot.cycleActualQuantity, lot.cycleQuantityUnit, "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.area_planted", lot.cycleAreaPlanted, "ha", "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.area_harvested", lot.cycleAreaHarvested, "ha", "declared", sourceId, retrievedAt);
+  addFact(facts, "production_cycle.status", lot.cycleStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "quality.check_count", Number(quality.count || 0), "checks", "observed", sourceId, retrievedAt);
   addFact(facts, "quality.latest_status", quality.latestStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "traceability.event_count", Number(traceability.count || 0), "events", "observed", sourceId, retrievedAt);
