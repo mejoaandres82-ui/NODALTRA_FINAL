@@ -21,6 +21,10 @@ function text(value, field, max = 240) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) fail("INVALID_TEXT", field + " debe ser texto no vacío.");
   return value.trim();
 }
+function oneOf(value, allowed, field) {
+  if (!(allowed instanceof Set) || !allowed.has(value)) fail("INVALID_ENUM", field + " contiene un valor no permitido.");
+  return value;
+}
 function uuid(value, field) {
   if (typeof value !== "string" || !UUID.test(value)) fail("INVALID_UUID", field + " debe ser UUID.");
   return value;
@@ -191,7 +195,7 @@ export async function buildAgroLotDecisionContext(input) {
       objectiveCode: "maximize_net_proceeds",
       description: "Evaluar si conviene vender el lote y comparar el resultado económico neto de alternativas verificables.",
       metric: "net_proceeds_minor", direction: "maximize", targetValue: null,
-      unit: lot.currency || "MXN", horizonDays: null
+      unit: lot.currency || "MXN", horizonDays: undefined
     },
     facts,
     sources: [{
