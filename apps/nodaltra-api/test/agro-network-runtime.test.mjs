@@ -73,13 +73,14 @@ test("buyer demands and producer lot controls expose the versioned quality contr
   read("../src/agro-quality.mjs")
  ]);
  assert.match(client,/id="agro-demand-category"/);
- assert.match(client,/name="qualityCode0"/);
- assert.match(client,/name="qualityValue0"/);
+ assert.match(client,/name="qualityCode'\+index\+'/);
+ assert.match(client,/name="qualityValue'\+index\+'/);
  assert.match(client,/name="evidenceType"/);
  assert.match(client,/name="observedAt"/);
  assert.match(router,/normalizeAgroQualityRequirements/);
  assert.match(router,/normalizeAgroQualityResults/);
  assert.match(router,/quality_check_results/);
+ assert.match(router,/public\\.nodaltra_agro_public_quality_evidence/);
  assert.match(router,/lot_quality_status/);
  assert.match(quality,/export function evaluateAgroQualityCompatibility/);
 });
