@@ -175,6 +175,12 @@ export async function buildAgroLotDecisionContext(input) {
   const scopeSourceId = "authenticated_scope";
   const scopeSnapshotHash = await sha256Hex({
     tenantRef, locationRef, actorId, membershipId: participant.membershipId || null,
+    tenantName: organization.tenantName || null,
+    locationName: organization.locationName || null,
+    industryCode: organization.industryCode || null,
+    organizationStructure: organization.organizationStructure || null,
+    profileRevision: organization.profileRevision || null,
+    enabledModules: Array.isArray(organization.enabledModules) ? [...organization.enabledModules].sort() : [],
     permissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : []
   });
   const facts = [];
@@ -182,6 +188,7 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "location.external_id", locationRef, null, "observed", scopeSourceId, retrievedAt);
   addFact(facts, "participant.membership_id", participant.membershipId, null, "observed", scopeSourceId, retrievedAt);
   addFact(facts, "organization.name", organization.tenantName, null, "declared", scopeSourceId, retrievedAt);
+  addFact(facts, "location.name", organization.locationName, null, "declared", scopeSourceId, retrievedAt);
   addFact(facts, "organization.industry_code", organization.industryCode, null, "declared", sourceId, retrievedAt);
   addFact(facts, "organization.structure", organization.organizationStructure, null, "declared", sourceId, retrievedAt);
   addFact(facts, "organization.profile_revision", organization.profileRevision, null, "observed", sourceId, retrievedAt);
