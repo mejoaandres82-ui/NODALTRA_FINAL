@@ -30,6 +30,9 @@ export async function resolveAgroLotDecisionContext(client, {
     || typeof actorId !== "string" || !UUID.test(actorId)) {
     throw new TypeError("El contexto autenticado requiere IDs NODALTRA de tenant/sucursal y actor UUID.");
   }
+  if (!Array.isArray(permissions) || !permissions.includes("operations.read")) {
+    throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para leer el contexto del lote.", 403);
+  }
   const profile = await client.query(
     "SELECT industry_code AS \"industryCode\",organization_structure AS \"organizationStructure\"," +
     "revision::text AS \"profileRevision\",schema_version AS \"schemaVersion\",profile_json AS \"profileJson\" " +
