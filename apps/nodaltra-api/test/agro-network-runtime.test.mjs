@@ -89,7 +89,7 @@ test("buyer demands and producer lot controls expose the versioned quality contr
 });
 
 test("Agro cost ledger routes require dedicated read, capture, allocation and reversal permissions", async () => {
- const [router,contract,roles] = await Promise.all([
+ const [router,contract,roles,client] = await Promise.all([
   read("../src/agro-network.mjs"),
   read("../src/agro-costs.mjs"),
   read("../src/role-templates.mjs")
