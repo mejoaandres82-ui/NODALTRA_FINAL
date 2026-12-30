@@ -23,6 +23,7 @@ import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } f
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 import securityApi from "./resource-assignments.mjs";
 import { appendSecurityAudit } from "./security-audit.mjs";
+import { recordSensitiveRequest } from "./security-audit-middleware.mjs";
 
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
@@ -136,9 +137,11 @@ app.use("*", async (context, next) => {
 
     await next();
     status = context.res.status;
+    await recordSensitiveRequest(context, status);
   } catch (error) {
     errorCode = typeof error?.code === "string" ? error.code : "INTERNAL_ERROR";
     status = Number.isInteger(error?.status) ? error.status : 500;
+    await recordSensitiveRequest(context, status, errorCode);
     throw error;
   } finally {
     console.log(JSON.stringify({
