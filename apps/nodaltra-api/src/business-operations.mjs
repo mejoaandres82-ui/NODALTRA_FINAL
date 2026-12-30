@@ -205,7 +205,7 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
       '<button class="button ' + (primary ? "primary" : "secondary") + ' small" data-shipment-status="' + status +
       '" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">' + label + '</button>';
     let actions = "";
-    if (canManage && shipment.status === "ready") actions = action("dispatched", "Despachar") + action("cancelled", "Cancelar");
+    if (canManage && shipment.status === "ready") actions = action("dispatched", "Despachar") + (shipment.sourceType === "b2b_order" ? "" : action("cancelled", "Cancelar"));
     if (canManage && shipment.status === "dispatched") actions = action("in_transit", "En tránsito", true) + action("failed", "Incidencia") + action("returned", "Devolver");
     if (canManage && shipment.status === "in_transit") actions = action("delivered", "Entregado", true) + action("failed", "Incidencia") + action("returned", "Devolver");
     if (canManage && shipment.status === "failed") actions = action("returned", "Marcar devuelto") + action("cancelled", "Cerrar envío");
