@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",mfaStatus:null,pendingMfaEnrollment:null,producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -23,7 +23,8 @@ const toast=(msg,error=false)=>{toastNode.textContent=msg;toastNode.classList.to
 
 async function api(path,options={},retry=true){
  const headers=new Headers(options.headers||{});
- if(state.scope){headers.set("x-nodaltra-tenant-id",state.scope.tenantId);headers.set("x-nodaltra-location-id",state.scope.locationId);}
+ const requestScope=state.scope||((path.startsWith("/api/auth/mfa/")||path.startsWith("/api/auth/me")||path==="/api/auth/bootstrap-status")?state.scopes[0]:null);
+ if(requestScope){headers.set("x-nodaltra-tenant-id",requestScope.tenantId);headers.set("x-nodaltra-location-id",requestScope.locationId);}
  if(options.body&&!headers.has("content-type"))headers.set("content-type","application/json");
  let response=await fetch(path,{...options,headers,credentials:"same-origin",cache:"no-store"});
  if(response.status===401&&retry&&path!=="/api/auth/refresh"&&path!=="/api/auth/login"){
@@ -53,6 +54,70 @@ async function acceptPendingInvitation(){
 function showLogin(message=""){
  root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>OPERATIONS SYSTEM</small></span></div><div class="auth-copy"><span class="eyebrow">SISTEMAS QUE TRABAJAN CONTIGO</span><h1>La operación,<br><em>bajo control.</em></h1><p>Producción, lotes, costos, comercialización y trazabilidad en un solo espacio.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="login-form" class="auth-card"><span class="eyebrow">ACCESO SEGURO</span><h2>Iniciar sesión</h2><p class="muted">'+(pendingInvitation()?"Has recibido una invitación. Inicia sesión con el correo invitado confirmado.":"Ingresa con la cuenta de tu organización.")+'</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Correo electrónico<input name="email" type="email" autocomplete="username" maxlength="254" required></label><label>Contraseña<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label><button class="button primary full" type="submit">Entrar <span>→</span></button><button class="auth-recovery-link" type="button" data-action="forgot-password">Olvidé mi contraseña</button><small class="form-note">Cookies HttpOnly · Permisos validados en PostgreSQL</small></form></section></main>';
 }
+
+function showMfaChallenge(status=state.mfaStatus,message=""){
+ const factors=(status?.factors||[]).filter(item=>item.status==="verified");
+ const options=factors.map((factor,index)=>'<option value="'+esc(factor.id)+'" '+(index===0?"selected":"")+'>'+esc(factor.friendlyName||("Autenticador "+(index+1)))+'</option>').join("");
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>VERIFICACIÓN MULTIFACTOR</small></span></div><div class="auth-copy"><span class="eyebrow">SEGUNDO FACTOR</span><h1>Confirma<br><em>tu identidad.</em></h1><p>Tu cuenta tiene autenticación multifactor habilitada. Completa la verificación para continuar.</p></div><small class="auth-foot">SESIÓN PROTEGIDA · AAL2</small></section><section class="auth-main"><form id="mfa-challenge-form" class="auth-card mfa-card"><span class="eyebrow">AUTENTICADOR TOTP</span><h2>Introduce tu código</h2><p class="muted">Abre tu aplicación autenticadora e introduce los seis dígitos actuales.</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Autenticador<select name="factorId" required>'+options+'</select></label><label>Código de seis dígitos<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" required></label><button class="button primary full" type="submit">Verificar y continuar →</button><small class="form-note">No compartas este código con nadie. NODALTRA nunca te lo solicitará por correo.</small></form></section></main>';
+}
+
+function showMfaEnrollmentRequired(message=""){
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>SEGURIDAD DE CUENTA</small></span></div><div class="auth-copy"><span class="eyebrow">PROTECCIÓN OBLIGATORIA</span><h1>Activa tu<br><em>autenticador.</em></h1><p>Antes de acceder a operaciones sensibles, protege tu cuenta con una aplicación TOTP como 1Password, Microsoft Authenticator, Google Authenticator o similar.</p></div><small class="auth-foot">SIN CÓDIGOS POR CORREO · SIN BYPASS</small></section><section class="auth-main"><form id="mfa-enroll-start-form" class="auth-card mfa-card"><span class="eyebrow">CONFIGURACIÓN INICIAL</span><h2>Registrar autenticador</h2><p class="muted">Escanea el código QR con tu aplicación. Después confirmarás que funciona introduciendo un código de seis dígitos.</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+'<label>Nombre para reconocerlo<input name="friendlyName" maxlength="64" value="Autenticador principal" required></label><button class="button primary full" type="submit">Generar código QR →</button><small class="form-note">Añade un segundo autenticador en otro dispositivo como respaldo antes de depender de este único acceso.</small></form></section></main>';
+}
+
+function showMfaEnrollment(factor,message=""){
+ if(!factor){showMfaEnrollmentRequired(message);return;}
+ const qr=typeof factor.qrCode==="string"?"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(factor.qrCode):"";
+ root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>CONFIGURACIÓN TOTP</small></span></div><div class="auth-copy"><span class="eyebrow">VINCULA TU DISPOSITIVO</span><h1>Escanea y<br><em>verifica.</em></h1><p>Agrega este autenticador a tu aplicación. Tu secreto solo se muestra durante este enrolamiento y no se guarda en el navegador.</p></div><small class="auth-foot">NO COMPARTAS TU SECRETO TOTP</small></section><section class="auth-main"><form id="mfa-enroll-verify-form" class="auth-card mfa-card"><span class="eyebrow">VERIFICACIÓN DEL AUTENTICADOR</span><h2>'+(factor.friendlyName?esc(factor.friendlyName):"Nuevo autenticador")+'</h2><p class="muted">Escanea el QR. Si no puedes, introduce manualmente esta clave en tu aplicación.</p>'+(message?'<p class="form-error">'+esc(message)+'</p>':'')+(qr?'<img class="mfa-qr" alt="Código QR del autenticador" src="'+qr+'">':'')+'<div class="mfa-secret"><span class="eyebrow">CLAVE MANUAL · PRIVADA</span><code>'+esc(factor.secret)+'</code></div><label>Código generado por tu aplicación<input name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" required></label><button class="button primary full" type="submit">Confirmar autenticador →</button><button class="auth-recovery-link" type="button" data-mfa-cancel-pending="'+esc(factor.id)+'">Cancelar enrolamiento</button><small class="form-note">Al verificarlo, la sesión se elevará a AAL2 y podrás registrar un autenticador adicional de respaldo.</small></form></section></main>';
+}
+
+async function completeAuthenticatedFlow(){
+ if(pendingInvitation()){
+  await acceptPendingInvitation();
+  if(!state.scopes.length)throw new Error("La invitación se aceptó pero no devolvió una sucursal activa.");
+ }
+ const status=await api("/api/auth/bootstrap-status",{},false);
+ if(!state.scopes.length&&status.bootstrapRequired&&status.bootstrapAvailable){showBootstrap();return;}
+ if(!state.scopes.length){showNoAccess(status.bootstrapRequired);return;}
+ await enterWorkspace();
+}
+
+async function resumeAuthenticatedFlow(){
+ const identity=await api("/api/auth/me",{},false);
+ state.user=identity.user;
+ state.scopes=identity.scopes||[];
+ const status=await api("/api/auth/mfa/status",{},false);
+ state.mfaStatus=status;
+ if(status.needsChallenge){showMfaChallenge(status);return;}
+ if(status.requiresEnrollment){showMfaEnrollmentRequired();return;}
+ await completeAuthenticatedFlow();
+}
+
+async function loadMfaSecurityTab(page){
+ const status=await api("/api/auth/mfa/status",{},false);
+ state.mfaStatus=status;
+ const factors=status.factors||[];
+ const rows=factors.map((factor,index)=>{
+  const verified=factor.status==="verified";
+  const cannotRemove=verified&&status.requiresAal2ForSensitiveActions&&status.verifiedFactorCount<=1;
+  return '<article class="ops-row"><div><strong>'+esc(factor.friendlyName||("Autenticador "+(index+1)))+'</strong><small>'+(verified?"Verificado · TOTP":"Enrolamiento pendiente · TOTP")+(factor.createdAt?" · "+date(factor.createdAt):"")+'</small></div><span class="status '+(verified?"ready":"")+'">'+(verified?"Activo":"Pendiente")+'</span><button class="text-link danger" type="button" data-mfa-unenroll="'+esc(factor.id)+'" '+(cannotRemove?"disabled title=\"Registra un autenticador de respaldo antes de retirar el último factor.\"":"")+'>'+(verified?"Retirar":"Cancelar")+'</button></article>';
+ }).join("");
+ const hasPending=factors.some(factor=>factor.status==="unverified");
+ const addFactor=status.verifiedFactorCount>0&&status.assuranceLevel!=="aal2"
+  ? '<p class="empty">Verifica tu autenticador actual para registrar uno de respaldo.</p>'
+  : status.factors.length>=status.maxFactors
+   ? '<p class="empty">Ya tienes los dos autenticadores permitidos. Conserva ambos actualizados.</p>'
+   : hasPending
+    ? '<p class="empty">Tienes un enrolamiento pendiente. Verifícalo o cancélalo antes de iniciar otro.</p>'
+    : '<form id="mfa-security-enroll-form" class="device-form mfa-add-form"><label>Nombre del nuevo autenticador<input name="friendlyName" maxlength="64" placeholder="Ej. Teléfono de respaldo" required></label><button class="button primary" type="submit">Añadir autenticador →</button></form>';
+ const mandatory=status.requiresAal2ForSensitiveActions;
+ const backupCount=status.verifiedFactorCount;
+ page.innerHTML=heading("CUENTA / SEGURIDAD","Autenticación multifactor","Administra los dispositivos TOTP que protegen las operaciones sensibles de tu organización.")
+  +'<section class="panel mfa-panel"><header><div><span class="eyebrow">NIVEL DE SESIÓN</span><h2>'+(status.assuranceLevel==="aal2"?"AAL2 · Segundo factor verificado":"AAL1 · Primer factor")+'</h2></div><span class="status '+(status.assuranceLevel==="aal2"?"ready":"")+'">'+(status.assuranceLevel==="aal2"?"Protegido":"Básico")+'</span></header><p class="muted">'+(mandatory?"La política requiere AAL2 para cambios sensibles, administración de acceso y operaciones comerciales de riesgo.":"La autenticación multifactor está disponible como protección adicional para tu cuenta.")+'</p></section>'
+  +'<section class="panel mfa-panel"><header><div><span class="eyebrow">AUTENTICADORES TOTP</span><h2>Dispositivos registrados</h2></div><b>'+status.verifiedFactorCount+' / '+status.maxFactors+'</b></header><div class="panel-list">'+(rows||'<p class="empty">Todavía no hay autenticadores registrados.</p>')+'</div>'+addFactor+'</section>'
+  +'<section class="panel mfa-panel"><span class="eyebrow">RECUPERACIÓN PREVENTIVA</span><h2>Configura un segundo dispositivo</h2><p class="muted">'+(backupCount>=2?"Tienes dos autenticadores verificados. Conserva ambos en dispositivos distintos y actualizados.":backupCount===1?"Tienes un autenticador verificado. Añade otro en un dispositivo distinto ahora, antes de perder el acceso al principal.":"Registra y verifica al menos un autenticador. Después podrás añadir otro dispositivo como respaldo.")+'</p><p class="muted">NODALTRA no ofrece un bypass por correo ni un código maestro para saltar MFA. Si pierdes todos tus dispositivos, será necesario un proceso manual de recuperación de identidad con soporte autorizado; nunca se desactiva el segundo factor solo con un correo.</p></section>';
+}
+
 
 function showRecoveryRequest(message="", email=""){
  root.innerHTML='<main class="auth-layout"><section class="auth-aside"><div class="brand brand-large"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>SECURE ACCOUNT RECOVERY</small></span></div><div class="auth-copy"><span class="eyebrow">RECUPERACIÓN DE ACCESO</span><h1>Volvamos<br><em>a entrar.</em></h1><p>Te enviaremos un enlace seguro al correo registrado de tu cuenta.</p></div><small class="auth-foot">QUERÉTARO · MÉXICO</small></section><section class="auth-main"><form id="password-recovery-request-form" class="auth-card"><span class="eyebrow">RECUPERAR CUENTA</span><h2>Restablecer contraseña</h2><p class="muted">Escribe el correo asociado a tu organización.</p>'+(message?'<p class="recovery-feedback">'+esc(message)+'</p>':'')+'<label>Correo electrónico<input name="email" type="email" autocomplete="username" maxlength="254" value="'+esc(email)+'" required></label><button class="button primary full" type="submit">Enviar enlace seguro</button><button class="auth-recovery-link" type="button" data-action="back-to-login">Volver a iniciar sesión</button></form></section></main>';
