@@ -233,8 +233,8 @@ CREATE TABLE public.nodaltra_agro_input_movements (
   CHECK ((movement_type IN ('consumption','reversal') AND reversal_of_movement_id IS NULL)
     OR (movement_type<>'reversal' AND reversal_of_movement_id IS NULL)
     OR (movement_type='reversal' AND reversal_of_movement_id IS NOT NULL)),
-  CHECK ((movement_type='consumption' AND cost_entry_id IS NOT NULL)
-    OR (movement_type='reversal' AND cost_entry_id IS NOT NULL)
+  CHECK ((movement_type='consumption' AND (cost_entry_id IS NOT NULL OR value_delta_minor=0))
+    OR (movement_type='reversal' AND (cost_entry_id IS NOT NULL OR value_delta_minor=0))
     OR (movement_type NOT IN ('consumption','reversal') AND cost_entry_id IS NULL))
 );
 
@@ -361,9 +361,12 @@ BEGIN
      LIMIT 1;
     latest_status:=COALESCE(latest_status,lot_row.initial_status);
 
-    IF NEW.movement_type IN ('consumption','waste','adjustment_out')
+    IF NEW.movement_type IN ('consumption','adjustment_out')
        AND (latest_status<>'available' OR (lot_row.expires_on IS NOT NULL AND lot_row.expires_on<current_date)) THEN
       RAISE EXCEPTION 'Agro input lot is quarantined, blocked, recalled, disposed or expired' USING ERRCODE='23514';
+    END IF;
+    IF NEW.movement_type='waste' AND latest_status='disposed' THEN
+      RAISE EXCEPTION 'Disposed input lot cannot receive another waste movement' USING ERRCODE='23514';
     END IF;
   END IF;
 
@@ -403,6 +406,35 @@ CREATE TRIGGER nodaltra_agro_input_status_no_update
 BEFORE UPDATE OR DELETE ON public.nodaltra_agro_input_lot_status_events
 FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_mutation();
 
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_supplier_item_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE item_base_unit text;
+BEGIN
+  IF NEW.agro_input_item_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT base_unit INTO item_base_unit
+    FROM public.nodaltra_agro_input_items
+   WHERE tenant_id=NEW.tenant_id
+     AND location_id=NEW.location_id
+     AND input_item_id=NEW.agro_input_item_id
+     AND status='active';
+  IF NOT FOUND OR NEW.base_unit<>item_base_unit THEN
+    RAISE EXCEPTION 'Supplier item Agro link requires an active input item with the exact same base unit' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_supplier_item_guard
+BEFORE INSERT OR UPDATE OF agro_input_item_id,base_unit
+ON public.nodaltra_supplier_items
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_supplier_item_guard();
+
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_cost_guard_input_source()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -429,8 +461,35 @@ BEGIN
        OR NEW.amount_minor<>abs(source_move.value_delta_minor)
        OR NEW.currency<>source_move.currency
        OR NEW.quantity<>abs(source_move.quantity_delta)
-       OR NEW.quantity_unit IS NULL THEN
-      RAISE EXCEPTION 'Agro input cost must match its consumption movement' USING ERRCODE='23514';
+       OR NEW.recognition_basis<>'consumed_input'
+       OR NEW.record_basis<>'actual'
+       OR NEW.source_component<>'consumption'
+       OR NOT EXISTS (
+         SELECT 1
+           FROM public.nodaltra_agro_input_lots lot
+           JOIN public.nodaltra_agro_input_items item
+             ON item.tenant_id=lot.tenant_id
+            AND item.location_id=lot.location_id
+            AND item.input_item_id=lot.input_item_id
+          WHERE lot.tenant_id=source_move.tenant_id
+            AND lot.location_id=source_move.location_id
+            AND lot.input_lot_id=source_move.input_lot_id
+            AND item.base_unit=NEW.quantity_unit
+            AND item.domain=NEW.domain
+            AND CASE item.input_category
+              WHEN 'seed' THEN 'seed'
+              WHEN 'fertilizer' THEN 'fertilizer'
+              WHEN 'crop_protection' THEN 'crop_protection'
+              WHEN 'feed' THEN 'feed'
+              WHEN 'veterinary_medicine' THEN 'medicine'
+              WHEN 'veterinary_supply' THEN 'veterinary'
+              WHEN 'packaging' THEN 'packaging'
+              WHEN 'substrate' THEN 'other'
+              WHEN 'fuel' THEN 'fuel'
+              ELSE 'other'
+            END=NEW.cost_code
+       ) THEN
+      RAISE EXCEPTION 'Agro input cost must match its consumption movement, item category, domain and unit' USING ERRCODE='23514';
     END IF;
   ELSIF NEW.entry_type='reversal' AND NEW.reversal_of_entry_id IS NOT NULL THEN
     SELECT * INTO original
@@ -462,6 +521,101 @@ $function$;
 CREATE TRIGGER nodaltra_agro_cost_input_source_guard
 BEFORE INSERT ON public.nodaltra_agro_cost_entries
 FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_cost_guard_input_source();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_cost_verify_input_allocation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  source_move public.nodaltra_agro_input_movements%ROWTYPE;
+  reversal_move public.nodaltra_agro_input_movements%ROWTYPE;
+  original_cost public.nodaltra_agro_cost_entries%ROWTYPE;
+  allocated bigint;
+  expected_target uuid;
+BEGIN
+  IF NEW.entry_type='cost' AND NEW.source_type='agro_input_movement' THEN
+    SELECT * INTO source_move
+      FROM public.nodaltra_agro_input_movements
+     WHERE tenant_id=NEW.tenant_id
+       AND location_id=NEW.location_id
+       AND cost_entry_id=NEW.cost_entry_id
+       AND movement_type='consumption';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Agro input cost has no consumption movement' USING ERRCODE='23514';
+    END IF;
+    SELECT COALESCE(sum(allocated_amount_minor),0)::bigint
+      INTO allocated
+      FROM public.nodaltra_agro_cost_allocations
+     WHERE tenant_id=NEW.tenant_id
+       AND location_id=NEW.location_id
+       AND cost_entry_id=NEW.cost_entry_id
+       AND allocation_type='allocation';
+    IF allocated<>NEW.amount_minor OR NOT EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_cost_allocations a
+       WHERE a.tenant_id=NEW.tenant_id
+         AND a.location_id=NEW.location_id
+         AND a.cost_entry_id=NEW.cost_entry_id
+         AND a.allocation_type='allocation'
+         AND a.target_type=source_move.target_type
+         AND a.production_unit_id IS NOT DISTINCT FROM source_move.production_unit_id
+         AND a.production_cycle_id IS NOT DISTINCT FROM source_move.production_cycle_id
+         AND a.production_lot_id IS NOT DISTINCT FROM source_move.production_lot_id
+         AND a.herd_batch_id IS NOT DISTINCT FROM source_move.herd_batch_id
+         AND a.animal_id IS NOT DISTINCT FROM source_move.animal_id
+    ) THEN
+      RAISE EXCEPTION 'Agro input cost must be fully allocated to the production target recorded on its movement' USING ERRCODE='23514';
+    END IF;
+  ELSIF NEW.entry_type='reversal' AND NEW.reversal_of_entry_id IS NOT NULL THEN
+    SELECT * INTO original_cost
+      FROM public.nodaltra_agro_cost_entries
+     WHERE tenant_id=NEW.tenant_id
+       AND location_id=NEW.location_id
+       AND cost_entry_id=NEW.reversal_of_entry_id;
+    IF FOUND AND original_cost.source_type='agro_input_movement' THEN
+      SELECT * INTO reversal_move
+        FROM public.nodaltra_agro_input_movements
+       WHERE tenant_id=NEW.tenant_id
+         AND location_id=NEW.location_id
+         AND cost_entry_id=NEW.cost_entry_id
+         AND movement_type='reversal';
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'Agro input cost reversal has no stock reversal movement' USING ERRCODE='23514';
+      END IF;
+      SELECT COALESCE(sum(allocated_amount_minor),0)::bigint
+        INTO allocated
+        FROM public.nodaltra_agro_cost_allocations
+       WHERE tenant_id=NEW.tenant_id
+         AND location_id=NEW.location_id
+         AND cost_entry_id=NEW.cost_entry_id
+         AND allocation_type='reversal';
+      IF allocated<>NEW.amount_minor OR NOT EXISTS (
+        SELECT 1 FROM public.nodaltra_agro_cost_allocations a
+         WHERE a.tenant_id=NEW.tenant_id
+           AND a.location_id=NEW.location_id
+           AND a.cost_entry_id=NEW.cost_entry_id
+           AND a.allocation_type='reversal'
+           AND a.reversal_of_allocation_id IS NOT NULL
+           AND a.target_type=reversal_move.target_type
+           AND a.production_unit_id IS NOT DISTINCT FROM reversal_move.production_unit_id
+           AND a.production_cycle_id IS NOT DISTINCT FROM reversal_move.production_cycle_id
+           AND a.production_lot_id IS NOT DISTINCT FROM reversal_move.production_lot_id
+           AND a.herd_batch_id IS NOT DISTINCT FROM reversal_move.herd_batch_id
+           AND a.animal_id IS NOT DISTINCT FROM reversal_move.animal_id
+      ) THEN
+        RAISE EXCEPTION 'Agro input cost reversal must fully reverse its production allocation' USING ERRCODE='23514';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
+CREATE CONSTRAINT TRIGGER nodaltra_agro_cost_input_allocation_check
+AFTER INSERT ON public.nodaltra_agro_cost_entries
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_cost_verify_input_allocation();
 
 ALTER TABLE public.nodaltra_agro_cost_entries
   DROP CONSTRAINT IF EXISTS nodaltra_agro_cost_entries_source_type_check;
@@ -543,6 +697,8 @@ $roles$;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_input_source() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_verify_input_allocation() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
 
 UPDATE public.nodaltra_roles
    SET template_version=6
