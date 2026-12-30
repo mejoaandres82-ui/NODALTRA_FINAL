@@ -70,6 +70,26 @@ function minorForQuantity(quantity, unitPriceMinor) {
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) inputError("AMOUNT_TOO_LARGE", "El importe supera el límite seguro.");
   return Number(result);
 }
+async function appendDeniedActionAudit(context, resourceType, resourceId, action, reasonCode) {
+  try {
+    const env = context.env || {};
+    const user = await requireUser(context, env);
+    const scope = scopeHeaders(context);
+    if (!scope.tenantId || !scope.locationId) return;
+    await withTransaction(poolFor(env), async client => {
+      const auth = await authorizeScope(client, {
+        userId:user.userId,tenantId:scope.tenantId,locationId:scope.locationId
+      }, null);
+      await appendSecurityAudit(client,context,user,auth,{
+        action,resourceType,resourceId,
+        decision:"deny",reasonCode,
+        metadata:{method:context.req.method,endpoint:safeAuditEndpoint(context.req.path)}
+      });
+    });
+  } catch {
+    // Audit failure must not replace the original authorization/business-rule response.
+  }
+}
 function auditResourceForPath(path, moduleCode) {
   if (path.includes("/purchase-orders")) return "purchase-order";
   if (path.includes("/suppliers")) return "supplier";
@@ -358,10 +378,24 @@ for (const action of ["submit","approve","order","cancel"]) {
       : action === "approve"
         ? ["procurement.manage","procurement.order.approve"]
         : "procurement.manage";
-    const result = await authorized(context,required,"procurement",async (client,auth,user) => {
-      if (action === "approve") assertHighRiskAal2(user, context.env || {});
-      return transitionPurchaseOrder(client,auth,user,context.req.param("purchaseOrderId"),action);
-    });
+    let result;
+    try {
+      result = await authorized(context,required,"procurement",async (client,auth,user) => {
+        if (action === "approve") assertHighRiskAal2(user, context.env || {});
+        return transitionPurchaseOrder(client,auth,user,context.req.param("purchaseOrderId"),action);
+      });
+    } catch (error) {
+      if (action === "approve" && [
+        "MAKER_CHECKER_VIOLATION","PURCHASE_ORDER_NOT_ASSIGNED","MFA_STEP_UP_REQUIRED",
+        "PURCHASE_ORDER_STATE_CONFLICT","INVALID_STATE_TRANSITION"
+      ].includes(error?.code)) {
+        await appendDeniedActionAudit(
+          context,"purchase-order",context.req.param("purchaseOrderId"),
+          "purchase_order.approval.denied",error.code
+        );
+      }
+      throw error;
+    }
     return context.json({ ok:true,purchaseOrder:result });
   });
 }
