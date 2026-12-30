@@ -182,12 +182,18 @@ BEGIN
   END IF;
 
   IF NEW.entry_type='reversal' THEN
+    -- Serialize reversals and allocations on the original cost without granting
+    -- UPDATE on the append-only source table to the runtime role.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'nodaltra_agro_cost:' || NEW.tenant_id || ':' || NEW.location_id || ':' || NEW.reversal_of_entry_id::text,
+      0
+    ));
+
     SELECT * INTO original
       FROM public.nodaltra_agro_cost_entries
      WHERE tenant_id=NEW.tenant_id
        AND location_id=NEW.location_id
-       AND cost_entry_id=NEW.reversal_of_entry_id
-     FOR UPDATE;
+       AND cost_entry_id=NEW.reversal_of_entry_id;
 
     IF NOT FOUND OR original.entry_type<>'cost' THEN
       RAISE EXCEPTION 'Cost reversal source is missing or is not a source entry' USING ERRCODE='23514';
@@ -226,6 +232,7 @@ AS $function$
 DECLARE
   entry_row public.nodaltra_agro_cost_entries%ROWTYPE;
   original_allocation public.nodaltra_agro_cost_allocations%ROWTYPE;
+  source_cost_entry_id uuid;
   net_cost bigint;
   net_allocated bigint;
   reversed_allocations bigint;
@@ -241,12 +248,26 @@ BEGIN
     FROM public.nodaltra_agro_cost_entries
    WHERE tenant_id=NEW.tenant_id
      AND location_id=NEW.location_id
-     AND cost_entry_id=NEW.cost_entry_id
-   FOR UPDATE;
+     AND cost_entry_id=NEW.cost_entry_id;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Cost entry does not exist in this scope' USING ERRCODE='23503';
   END IF;
+
+  source_cost_entry_id := CASE
+    WHEN NEW.allocation_type='allocation' THEN entry_row.cost_entry_id
+    ELSE entry_row.reversal_of_entry_id
+  END;
+  IF source_cost_entry_id IS NULL THEN
+    RAISE EXCEPTION 'Cost allocation has no source cost to lock' USING ERRCODE='23514';
+  END IF;
+
+  -- One transaction-scoped lock serializes allocation and reversal accounting
+  -- for the same original cost. No UPDATE privilege is needed on ledger rows.
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    'nodaltra_agro_cost:' || NEW.tenant_id || ':' || NEW.location_id || ':' || source_cost_entry_id::text,
+    0
+  ));
 
   IF NEW.allocation_type='allocation' THEN
     IF entry_row.entry_type<>'cost' THEN
@@ -290,8 +311,7 @@ BEGIN
      WHERE tenant_id=NEW.tenant_id
        AND location_id=NEW.location_id
        AND allocation_id=NEW.reversal_of_allocation_id
-       AND allocation_type='allocation'
-     FOR UPDATE;
+       AND allocation_type='allocation';
 
     IF NOT FOUND OR original_allocation.cost_entry_id<>entry_row.reversal_of_entry_id THEN
       RAISE EXCEPTION 'Original allocation is not part of the reversed cost entry' USING ERRCODE='23514';
