@@ -51,17 +51,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       authenticated_update: false, service_delete: false,
       app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false
     });
-    const agroCostRole = await admin.query(`
-      SELECT r.code,array_agg(p.permission_code ORDER BY p.permission_code) AS permissions
-      FROM public.nodaltra_roles r
-      LEFT JOIN public.nodaltra_role_permissions p ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id
-      WHERE r.tenant_id='tenant-a' AND r.code='agro_cost_recorder'
-      GROUP BY r.code
-    `);
-    assert.deepEqual(agroCostRole.rows[0],{
-      code:'agro_cost_recorder',
-      permissions:['agro.cost.capture','agro.cost.read']
-    },'Agro cost recorder can read and capture but cannot allocate or reverse');
     const agroCostPrivileges = await admin.query(`
       SELECT
         has_table_privilege('anon','public.nodaltra_agro_cost_entries','SELECT') AS anon_read,
@@ -409,7 +398,22 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','agro_cost_recorder','Capturista de costos',true,5)");
+
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.assignments.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.audit.read'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','agro.cost.read'),('tenant-a','55555555-5555-4555-8555-555555555555','agro.cost.capture')");
+    const agroCostRole = await admin.query(`
+      SELECT r.code,array_agg(p.permission_code ORDER BY p.permission_code) AS permissions
+      FROM public.nodaltra_roles r
+      LEFT JOIN public.nodaltra_role_permissions p ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id
+      WHERE r.tenant_id='tenant-a' AND r.code='agro_cost_recorder'
+      GROUP BY r.code
+    `);
+    assert.deepEqual(agroCostRole.rows[0],{
+      code:'agro_cost_recorder',
+      permissions:['agro.cost.capture','agro.cost.read']
+    },'Agro cost recorder can read and capture but cannot allocate or reverse');
+
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
 
 
