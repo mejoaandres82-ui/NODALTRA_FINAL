@@ -80,7 +80,7 @@ test("buyer demands and producer lot controls expose the versioned quality contr
  assert.match(router,/normalizeAgroQualityRequirements/);
  assert.match(router,/normalizeAgroQualityResults/);
  assert.match(router,/quality_check_results/);
- assert.match(router,/public\\.nodaltra_agro_public_quality_evidence/);
+ assert.match(router,/public\.nodaltra_agro_public_quality_evidence/);
  assert.match(router,/lot_quality_status/);
  assert.match(quality,/export function evaluateAgroQualityCompatibility/);
 });
