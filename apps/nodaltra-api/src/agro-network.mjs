@@ -636,7 +636,7 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
   const remaining=BigInt(source.amount_minor)-BigInt(reversed.rows[0].amount);
   if(remaining<=0n)fail("COST_ALREADY_REVERSED","El costo ya fue revertido completamente.",409);
   const reversalId=randomUUID();
-  const reversalEvidence=[{type:"reversal_reason",reason},...evidence];
+  const reversalEvidence=[{type:"reversal_reason",reference:reason},...evidence];
   const inserted=await c.query(
    `INSERT INTO public.nodaltra_agro_cost_entries(
     tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,
