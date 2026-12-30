@@ -1,8 +1,8 @@
 # NODALTRA Agro — contrato de costos por ciclo, lote y hato v1
 
-**Estado:** especificación de ingeniería; no incluye migración ni código de runtime.  
-**Dependencia:** PR #132 (calidad B2B), integrada después de la secuencia de seguridad #127 → #128 → #129 → #130.  
-**Migración objetivo:** 049, únicamente después de revisar este contrato y validar el esquema en PostgreSQL 17/RLS.  
+**Estado:** contrato v1 con migración 049, validadores, API de ledger y captura/consulta UI implementados en una rama de trabajo; pendiente de CI completa y revisión antes de integrar.  
+**Dependencia:** PR #133 depende de PR #132 (calidad B2B), que a su vez se integra después de la secuencia de seguridad #127 → #128 → #129 → #130.  
+**Migración:** 049 creada y registrada en el manifiesto de PostgreSQL; no se ha aplicado a staging ni producción.  
 **Propósito:** calcular costo de producción de caja y costo económico por ciclo/lote/hato, sin duplicar compras, inventario, alimentación, pagos, mermas ni asignaciones compartidas.
 
 ---
@@ -374,4 +374,27 @@ El asistente debe explicar qué dato falta y abrir la captura correspondiente. N
 - IFRS Foundation, IAS 2 Inventories: https://www.ifrs.org/issued-standards/list-of-standards/ias-2-inventories/
 - University of Florida IFAS, *Knowing Your Product Costs: A Primer for Farmers and Food Entrepreneurs*: https://ask.ifas.ufl.edu/publication/fe1103
 
-**Estado de esta especificación:** rama independiente basada en la PR #132. No hay migración, endpoint, captura o cambio de base en este commit documental.
+## 14. Implementación actual de la rama
+
+La rama `feat/agro-cost-ledger-contract-v1-20261230` contiene:
+
+- `packages/nodaltra-postgres-command-ledger/migrations/049_agro_cost_ledger.sql`: tablas append-only de costos y asignaciones, RLS/FORCE RLS, claves de idempotencia, índices, triggers de validación/reversión y permisos de roles v5.
+- `packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs`: registro de la migración 049 después de 048.
+- `apps/nodaltra-api/src/agro-costs.mjs`: normalización de importes/unidades, contratos de costos/asignaciones, catálogo de evidencia e idempotencia con SHA-256.
+- `apps/nodaltra-api/src/agro-network.mjs`: endpoints `GET /costs`, `GET /costs/summary`, `POST /costs`, `POST /costs/:costEntryId/allocations` y `POST /costs/:costEntryId/reversals`.
+- `apps/nodaltra-api/src/role-templates.mjs`: plantilla v5; `agro_cost_recorder` solo consulta y captura, no asigna ni revierte.
+- `apps/nodaltra-api/src/client.mjs`: captura y consulta dentro del workspace Agro; el rol de costos dispone de una pestaña aislada y los gerentes autorizados pueden asignar, consultar acumulados por destino y revertir con motivo.
+- Pruebas unitarias y de integración PostgreSQL 17 para RLS, permisos, idempotencia, duplicidad de origen, límites de asignación, reversión e inmutabilidad.
+
+### Limitaciones expresas de v1
+
+1. La captura es manual para insumos/servicios. Aún no hay un adaptador automático que convierta cada movimiento `order_consumption` de inventario en costo asignable a un ciclo/lote; la recepción `receipt` no se reconoce como costo productivo.
+2. La importación de un registro de alimentación como costo directo exige una confirmación explícita de que no se controla en inventario. Esa confirmación es una declaración del usuario, no una detección automática del movimiento.
+3. No existe todavía una conciliación automática de compras, facturas, pagos, cantidades aceptadas, deducciones y liquidaciones netas B2B.
+4. La consulta por destino muestra asignaciones netas por concepto, moneda y base; todavía no calcula las vistas completas de costo de caja, operativo y económico, ni costo unitario comercializable.
+5. No se convierte moneda ni unidades comerciales heterogéneas. No se recomienda un precio neto hasta integrar output producido, calidad, cantidad aceptada, cobro liquidado y deducciones.
+6. La evidencia conserva referencias tipadas; el sistema no autentica facturas, laboratorios o certificados de forma externa. La captura no puede marcar una evidencia como `verified`.
+7. Los cálculos de costo por litro, docena, kilogramo o tonelada requieren primero producción real medida, mermas y unidad equivalente; no se infieren del tamaño del hato o de una meta planeada.
+
+**Estado operativo:** PR #133 continúa abierta y apilada sobre #132. La migración 049 no se ha ejecutado en ninguna base de datos productiva ni de staging. No se ha desplegado Worker ni modificado secretos/variables.
+
