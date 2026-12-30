@@ -550,18 +550,135 @@ const SPECIALIST_ROUTES = Object.freeze({
   service_opportunity: ["service_discovery", "economic_decision", "regulatory_compliance"]
 });
 
+export const SPECIALIST_CATALOG_VERSION = 1;
+
 export function routeSpecialists({ intent, maxSpecialists = 4, availableSpecialistIds = null } = {}) {
   if (!Object.hasOwn(SPECIALIST_ROUTES, intent)) fail("UNSUPPORTED_SPECIALIST_INTENT", "La intención no tiene una ruta especializada aprobada.");
   integer(maxSpecialists, "maxSpecialists", 1, 4);
   const allowed = availableSpecialistIds === null ? null : new Set(availableSpecialistIds);
   const selected = SPECIALIST_ROUTES[intent].filter(id => !allowed || allowed.has(id)).slice(0, maxSpecialists);
   return {
+    catalogVersion: SPECIALIST_CATALOG_VERSION,
     orchestrator: "central_orchestrator", intent,
     selectedSpecialists: selected,
     unconfiguredSpecialists: SPECIALIST_ROUTES[intent].filter(id => !selected.includes(id)),
     maxSpecialists,
     mode: "scoped_contract_routing_only",
     note: "El catálogo define contratos y permisos; no afirma que existan runtimes LLM independientes para cada especialista."
+  };
+}
+}
+
+/**
+ * Creates a scoped task envelope for one specialist. Permission names are
+ * compared exactly; no permission is inherited from another specialist.
+ */
+export function createSpecialistTask(input) {
+  record(input, "specialistTask");
+  const specialistId = text(input.specialistId, "specialistId", 80);
+  const specialist = SPECIALIST_CATALOG.find(item => item.id === specialistId);
+  if (!specialist) fail("UNKNOWN_SPECIALIST", "El especialista no está registrado.");
+  const contextId = text(input.contextId, "contextId", 180);
+  if (!Array.isArray(input.factRefs) || input.factRefs.length > 250) {
+    fail("INVALID_SPECIALIST_FACT_REFS", "factRefs debe ser un arreglo acotado.");
+  }
+  const factRefs = [...new Set(input.factRefs.map(ref => text(ref, "factRef", 100)))];
+  const evidenceRefs = Array.isArray(input.evidenceRefs)
+    ? [...new Set(input.evidenceRefs.map(ref => text(ref, "evidenceRef", 240)))]
+    : [];
+  if (evidenceRefs.length > 250) fail("TOO_MANY_SPECIALIST_EVIDENCE_REFS", "Máximo 250 referencias de evidencia.");
+  if (!Array.isArray(input.authorizedPermissions)) fail("INVALID_SPECIALIST_PERMISSIONS", "authorizedPermissions debe ser un arreglo explícito.");
+  const permissions = [...new Set(input.authorizedPermissions.map(value => text(value, "authorizedPermission", 100)))].sort();
+  const permissionSet = new Set(permissions);
+  const allowedTools = specialist.tools.filter(tool => permissionSet.has(tool));
+  const maxToolCalls = integer(input.maxToolCalls ?? 2, "maxToolCalls", 0, 4);
+  const maxRetries = integer(input.maxRetries ?? 1, "maxRetries", 0, 1);
+  return {
+    schemaVersion: 1,
+    specialistCatalogVersion: SPECIALIST_CATALOG_VERSION,
+    taskId: "task_" + contextId + "_" + specialistId,
+    specialistId,
+    specialistContractVersion: 1,
+    contextId,
+    factRefs,
+    evidenceRefs,
+    allowedTools,
+    maxToolCalls,
+    maxRetries,
+    allowedActionLevels: ["L0", "L1"],
+    executionMode: "bounded_scoped_analysis",
+    executionEnabled: false
+  };
+}
+
+/**
+ * Validates one specialist result against the task envelope. It cannot expand
+ * the task's permissions, context, evidence, or action level.
+ */
+export function validateSpecialistResult(result, task) {
+  record(result, "specialistResult");
+  record(task, "specialistTask");
+  if (result.schemaVersion !== 1 || task.schemaVersion !== 1
+    || result.specialistId !== task.specialistId
+    || result.contextId !== task.contextId) {
+    fail("SPECIALIST_CONTEXT_MISMATCH", "El resultado no corresponde a la tarea y contexto asignados.");
+  }
+  const status = oneOf(result.status, new Set(["complete", "partial", "abstained", "failed"]), "specialistResult.status");
+  const actionLevel = oneOf(result.actionLevel, new Set(["L0", "L1"]), "specialistResult.actionLevel");
+  if (!Array.isArray(task.allowedActionLevels) || !task.allowedActionLevels.includes(actionLevel)) {
+    fail("SPECIALIST_ACTION_LEVEL_DENIED", "El resultado solicita un nivel de acción no concedido.");
+  }
+  const allowedTools = new Set(Array.isArray(task.allowedTools) ? task.allowedTools : []);
+  const usedTools = Array.isArray(result.usedTools) ? result.usedTools.map(tool => text(tool, "usedTool", 100)) : [];
+  if (usedTools.some(tool => !allowedTools.has(tool))) {
+    fail("SPECIALIST_TOOL_PERMISSION_ESCALATION", "El especialista declaró el uso de una herramienta no asignada.");
+  }
+  if (usedTools.length > Number(task.maxToolCalls ?? 0)) {
+    fail("SPECIALIST_TOOL_BUDGET_EXCEEDED", "El resultado excede el máximo de llamadas asignado.");
+  }
+  const allowedFacts = new Set(Array.isArray(task.factRefs) ? task.factRefs : []);
+  const allowedEvidence = new Set(Array.isArray(task.evidenceRefs) ? task.evidenceRefs : []);
+  if (!Array.isArray(result.findings) || result.findings.length > 30) {
+    fail("INVALID_SPECIALIST_FINDINGS", "findings debe ser un arreglo acotado.");
+  }
+  const findings = result.findings.map((finding, index) => {
+    record(finding, "findings[" + index + "]");
+    const factRefs = Array.isArray(finding.factRefs) ? finding.factRefs.map(ref => text(ref, "finding.factRef", 100)) : [];
+    const evidenceRefs = Array.isArray(finding.evidenceRefs) ? finding.evidenceRefs.map(ref => text(ref, "finding.evidenceRef", 240)) : [];
+    if (!factRefs.length && !evidenceRefs.length) {
+      fail("SPECIALIST_FINDING_WITHOUT_EVIDENCE", "Cada hallazgo debe apuntar al menos a un hecho o evidencia autorizados.");
+    }
+    if (factRefs.some(ref => !allowedFacts.has(ref)) || evidenceRefs.some(ref => !allowedEvidence.has(ref))) {
+      fail("SPECIALIST_EVIDENCE_OUT_OF_SCOPE", "Un hallazgo referencia información fuera del contexto asignado.");
+    }
+    return {
+      code: text(finding.code, "finding.code", 80),
+      statement: text(finding.statement, "finding.statement", 1200),
+      factRefs: [...new Set(factRefs)],
+      evidenceRefs: [...new Set(evidenceRefs)],
+      severity: oneOf(finding.severity, new Set(["critical", "high", "medium", "low", "informational"]), "finding.severity")
+    };
+  });
+  if (status === "complete" && findings.length === 0) {
+    fail("SPECIALIST_EMPTY_COMPLETE_RESULT", "Un resultado complete requiere hallazgos trazables.");
+  }
+  const generatedAt = dateTime(result.generatedAt, "specialistResult.generatedAt");
+  const summary = text(result.summary, "specialistResult.summary", 1600);
+  const missingInformation = Array.isArray(result.missingInformation)
+    ? result.missingInformation.map(item => text(item, "missingInformation", 300)).slice(0, 50) : [];
+  const limitations = Array.isArray(result.limitations)
+    ? result.limitations.map(item => text(item, "limitation", 300)).slice(0, 50) : [];
+  if (result.actionRequests !== undefined && (!Array.isArray(result.actionRequests) || result.actionRequests.length !== 0)) {
+    fail("SPECIALIST_ACTION_EXECUTION_FORBIDDEN", "Los especialistas sólo pueden analizar; no pueden incluir órdenes de ejecución.");
+  }
+  return {
+    schemaVersion: 1,
+    specialistCatalogVersion: task.specialistCatalogVersion,
+    specialistId: task.specialistId,
+    contextId: task.contextId,
+    status, actionLevel, summary, findings, usedTools,
+    missingInformation, limitations, generatedAt,
+    executableActions: []
   };
 }
 
