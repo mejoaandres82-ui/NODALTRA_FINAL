@@ -35,6 +35,8 @@ PR #133 includes important cost-ledger controls (append-only records, RLS, idemp
 **Behavior**
 - GET /api/intelligence/agro/lots/:lotId/decision-context is authenticated and read-only.
 - Tenant, actor and location are derived from session/scope authorization and are not trusted from client payload.
+- NODALTRA uses opaque text identifiers for tenant and location. The context contract in PR #134 expects UUIDs, so the engine derives domain-separated SHA-256-based pseudonymous UUID-formatted identifiers for tenant, actor and location. Real identifiers are used only by the server for authentication, SQL and RLS; the LLM-facing context contains pseudonyms and one-way reference hashes.
+- Organization context includes the business profile (industry, organizational structure, profile revision and enabled modules), authenticated membership reference hash and authorized permissions.
 - The real database tenant/location keys are opaque text (`tenant-<uuid>`, `location-<uuid>`); PR #134 requires a UUID tenant field. The adapter derives a stable, domain-separated UUID-formatted SHA-256-derived pseudonymous tenant context identifier for the contract and preserves the real IDs separately as authenticated-scope facts. SQL authorization always uses the original text IDs; the derived UUID is never used for access control or database queries.
 - SQL selects a lot only by authenticated tenant + location + lot ID.
 - Lot facts include product identity, registered quantities, unit, origin geography, produced/harvest/best-before dates, lot and production-unit verification state, productive area/unit, crop/livestock cycle dates, planned/actual quantity, production system, planted/harvested area and traceability summary.
@@ -102,15 +104,17 @@ The Acompaña tool is limited to resolving one lot. It does not create offers, r
 
 ### 2.5 Specialized agents — domain contracts and bounded routing, not 15 autonomous runtimes
 
-A catalog defines the 15 requested specialists with domain scope, explicit read permissions/action levels and abstention conditions. routeSpecialists selects no more than four specialists for one approved intent. It is routing metadata only; it does not instantiate separate model processes, grant permissions by inheritance or execute tools between agents.
+A versioned catalog defines the 15 requested specialists with domain scope, exact tool permissions, action levels and abstention conditions. routeSpecialists selects no more than four specialists for one approved intent. createSpecialistTask issues a bounded task envelope with context/fact/evidence references, exact permission-filtered tools, at most four tool calls and at most one retry. validateSpecialistResult rejects context mismatches, findings without authorized evidence, references outside the task, unassigned tools and L2+ action requests. This provides governed contracts and output validation; it does not instantiate 15 independent LLM runtimes or execute tools on its own.
 
 ### 2.6 M25 Decision Workbench — create-payload mapper only
 
 toM25DecisionCaseDraft maps to the actual OpenAPI create contract: legal_entity_id, decision_type, question, source_refs, and optional transaction_id. If the authenticated context has no mapped legal entity, it returns needs_information. It does not invent the legal entity, call M25 or claim the richer detail contract has already been populated. The current M25 create API needs an explicit way to attach the enriched snapshot before the full case workflow can be called complete.
 
-### 2.7 Service Discovery — lifecycle guard only
+### 2.7 Service Discovery — candidate contract and lifecycle guard; signal aggregation remains unimplemented
 
-transitionServiceLifecycle enforces legal + economic review before pilot approval, pilot validation evidence before validation, service-owner + human approval before enablement, and governance authority for suspension/retirement. No service-candidate database, signal aggregation, demand estimator or persistent audit lifecycle is created in this branch.
+New schema `service-opportunity-candidate.v1.schema.json` and `validateServiceOpportunityCandidate` enforce problem category, segment, providers/beneficiaries, participating actors, unique demand-evidence references, pseudonymized organization hashes, observation window, documented economic inputs, operational feasibility, legal review references, risks, success metrics and termination conditions. Multiple signals from one organization remain `single_organization_signal_only`; multiple organizations are still marked unvalidated. Candidate validation always returns `marketValidated: false`, `pilotApprovalPermitted: false` and `activationPermitted: false`.
+
+`transitionServiceLifecycle` separately enforces legal + economic review before pilot approval, pilot validation evidence before validation, service-owner + human approval before enablement, and governance authority for suspension/retirement. No persistent candidate registry, cross-tenant signal aggregation, addressable-market estimator or autonomous activation is created in this branch.
 
 ### 2.8 Feedback and calibration — evaluation metrics only
 
@@ -149,20 +153,20 @@ measureForecastAccuracy calculates MAE, bias, WAPE and MAPE from supplied observ
 ## 5. Validation status
 
 Focused tests in apps/nodaltra-api/test/intelligence-engine.test.mjs cover:
-- Deterministic snapshot hash, epistemic classification and fail-closed UNKNOWN handling.
-- BigInt minor-unit arithmetic, net proceeds, margin and break-even price.
-- Published-reference vs firm-offer semantics.
-- Unit/product/quality comparability and currency/cost duplication checks.
-- Bounded specialist routing.
-- Service lifecycle approval guards.
-- Forecast metrics and minimum sample semantics.
-- M26 request missing-information behavior and unapproved-rule downgrading.
+- Deterministic snapshot hash, pseudonymous tenant/actor/location identifiers, PostgreSQL DATE normalization, fact classification and fail-closed UNKNOWN handling.
+- Tenant + location filtering in the lot resolver and denial without `operations.read`.
+- BigInt minor-unit arithmetic, net proceeds, commission, margin and break-even price.
+- Published-reference vs firm-offer semantics, documented cost evidence, verified source hash/freshness, counterparty/payment reliability and price comparability.
+- Bounded specialist routing and rejection of cross-context evidence/tool/action escalation.
+- Service lifecycle approval guards and service-candidate demand evidence classification.
+- Forecast error metrics and minimum sample semantics.
+- M26 request missing-information behavior, linked official source requirements and unapproved-rule downgrading.
 - M25 payload mapping and missing legal entity.
 - Decision pathway ordering.
 
-The existing field-agent.test.mjs allowlist expectation is updated for the new read-only tool.
+The existing field-agent.test.mjs allowlist expectation is updated for the new read-only Acompaña tool.
 
-The existing NODALTRA Cloudflare API workflow is expected to run the package tests, API syntax check, Worker build, PostgreSQL/RLS tests and security guard on the new PR. A passing mock/unit suite is not represented as a live database or production acceptance test.
+**Latest GitHub validation:** workflow run `52832873929` on head `09aa074f316b244f680da7be99817b93d055ca6d` completed successfully. It passed the intelligence package syntax/schema/golden tests, API/Acompaña and resolver tests, business-model registry checks, Cloudflare Worker build and bundle budget. A PostgreSQL 17 service was started by the workflow, but the new resolver test uses a scoped test client; this does not constitute a live production RLS acceptance test. No production deployment or migration was run.
 
 ## 6. Acceptance decision
 
@@ -176,6 +180,6 @@ The complete producer-sale flow remains blocked on:
 5. A verified buyer offer or comparable market quote, matched on product, presentation, grade, unit, geography and time.
 6. A complete lot-specific cost and logistics/commission/payment record.
 
-Livestock and transport E2E flows, persistent service discovery, source monitoring integration and validated predictive calibration are also not completed by this branch.
+Livestock and transport E2E flows, persistent service discovery/cross-tenant signal aggregation, live M27 source monitoring integration and validated predictive calibration are also not completed by this branch.
 
 **Operational conclusion:** the system can explain what is known about a scoped lot and exactly why it cannot yet give a defensible sell/no-sell recommendation. It cannot claim legal permission to sell, verified price optimization or autonomous execution.
