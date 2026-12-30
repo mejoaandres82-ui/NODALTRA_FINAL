@@ -197,6 +197,6 @@ export function normalizeAgroCostAllocation(input) {
     allocationPeriodEnd:end,
     formulaVersion,
     allocationNote:text(value.allocationNote??"","allocationNote",500,{optional:true}),
-    idempotencyKey:idempotencyKey(value.idempotencyKey)
+    idempotencyKey:validateAgroCostIdempotencyKey(value.idempotencyKey)
   });
 }
