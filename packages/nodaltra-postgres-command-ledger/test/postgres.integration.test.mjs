@@ -1319,6 +1319,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             {batch_code:'HERD-B',animal_count:3,average_weight:null}
           ]);
           await livestockClient.query('COMMIT');
+          await assert.rejects(
+            admin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND cost_entry_id='18000000-0000-4000-8000-000000000001'"),
+            error=>error.code==='55000'
+          );
+          await assert.rejects(
+            admin.query("DELETE FROM public.nodaltra_agro_cost_allocations WHERE tenant_id='tenant-a' AND location_id='location-a' AND allocation_id='19000000-0000-4000-8000-000000000001'"),
+            error=>error.code==='55000'
+          );
         }catch(error){await livestockClient.query('ROLLBACK');throw error;}
         finally{livestockClient.release();}
     
