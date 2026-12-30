@@ -9,6 +9,7 @@ import { buildAgroLotDecisionContext } from "../../../packages/nodaltra-intellig
 const api = new Hono();
 const poolFor = env => createPgPool(env);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SCOPE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
 function fail(code, message, status = 400) {
   throw new HttpInputError(code, message, status);
@@ -20,13 +21,14 @@ function fail(code, message, status = 400) {
  * never from request JSON.
  */
 export async function resolveAgroLotDecisionContext(client, {
-  tenantId, locationId, actorId, permissions, lotId, lotCode
+  tenantId, locationId, actorId, permissions, lotId, lotCode,
+  membershipId = null, tenantName = null, locationName = null, organization = {}
 } = {}) {
   if (!client || typeof client.query !== "function") throw new TypeError("Se requiere un cliente PostgreSQL autorizado.");
-  if (typeof tenantId !== "string" || !UUID.test(tenantId)
-    || typeof locationId !== "string" || !UUID.test(locationId)
+  if (typeof tenantId !== "string" || !SCOPE_ID.test(tenantId)
+    || typeof locationId !== "string" || !SCOPE_ID.test(locationId)
     || typeof actorId !== "string" || !UUID.test(actorId)) {
-    throw new TypeError("El contexto autenticado requiere tenant, ubicación y actor UUID.");
+    throw new TypeError("El contexto autenticado requiere IDs NODALTRA de tenant/sucursal y actor UUID.");
   }
   const byId = typeof lotId === "string" && lotId.length > 0;
   const byCode = typeof lotCode === "string" && lotCode.trim().length > 0;
@@ -76,6 +78,8 @@ export async function resolveAgroLotDecisionContext(client, {
   return buildAgroLotDecisionContext({
     tenantId, locationId, actorId,
     permissions: Array.isArray(permissions) ? permissions : [],
+    organization: { ...organization, tenantName, locationName },
+    participant: { membershipId },
     lot,
     quality: qualityResult.rows?.[0] || { count: 0 },
     traceability: traceabilityResult.rows?.[0] || { count: 0 }
@@ -96,14 +100,26 @@ api.get("/lots/:lotId/decision-context", async context => {
       userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
     }, "operations.read");
     const profile = await client.query(
-      "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
+      "SELECT industry_code AS \"industryCode\",organization_structure AS \"organizationStructure\"," +
+      "revision::text AS \"profileRevision\",schema_version AS \"schemaVersion\",profile_json AS \"profileJson\" " +
+      "FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
       [authorization.tenantId]
     );
-    assertBusinessModelModule(profile.rows?.[0]?.profile_json ?? null, "agro_production");
+    const profileRow = profile.rows?.[0] || null;
+    assertBusinessModelModule(profileRow?.profileJson ?? null, "agro_production");
     return resolveAgroLotDecisionContext(client, {
       tenantId: authorization.tenantId,
       locationId: authorization.locationId,
       actorId: user.userId,
+      membershipId: authorization.membershipId,
+      tenantName: authorization.tenantName,
+      locationName: authorization.locationName,
+      organization: profileRow ? {
+        industryCode: profileRow.industryCode,
+        organizationStructure: profileRow.organizationStructure,
+        profileRevision: profileRow.profileRevision,
+        enabledModules: profileRow.profileJson?.enabledModules
+      } : {},
       permissions: authorization.permissions,
       lotId
     });
