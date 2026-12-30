@@ -1,8 +1,8 @@
 # NODALTRA Agro — contrato de calidad y compatibilidad B2B v1
 
 **Estado:** implementado en rama de trabajo; pendiente de revisión/CI antes de integrar.  
-**Persistencia:** reutiliza `nodaltra_agro_demand_requests.quality_requirements` y `nodaltra_agro_quality_checks.results` (JSONB ya existentes); no crea tablas ni requiere migración.  
-**Alcance:** atributos de medición estructurados, validación de unidad/evidencia/fecha y filtro duro de matching.  
+**Persistencia:** reutiliza `nodaltra_agro_demand_requests.quality_requirements` y `nodaltra_agro_quality_checks.results` (JSONB ya existentes). La migración 048 añade una función de lectura de alcance mínimo y una vista pública `security_invoker`; no crea tablas ni agrega columnas.  
+**Alcance:** captura UI de requisitos y mediciones, atributos estructurados, validación de unidad/evidencia/fecha, filtro duro de matching y proyección pública segura de estado/mediciones.  
 **Importante:** este contrato no constituye una clasificación oficial ni certificación sanitaria, fitosanitaria o comercial.
 
 ## 1. Problema corregido
@@ -117,11 +117,13 @@ Solo `not_requested` y `compatible` permanecen elegibles. Si se solicitaron atri
 ## 6. Límites conocidos de la versión
 
 1. La evaluación utiliza el último control del lote. Un control nuevo aprobado debe contener el conjunto completo de atributos requerido; varias mediciones de controles históricos separados no se combinan automáticamente.
-2. La política comprueba la presencia de folios/referencias, no autentica certificados ni consulta laboratorios externos.
-3. No existe aún un catálogo normativo por cultivo/variedad/comprador; los umbrales los declara el comprador.
-4. El frontend aún debe exponer captura adaptativa de los requisitos y mediciones para todas las familias de producto; la API v1 ya valida el contrato.
-5. Una observación medida no es una certificación oficial. El sistema debe mostrar responsable, método, fecha y evidencia.
-6. La equivalencia entre unidades permanece exacta. No convierte cajas, sacos o toneladas sin una regla comercial validada.
+2. La vista pública sólo incluye ofertas publicadas y activas. Comunica estado del último control; devuelve mediciones sólo si el control pasó y el lote está verificado. El backend no lee las tablas privadas de calidad desde el scope del comprador.
+3. La función de proyección es SECURITY DEFINER, de solo lectura, con `search_path` fijo y EXECUTE concedido explícitamente; la vista mantiene `security_invoker=true`.
+4. La política comprueba la presencia de folios/referencias, no autentica certificados ni consulta laboratorios externos.
+5. No existe aún un catálogo normativo por cultivo/variedad/comprador; los umbrales los declara el comprador.
+6. La UI v1 captura hasta tres requisitos por demanda y tres mediciones por control; una siguiente versión debe ampliar la captura a especificaciones más extensas y mediciones por atributo con métodos/evidencias independientes.
+7. Una observación medida no es una certificación oficial. El sistema debe mostrar responsable, método, fecha y evidencia.
+8. La equivalencia entre unidades permanece exacta. No convierte cajas, sacos o toneladas sin una regla comercial validada.
 
 ## 7. Pruebas de aceptación
 
@@ -144,4 +146,5 @@ Solo `not_requested` y `compatible` permanecen elegibles. Si se solicitaron atri
 - `apps/nodaltra-api/test/agro-quality.test.mjs`: pruebas unitarias de contrato.
 - `apps/nodaltra-api/test/agro-network.test.mjs`: regresiones de scoring y elegibilidad.
 - `packages/nodaltra-postgres-command-ledger/migrations/027_agro_producer_buyer_network.sql`: columnas JSONB preexistentes.
+- `packages/nodaltra-postgres-command-ledger/migrations/048_agro_quality_public_evidence.sql`: proyección pública de calidad y función de alcance mínimo.
 - GS1 EPCIS 2.0.1 puede aportar interoperabilidad de eventos de visibilidad; no sustituye una especificación técnica de producto ni una certificación de calidad.
