@@ -337,7 +337,8 @@ BEGIN
      OR NEW.certificate_reference IS DISTINCT FROM receipt_row.certificate_reference
      OR receipt_row.inspection_status='rejected'
      OR po_currency IS DISTINCT FROM NEW.currency
-     OR NEW.initial_status<>CASE WHEN receipt_row.inspection_status='quarantined' THEN 'quarantined' ELSE 'available' END THEN
+     OR (receipt_row.inspection_status='quarantined' AND NEW.initial_status<>'quarantined')
+     OR (receipt_row.inspection_status='accepted' AND NEW.initial_status<>'available') THEN
     RAISE EXCEPTION 'Agro input lot quantity, value and supplier lot must match accepted receipt line' USING ERRCODE='23514';
   END IF;
 
