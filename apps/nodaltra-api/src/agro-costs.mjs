@@ -117,7 +117,7 @@ export function normalizeAgroCostEntry(input) {
   if(value.domain==="crop"&&["feed","veterinary","medicine","breeding","animal_days"].includes(value.costCode))throw fail("COST_CODE_DOMAIN_MISMATCH","costCode no corresponde al dominio crop.");
   if(value.domain==="livestock"&&["seed","fertilizer","crop_protection","harvesting"].includes(value.costCode))throw fail("COST_CODE_DOMAIN_MISMATCH","costCode no corresponde al dominio livestock.");
   const incurredAt=isoDate(value.incurredAt,"incurredAt");
-  if(new Date(incurredAt).getTime()>Date.now()+300000)throw fail("FUTURE_COST_DATE","Un costo real no puede tener una fecha efectiva futura.");
+  if(value.recordBasis==="actual"&&new Date(incurredAt).getTime()>Date.now()+300000)throw fail("FUTURE_COST_DATE","Un costo real no puede tener una fecha efectiva futura.");
   const quantity=value.quantity===undefined||value.quantity===null?null:decimal(value.quantity,"quantity");
   const quantityUnit=value.quantityUnit==null?null:text(value.quantityUnit,"quantityUnit",40);
   if((quantity===null)!==(quantityUnit===null))throw fail("COST_QUANTITY_UNIT_REQUIRED","quantity y quantityUnit deben proporcionarse juntos.");
