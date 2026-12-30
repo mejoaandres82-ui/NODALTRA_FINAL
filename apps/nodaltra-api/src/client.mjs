@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -97,6 +97,11 @@ function renderShell(){
  const groups=[
   {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[])]},
+  {label:"CADENA DE VALOR",items:[
+   ...(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read")?[["procurement","▤","Proveedores y compras"]]:[]),
+   ...((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read")?[["logistics","⇄","Logística y entregas"]]:[]),
+   ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
+  ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
@@ -107,6 +112,9 @@ function renderShell(){
  if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
+ if(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read"))tabs.push(["procurement","Compras"]);
+ if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read"))tabs.push(["logistics","Logística"]);
+ if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -381,6 +389,69 @@ async function loadProducerQueueTab(page){
  $("#updated-at").textContent="Atención a productores · "+date(new Date().toISOString());
 }
 
+
+async function loadProcurementTab(page){
+ if(!state.enabledModules.includes("procurement")||!state.scope?.permissions?.includes("procurement.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Abasto no habilitado","El perfil o los permisos de esta organización no incluyen compras.");
+  return;
+ }
+ const [supplierData,orderData]=await Promise.all([api("/api/economic/suppliers"),api("/api/economic/purchase-orders")]);
+ const orders=orderData.purchaseOrders||[];
+ let selectedOrder=null;
+ if(state.selectedPurchaseOrderId){
+  const match=orders.find(item=>item.purchaseOrderId===state.selectedPurchaseOrderId);
+  if(match){
+   const detail=await api("/api/economic/purchase-orders/"+encodeURIComponent(state.selectedPurchaseOrderId));
+   selectedOrder={...detail.purchaseOrder,supplierName:match.supplierName};
+  }else state.selectedPurchaseOrderId="";
+ }
+ const {renderProcurementView}=await import("./business-operations.mjs");
+ page.innerHTML=renderProcurementView({
+  suppliers:supplierData.suppliers||[],orders,selectedOrder,
+  canManage:state.scope.permissions.includes("procurement.manage")
+ });
+ $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
+}
+
+async function loadLogisticsTab(page){
+ const canCarriers=state.enabledModules.includes("carrier_network");
+ const canRoutes=state.enabledModules.includes("logistics_dispatch");
+ if((!canCarriers&&!canRoutes)||!state.scope?.permissions?.includes("logistics.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Logística no habilitada","El perfil o los permisos de esta organización no incluyen logística.");
+  return;
+ }
+ const [carrierData,routeData,shipmentData]=await Promise.all([
+  canCarriers?api("/api/economic/carriers"):Promise.resolve({carriers:[]}),
+  canRoutes?api("/api/economic/routes"):Promise.resolve({routes:[]}),
+  canRoutes?api("/api/economic/shipments"):Promise.resolve({shipments:[]})
+ ]);
+ const routes=routeData.routes||[];
+ const selectedRoute=canRoutes?routes.find(item=>item.routeId===state.selectedRouteId)||null:null;
+ let stops=[];
+ if(selectedRoute)stops=(await api("/api/economic/routes/"+encodeURIComponent(selectedRoute.routeId)+"/stops")).stops||[];
+ if(state.selectedRouteId&&!selectedRoute)state.selectedRouteId="";
+ const {renderLogisticsView}=await import("./business-operations.mjs");
+ page.innerHTML=renderLogisticsView({
+  carriers:carrierData.carriers||[],routes,shipments:shipmentData.shipments||[],selectedRoute,stops,
+  canManage:state.scope.permissions.includes("logistics.manage"),canCarriers,canRoutes
+ });
+ $("#updated-at").textContent="Logística · "+date(new Date().toISOString());
+}
+
+async function loadFinanceTab(page){
+ if(!state.enabledModules.includes("finance_cash_payments")||!state.scope?.permissions?.includes("finance.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Finanzas no habilitado","El perfil o los permisos de esta organización no incluyen pagos.");
+  return;
+ }
+ const [paymentData,reconciliationData]=await Promise.all([api("/api/economic/payments"),api("/api/economic/reconciliations")]);
+ const {renderFinanceView}=await import("./business-operations.mjs");
+ page.innerHTML=renderFinanceView({
+  payments:paymentData.payments||[],reconciliations:reconciliationData.reconciliations||[],
+  canManage:state.scope.permissions.includes("finance.manage")
+ });
+ $("#updated-at").textContent="Finanzas · "+date(new Date().toISOString());
+}
+
 async function loadAgroNetworkTab(page){
  const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace"),canDispatch=state.enabledModules.includes("logistics_dispatch");
  const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
@@ -417,6 +488,9 @@ async function loadTab(){
    await loadProducerQueueTab(page);
    return;
   }
+  if(state.tab==="procurement"){await loadProcurementTab(page);return;}
+  if(state.tab==="logistics"){await loadLogisticsTab(page);return;}
+  if(state.tab==="finance"){await loadFinanceTab(page);return;}
   if(state.tab==="flows"){
    page.innerHTML=heading("OBSERVABILIDAD / LEDGER","Flujos de datos","Sigue cada operación desde el comando aceptado hasta su entrega y acuse.")+'<div id="flow-explorer-root"></div>';
    const {mountFlowExplorer}=await import("./flow-explorer/mount.jsx");
@@ -1096,9 +1170,12 @@ async function enterWorkspace(preferredTab=null){
   state.tab=canManage?"organization":"overview";
  }else{
   state.tab=preferredTab||state.tab||"overview";
-  const needed={orders:"orders_basic",kitchen:"kitchen_kds",catalog:"catalog_basic",inventory:"inventory_ingredient_ledger"};
+  const needed={orders:"orders_basic",kitchen:"kitchen_kds",catalog:"catalog_basic",inventory:"inventory_ingredient_ledger",procurement:"procurement",finance:"finance_cash_payments"};
   const required=needed[state.tab];
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
+  if(state.tab==="logistics"&&!(state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch")))state.tab="overview";
+  const readPermissions={procurement:"procurement.read",logistics:"logistics.read",finance:"finance.read"};
+  if(readPermissions[state.tab]&&!state.scope?.permissions?.includes(readPermissions[state.tab]))state.tab="overview";
   if((state.tab==="team"||state.tab==="requests")&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
