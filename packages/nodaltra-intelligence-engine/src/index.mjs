@@ -922,8 +922,10 @@ export function measureForecastAccuracy(input) {
 export function createM26OperationAssessmentRequest(input) {
   record(input, "m26Request");
   const scope = record(input.authenticatedScope, "authenticatedScope");
-  const tenantId = uuid(scope.tenantId, "authenticatedScope.tenantId");
-  const actorId = uuid(scope.actorId, "authenticatedScope.actorId");
+  // Accept only the pseudonymous UUIDs already emitted by the context engine.
+  // Real NODALTRA text scope keys and raw actor/member IDs never enter M26.
+  const tenantId = uuid(scope.tenantContextUuid, "authenticatedScope.tenantContextUuid");
+  const actorId = uuid(scope.actorContextUuid, "authenticatedScope.actorContextUuid");
   const legalEntityId = scope.legalEntityId && UUID.test(scope.legalEntityId) ? scope.legalEntityId : null;
   const op = record(input.operation || {}, "operation");
   const required = ["operationType", "operationDate", "activityCode", "entityType", "legalFormCode", "productCategory", "originStateCode", "destinationStateCode", "participantRoles", "contractType", "paymentStructure"];
@@ -983,9 +985,12 @@ export function validateM26OperationAssessment(input, expectedOperationDate) {
     Array.isArray(rule.sourceIds) && rule.sourceIds.length > 0
       && rule.sourceIds.every(sourceId => sourceIds.has(sourceId))
   );
-  if (rules.some(rule => rule.status !== "approved") || !rulesHaveLinkedEvidence) {
+  if (rules.some(rule => rule.status !== "approved")) {
     status = "REVIEW_REQUIRED";
-    issues.push("Una regla M26 no está aprobada o no vincula evidencia de fuente recuperada.");
+    issues.push("Una regla M26 no está aprobada.");
+  } else if (!rulesHaveLinkedEvidence) {
+    status = "UNKNOWN";
+    issues.push("No se recuperó evidencia oficial vinculada a todas las reglas evaluadas.");
   }
   if (sources.some(source =>
     source.sourceStatus !== "verified" || source.freshness !== "fresh"
