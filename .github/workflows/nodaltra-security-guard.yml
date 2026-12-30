@@ -11,7 +11,7 @@ on:
       - ".github/workflows/**"
       - "docs/**"
   push:
-    branches: [main, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230]
+    branches: [main, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230]
     paths:
       - "apps/**"
       - "packages/**"
