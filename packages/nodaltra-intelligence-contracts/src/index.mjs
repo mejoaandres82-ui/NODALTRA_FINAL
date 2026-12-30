@@ -278,6 +278,8 @@ export function evaluateDecisionGate(input) {
   const context = validateAgentDecisionContext(input);
   const legal = context.legalAssessment;
   const economic = context.economicAssessment;
+  const canRecommend = context.allowedActionLevels.includes("L1");
+  const canPrepare = context.allowedActionLevels.includes("L2");
   const reasons = [];
   if (legal.status === "BLOCK" || legal.blockingIssues.length > 0) {
     return { status: "blocked", canRecommend: false, canPrepare: false, canExecute: false, reasons: legal.blockingIssues.length ? legal.blockingIssues : ["La evaluación jurídica determinó BLOCK."], requiredHumanRoles: [] };
@@ -309,14 +311,17 @@ export function evaluateDecisionGate(input) {
   if (rejected.length) return { status: "blocked", canRecommend: false, canPrepare: false, canExecute: false, reasons, requiredHumanRoles: [] };
   const sourceProblem = reasons.some(item => item.includes("fuente jurídica") || item.includes("vigente") || item.includes("reglas jurídicas") || item.includes("referencias versionadas"));
   if (legal.status === "UNKNOWN" || legal.status === "REVIEW_REQUIRED" || legal.professionalReviewRequired || legal.missingFacts.length || sourceProblem) {
-    return { status: "review_required", canRecommend: false, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
+    return { status: "review_required", canRecommend: false, canPrepare, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   }
   if (legal.conditionsOutstanding.length || economic.status === "partial" || economic.status === "insufficient" || (economic.status === "complete" && economic.scenarios.length === 0)) {
-    return { status: "needs_information", canRecommend: false, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
+    return { status: "needs_information", canRecommend: false, canPrepare, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   }
-  if (pending.length) return { status: "awaiting_human_approval", canRecommend: true, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
+  if (pending.length) return { status: "awaiting_human_approval", canRecommend, canPrepare, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   if (legal.status === "ALLOW" || legal.status === "ALLOW_WITH_CONDITIONS") {
-    return { status: "ready_for_human_decision", canRecommend: true, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: [] };
+    if (!canRecommend) {
+      return { status: "not_authorized", canRecommend: false, canPrepare, canExecute: false, reasons: ["El actor no tiene nivel L1 para recibir recomendaciones de decisión."], requiredHumanRoles: [] };
+    }
+    return { status: "ready_for_human_decision", canRecommend, canPrepare, canExecute: false, reasons, requiredHumanRoles: [] };
   }
-  return { status: "review_required", canRecommend: false, canPrepare: true, canExecute: false, reasons: reasons.length ? reasons : ["No existe una autorización verificable."], requiredHumanRoles: [] };
+  return { status: "review_required", canRecommend: false, canPrepare, canExecute: false, reasons: reasons.length ? reasons : ["No existe una autorización verificable."], requiredHumanRoles: [] };
 }
