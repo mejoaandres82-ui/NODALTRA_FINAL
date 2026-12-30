@@ -94,7 +94,7 @@ async function resumeAuthenticatedFlow(){
 }
 
 async function loadMfaSecurityTab(page){
- const status=await api("/api/auth/mfa/status",{},false);
+ const status=await api("/api/auth/mfa/status");
  state.mfaStatus=status;
  const factors=status.factors||[];
  const rows=factors.map((factor,index)=>{
@@ -895,7 +895,7 @@ root.addEventListener("submit",async event=>{
   event.preventDefault();
   const values=new FormData(event.target);
   try{
-   const result=await api("/api/auth/mfa/enroll",{method:"POST",body:JSON.stringify({friendlyName:String(values.get("friendlyName")||"").trim()})},false);
+   const result=await api("/api/auth/mfa/enroll",{method:"POST",body:JSON.stringify({friendlyName:String(values.get("friendlyName")||"").trim()})});
    state.pendingMfaEnrollment=result.factor;
    showMfaEnrollment(result.factor);
   }catch(error){
@@ -1347,9 +1347,9 @@ root.addEventListener("click",async event=>{
  if(mfaCancel){
   if(!confirm("¿Cancelar este enrolamiento pendiente? El autenticador todavía no está verificado."))return;
   try{
-   await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaCancel.dataset.mfaCancelPending})},false);
+   await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaCancel.dataset.mfaCancelPending})});
    state.pendingMfaEnrollment=null;
-   const status=await api("/api/auth/mfa/status",{},false);
+   const status=await api("/api/auth/mfa/status");
    state.mfaStatus=status;
    if(status.requiresEnrollment)showMfaEnrollmentRequired("El enrolamiento se canceló. Registra un autenticador para continuar.");
    else await loadMfaSecurityTab($("#page"));
@@ -1360,14 +1360,14 @@ root.addEventListener("click",async event=>{
  if(mfaRemove){
   if(!confirm("¿Retirar este autenticador? Comprueba que conservas otro dispositivo verificado antes de continuar."))return;
   try{
-   const result=await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaRemove.dataset.mfaUnenroll})},false);
+   const result=await api("/api/auth/mfa/unenroll",{method:"POST",body:JSON.stringify({factorId:mfaRemove.dataset.mfaUnenroll})});
    if(result.signedOut){
     state.user=null;state.scopes=[];state.scope=null;state.mfaStatus=null;
     showLogin("El autenticador se retiró. Inicia sesión de nuevo para renovar la seguridad de tu cuenta.");
     return;
    }
    toast("Autenticador retirado.");
-   state.mfaStatus=await api("/api/auth/mfa/status",{},false);
+   state.mfaStatus=await api("/api/auth/mfa/status");
    await loadMfaSecurityTab($("#page"));
   }catch(error){toast(error.message,true);}
   return;
@@ -1687,7 +1687,7 @@ async function resumeAuthenticatedFlow(){
  const identity=await api("/api/auth/me",{},false);
  state.user=identity.user;
  state.scopes=identity.scopes||[];
- const status=await api("/api/auth/mfa/status",{},false);
+ const status=await api("/api/auth/mfa/status");
  state.mfaStatus=status;
  if(status.needsChallenge){showMfaChallenge(status);return;}
  if(status.requiresEnrollment){showMfaEnrollmentRequired();return;}
