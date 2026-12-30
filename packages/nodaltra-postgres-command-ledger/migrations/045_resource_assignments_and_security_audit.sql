@@ -32,8 +32,10 @@ FROM public.nodaltra_tenants t
 CROSS JOIN (VALUES
   ('procurement_clerk','Auxiliar de compras'),
   ('logistics_dispatcher','Coordinador de logística'),
+  ('carrier_driver','Conductor'),
   ('field_advisor','Técnico de campo'),
   ('quality_inspector','Inspector de calidad'),
+  ('case_owner','Responsable de expediente'),
   ('auditor_readonly','Auditor de solo lectura')
 ) AS v(code,name)
 WHERE NOT EXISTS (
@@ -47,8 +49,10 @@ FROM public.nodaltra_roles r
 JOIN (VALUES
   ('procurement_clerk','procurement.assigned.read'),
   ('logistics_dispatcher','logistics.assigned.read'),
+  ('carrier_driver','logistics.assigned.read'),
   ('field_advisor','field.assigned.read'),
   ('quality_inspector','field.assigned.read'),
+  ('case_owner','field.assigned.read'),
   ('auditor_readonly','security.audit.read')
 ) AS p(role_code,permission_code) ON p.role_code=r.code
 WHERE r.is_system=true
@@ -104,7 +108,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_purchase_order_assignments (
   assignment_id uuid NOT NULL DEFAULT gen_random_uuid(),
   purchase_order_id uuid NOT NULL,
   membership_id uuid NOT NULL,
-  work_role text NOT NULL CHECK (work_role IN ('procurement_clerk','procurement_approver','observer')),
+  work_role text NOT NULL CHECK (work_role IN ('procurement_clerk','observer')),
   assigned_by_membership_id uuid NOT NULL,
   starts_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz,
