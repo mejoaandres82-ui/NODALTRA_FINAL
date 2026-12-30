@@ -11,7 +11,7 @@ on:
       - ".github/workflows/**"
       - "docs/**"
   push:
-    branches: [main]
+    branches: [main, feat/agro-quality-compatibility-v1-stacked-20261230]
     paths:
       - "apps/**"
       - "packages/**"

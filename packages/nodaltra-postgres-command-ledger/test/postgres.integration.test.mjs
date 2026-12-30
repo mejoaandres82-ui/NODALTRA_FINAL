@@ -152,10 +152,32 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind='v'
         AND c.relname=ANY($1)
-    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings']]);
-    assert.equal(publicViews.rowCount,3,'all public projections exist');
+    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings','nodaltra_agro_public_quality_evidence']]);
+    assert.equal(publicViews.rowCount,4,'all public projections exist including quality evidence');
     for (const view of publicViews.rows) {
       assert.ok(view.options.includes('security_invoker=true'), view.relname + ' must use security_invoker');
+    }
+    const qualityProjection = await admin.query(`
+      SELECT p.prosecdef, array_to_string(p.proconfig, ',') AS config,
+             has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+             has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
+             has_function_privilege('nodaltra_app',p.oid,'EXECUTE') AS app_execute
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='nodaltra_agro_public_quality_evidence_read'
+    `);
+    assert.equal(qualityProjection.rowCount,1,'quality projection function exists');
+    assert.equal(qualityProjection.rows[0].prosecdef,true,'quality projection uses a narrow SECURITY DEFINER');
+    assert.match(qualityProjection.rows[0].config||"",/search_path=pg_catalog, public/,'quality projection pins search_path');
+    assert.equal(qualityProjection.rows[0].anon_execute,true);
+    assert.equal(qualityProjection.rows[0].authenticated_execute,true);
+    assert.equal(qualityProjection.rows[0].app_execute,true);
+    const qualityProjectionColumns = await admin.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_quality_evidence'"
+    );
+    const exposedQualityColumns = qualityProjectionColumns.rows.map(row=>row.column_name);
+    for (const privateColumn of ['tenant_id','location_id','production_lot_id','seller_tenant_id','seller_location_id','notes','evidence']) {
+      assert.equal(exposedQualityColumns.includes(privateColumn),false,'public quality projection must not expose '+privateColumn);
     }
     assert.ok(Number((await app.query("SELECT count(*) FROM nodaltra_agro_ref_sources")).rows[0].count) > 0);
     await admin.query("GRANT nodaltra_agro_ingest TO postgres WITH SET TRUE");
@@ -177,6 +199,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await anonClient.query("BEGIN");
       await anonClient.query("SET LOCAL ROLE anon");
       assert.ok(Number((await anonClient.query("SELECT count(*) FROM nodaltra_agro_ref_sources")).rows[0].count) > 0);
+      assert.ok(Number((await anonClient.query("SELECT count(*) FROM public.nodaltra_agro_public_quality_evidence")).rows[0].count) >= 0);
       await anonClient.query("ROLLBACK");
     } catch (error) {
       try { await anonClient.query("ROLLBACK"); } catch {}
@@ -957,6 +980,39 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           "INSERT INTO nodaltra_agro_supply_offers(seller_tenant_id,seller_location_id,supply_offer_id,production_lot_id,listing_id,product_category,product_code,product_name,quantity_offered,quantity_available,minimum_quantity,quantity_unit,price_minor,currency,state_code,municipality_code,municipality_name,quality_status,status) VALUES ('tenant-b','location-b',$1,$2,$3,'crop','tomato','Tomate',100,100,10,'kg',2000,'MXN','MX-QRO','22-014','Querétaro','verified','published')",
           [offerId,lotId,listingId]
         );
+        await admin.query("UPDATE nodaltra_agro_lots SET quality_status='verified' WHERE tenant_id='tenant-b' AND location_id='location-b' AND production_lot_id=$1",[lotId]);
+        const qualityCheckId='80000000-0000-4000-8000-000000000001';
+        const qualityResults={schemaVersion:1,attributes:[{code:'moisture_pct',value:12,unit:'%',evidenceType:'laboratory_test',method:'Humedad gravimétrica',evidenceRef:'LAB-QRO-2026-001',observedAt:'2026-12-29T09:00:00Z'}]};
+        await admin.query(
+          "INSERT INTO nodaltra_agro_quality_checks(tenant_id,location_id,quality_check_id,production_lot_id,check_type,status,checked_by,method,results,evidence,notes) VALUES('tenant-b','location-b',$1,$2,'grain_quality','passed',$3,'Humedad gravimétrica',$4::jsonb,$5::jsonb,'private internal note')",
+          [qualityCheckId,lotId,userB,JSON.stringify(qualityResults),JSON.stringify([{reference:'LAB-QRO-2026-001',type:'laboratory_test'}])]
+        );
+        const publicQualityAnon = await admin.connect();
+        try {
+          await publicQualityAnon.query("BEGIN");
+          await publicQualityAnon.query("SET LOCAL ROLE anon");
+          const visibleQuality = await publicQualityAnon.query(
+            "SELECT quality_check_status,quality_attributes FROM public.nodaltra_agro_public_quality_evidence WHERE public_ref=md5('nodaltra-agro-public-quality-v1:'||$1::text)",
+            [offerId]
+          );
+          assert.equal(visibleQuality.rowCount,1,'anonymous buyer can read quality evidence only for the published offer');
+          assert.deepEqual(visibleQuality.rows[0].quality_attributes,qualityResults.attributes);
+          await publicQualityAnon.query("ROLLBACK");
+        } catch (error) {
+          try { await publicQualityAnon.query("ROLLBACK"); } catch {}
+          throw error;
+        } finally {
+          publicQualityAnon.release();
+        }
+        const publicQuality = await admin.query(
+          "SELECT public_ref,quality_check_status,lot_quality_status,quality_attributes FROM public.nodaltra_agro_public_quality_evidence WHERE public_ref=md5('nodaltra-agro-public-quality-v1:'||$1::text)",
+          [offerId]
+        );
+        assert.equal(publicQuality.rowCount,1,'published offer exposes minimal passed quality measurements');
+        assert.equal(publicQuality.rows[0].quality_check_status,'passed');
+        assert.equal(publicQuality.rows[0].lot_quality_status,'verified');
+        assert.deepEqual(publicQuality.rows[0].quality_attributes,qualityResults.attributes);
+
         await admin.query(
           "INSERT INTO nodaltra_agro_demand_requests(buyer_tenant_id,buyer_location_id,demand_id,product_category,product_code,product_name,quantity_requested,quantity_unit,target_price_minor,currency,destination_state_code,destination_municipality_code,destination_municipality_name,visibility,created_by) VALUES ('tenant-a','location-a',$1,'crop','tomato','Tomate',50,'kg',2500,'MXN','MX-QRO','22-014','Querétaro','private',$2)",
           [demandId,userA]
