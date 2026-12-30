@@ -185,8 +185,8 @@ test("Agro storekeeper can receive a scoped input order without supplier or purc
   canManageSuppliers:false
  });
  assert.match(html,/id="purchase-order-receive-form"/);
- assert.match(html,/name="supplierLotCode" required/);
- assert.match(html,/name="expiresOn" required/);
+ assert.match(html,/name="supplierLotCode"[^>]*required/);
+ assert.match(html,/name="expiresOn"[^>]*required/);
  assert.match(html,/name="inspectionStatus"/);
  assert.match(html,/name="storageArea"/);
  assert.doesNotMatch(html,/id="purchase-order-form"/);
