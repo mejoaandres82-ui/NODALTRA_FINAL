@@ -6,7 +6,7 @@ import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
-import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, hashAgroCostRequest } from "./agro-costs.mjs";
+import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -568,7 +568,7 @@ api.post("/costs/:costEntryId/allocations",async ctx=>{
  const body=obj(await readJson(ctx,8*1024));
  const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
  const saved=await scoped(ctx,"agro.cost.allocate","agro_production",async(c,a,u)=>{
-  const normalized=normalizeAgroCostAllocation(body),requestHash=hashAgroCostRequest(normalized);
+  const normalized=normalizeAgroCostAllocation(body),requestHash=hashAgroCostRequest({costEntryId,allocation:normalized});
   const prior=await c.query(
    "SELECT allocation_id,request_sha256 FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
    [a.tenantId,a.locationId,normalized.idempotencyKey]
@@ -609,7 +609,7 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
  origin(ctx);
  const body=obj(await readJson(ctx,8*1024));
  const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
- const idempotencyKey=str(body.idempotencyKey,"idempotencyKey",180);
+ const idempotencyKey=validateAgroCostIdempotencyKey(body.idempotencyKey);
  const reason=str(body.reason,"reason",500);
  const evidence=normalizeAgroCostEvidence(body.evidence??[],4096);
  const normalizedRequest={costEntryId,idempotencyKey,reason,evidence};
