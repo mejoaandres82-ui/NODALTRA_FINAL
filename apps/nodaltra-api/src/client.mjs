@@ -563,7 +563,8 @@ async function loadProducerQueueTab(page){
 async function loadProcurementTab(page){
  const canReadAll=state.scope?.permissions?.includes("procurement.read")===true;
  const canReadAssigned=state.scope?.permissions?.includes("procurement.assigned.read")===true;
- if(!state.enabledModules.includes("procurement")||(!canReadAll&&!canReadAssigned)){
+ const canReceiveAgro=state.scope?.permissions?.includes("agro.inventory.receive")===true;
+ if(!state.enabledModules.includes("procurement")||(!canReadAll&&!canReadAssigned&&!canReceiveAgro)){
   page.innerHTML=heading("ACCESO RESTRINGIDO","Compras no habilitadas","Tu cuenta no tiene acceso a las órdenes de compra de esta organización.");
   return;
  }
@@ -589,7 +590,7 @@ async function loadProcurementTab(page){
   canApproveOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.approve"),
   canIssueOrder:state.scope.permissions.includes("procurement.manage"),
   canCancelOrder:state.scope.permissions.includes("procurement.manage"),
-  canReceiveOrder:state.scope.permissions.includes("procurement.manage"),
+  canReceiveOrder:state.scope.permissions.includes("procurement.manage")||canReceiveAgro,
   canManageSuppliers:state.scope.permissions.includes("procurement.manage")
  });
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
