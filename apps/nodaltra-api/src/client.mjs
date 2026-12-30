@@ -590,8 +590,13 @@ async function loadFinanceTab(page){
 }
 
 async function loadAgroNetworkTab(page){
- const canProduce=state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("operations.read")===true,canBuy=canReadAgroNetwork(),canDispatch=state.enabledModules.includes("logistics_dispatch")&&state.scope?.permissions?.includes("logistics.read")===true;
- const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
+ const permissions=new Set(state.scope?.permissions||[]);
+ const canProduce=state.enabledModules.includes("agro_production")&&permissions.has("operations.read"),canBuy=canReadAgroNetwork(),canDispatch=state.enabledModules.includes("logistics_dispatch")&&permissions.has("logistics.read");
+ const canReadCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.read");
+ const canCaptureCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.capture");
+ const canAllocateCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.allocate");
+ const canReverseCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.reverse");
+ const [u,y,l,o,d,h,fulfillments,orders,shipments,costs]=await Promise.all([
   canProduce?api("/api/agro/network/production-units"):Promise.resolve({productionUnits:[]}),
   canProduce?api("/api/agro/network/cycles"):Promise.resolve({cycles:[]}),
   canProduce?api("/api/agro/network/lots"):Promise.resolve({lots:[]}),
@@ -600,11 +605,12 @@ async function loadAgroNetworkTab(page){
   canProduce?api("/api/agro/network/herds"):Promise.resolve({herds:[]}),
   canBuy?api("/api/agro/network/fulfillments"):Promise.resolve({fulfillments:[]}),
   canBuy?api("/api/economic/marketplace/orders"):Promise.resolve({orders:[]}),
-  canDispatch?api("/api/economic/shipments"):Promise.resolve({shipments:[]})
+  canDispatch?api("/api/economic/shipments"):Promise.resolve({shipments:[]}),
+  canReadCosts?api("/api/agro/network/costs?limit=100"):Promise.resolve({costEntries:[]})
  ]);
-  state.agroLots=l.lots||[];
-  state.agroHerds=h.herds||[];
- page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],cycles:y.cycles||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],fulfillments:fulfillments.fulfillments||[],orders:orders.orders||[],shipments:shipments.shipments||[],canProduce,canBuy,canDispatch});
+ state.agroLots=l.lots||[];
+ state.agroHerds=h.herds||[];
+ page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],cycles:y.cycles||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],fulfillments:fulfillments.fulfillments||[],orders:orders.orders||[],shipments:shipments.shipments||[],costEntries:costs.costEntries||[],canProduce,canBuy,canDispatch,canReadCosts,canCaptureCosts,canAllocateCosts,canReverseCosts});
  $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
