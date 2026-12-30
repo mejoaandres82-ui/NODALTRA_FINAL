@@ -18,7 +18,8 @@ test("TOTP factor normalization exposes identifiers and status but never the sha
   });
   assert.deepEqual(factors, [
     { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", factorType: "totp", status: "verified", friendlyName: "Teléfono", createdAt: null },
-    { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", factorType: "totp", status: "unverified", friendlyName: "Respaldo", createdAt: null }
+    { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", factorType: "totp", status: "unverified", friendlyName: "Respaldo", createdAt: null },
+    { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", factorType: "phone", status: "verified", friendlyName: "SMS", createdAt: null }
   ]);
   assert.doesNotMatch(JSON.stringify(factors), /SHOULD_NOT_ESCAPE|secret/i);
 });
