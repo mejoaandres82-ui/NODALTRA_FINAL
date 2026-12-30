@@ -1085,7 +1085,7 @@ root.addEventListener("submit",async event=>{
     unitPriceMinor:Math.round(price*100),inventoryQuantityPerPurchaseUnit:"1"});
   }
   const body={
-   supplierId:values.supplierId,currency:"MXN",expectedAt:values.expectedAt||null,notes:values.notes||null,
+   supplierId:values.supplierId,currency:values.currency||"MXN",expectedAt:values.expectedAt||null,notes:values.notes||null,
    taxMinor:Math.round(tax*100),idempotencyKey:crypto.randomUUID(),lines:[line]
   };
   try{
@@ -1114,7 +1114,7 @@ root.addEventListener("submit",async event=>{
    supplierSku:values.supplierSku||null,
    purchaseUnit:values.purchaseUnit.trim(),
    inventoryQuantityPerPurchaseUnit:values.inventoryQuantityPerPurchaseUnit.trim(),
-   unitPriceMinor:Math.round(price*100),currency:"MXN",
+   unitPriceMinor:Math.round(price*100),currency:values.currency||"MXN",
    minimumOrderQuantity:values.minimumOrderQuantity||"1",leadTimeDays:lead
   };
   try{
@@ -1946,15 +1946,20 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
- if(event.target.id==="purchase-order-supplier"){
-  const select=$("#purchase-order-supplier-item"),supplierId=event.target.value;
-  if(select){
-   for(const option of select.options){
+ if(event.target.id==="purchase-order-supplier"||event.target.id==="agro-supplier-item-supplier"){
+  const supplierId=event.target.value;
+  const itemSelect=$("#purchase-order-supplier-item");
+  if(event.target.id==="purchase-order-supplier"&&itemSelect){
+   for(const option of itemSelect.options){
     if(!option.value){option.hidden=false;continue;}
     option.hidden=option.dataset.supplierId!==supplierId;
    }
-   if(select.selectedOptions[0]?.hidden)select.value="";
+   if(itemSelect.selectedOptions[0]?.hidden)itemSelect.value="";
   }
+  const supplierCurrency=event.target.selectedOptions[0]?.dataset.currency||"MXN";
+  const form=event.target.closest("form");
+  const currencySelect=form?.elements?.currency;
+  if(currencySelect)currencySelect.value=supplierCurrency;
   return;
  }
  if(event.target.id==="agro-cost-domain"){
