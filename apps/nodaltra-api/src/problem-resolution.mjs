@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
-import { requireOrigin, requireUser } from "./auth.mjs";
+import { assertHighRiskAal2, requireOrigin, requireUser } from "./auth.mjs";
 import { AuthorizationError } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { authorizeScope } from "./authorization.mjs";
+import { appendSecurityAudit } from "./security-audit.mjs";
 import {
   evaluateInterventionSignal,
   evaluateMetricChange,
@@ -74,13 +75,28 @@ async function withScope(ctx, permission, handler) {
     const alternatives = Array.isArray(permission) ? permission : [permission];
     const authorization = await authorizeScope(client,{
       userId:user.userId,tenantId:scope.tenantId,locationId:scope.locationId
-    },Array.isArray(permission) ? null : permission);
+    },null);
     const grantedPermission = alternatives.find(code => authorization.permissions.includes(code));
-    if (!grantedPermission) throw new AuthorizationError("PERMISSION_DENIED","No tienes permiso para consultar este expediente.",403);
-    return handler(client,{...authorization,grantedPermission},user);
+    const resourceType = ctx.req.path.includes("/interventions") ? "problem-intervention" : "problem-case";
+    const resourceId = ctx.req.path.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i)?.[0] || null;
+    const endpoint = ctx.req.path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi,":id");
+    if (!grantedPermission) {
+      await appendSecurityAudit(client,ctx,user,authorization,{
+        action:"authorization.denied",resourceType,resourceId,
+        decision:"deny",reasonCode:"PERMISSION_DENIED",
+        metadata:{method:ctx.req.method,endpoint}
+      });
+      throw new AuthorizationError("PERMISSION_DENIED","No tienes permiso para consultar este expediente.",403);
+    }
+    const result = await handler(client,{...authorization,grantedPermission},user);
+    await appendSecurityAudit(client,ctx,user,authorization,{
+      action:ctx.req.method==="GET" ? (resourceId?"resource.read":"resource.list") : "resource.mutated",
+      resourceType,resourceId,
+      metadata:{method:ctx.req.method,endpoint,grantedPermission}
+    });
+    return result;
   });
 }
-
 async function requireCase(client, auth, caseId, lock=false) {
   const result = await client.query(
     "SELECT problem_case_id,problem_code,problem_domain,title,description,subject_type,subject_ref,severity,status,active_model_version,active_model_version_id,created_at,updated_at FROM public.nodaltra_problem_cases WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3"+(lock?" FOR UPDATE":""),
@@ -283,6 +299,7 @@ api.post("/interventions/:interventionId/transitions",async ctx => {
   const reason=string(body.reason,"reason",1000,true);
   const completionObservationId=body.completionObservationId==null?null:uuid(body.completionObservationId,"completionObservationId");
   const result=await withScope(ctx,"operations.manage",async(client,auth,user)=>{
+    if(to==="approved") assertHighRiskAal2(user,ctx.env||{});
     const locked=await client.query(
       "SELECT problem_case_id AS \"problemCaseId\",status,created_by AS \"createdBy\",expected_effect AS \"expectedEffect\" FROM public.nodaltra_problem_interventions WHERE tenant_id=$1 AND location_id=$2 AND intervention_id=$3 FOR UPDATE",
       [auth.tenantId,auth.locationId,interventionId]
