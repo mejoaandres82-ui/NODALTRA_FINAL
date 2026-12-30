@@ -110,9 +110,9 @@ const AGRO_PLANNED_MODULES = Object.freeze([
   "production_bom","analytics_advanced","workforce"
 ]);
 const AGRO_DEFAULT_MODULES = Object.freeze({
-  crop_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","logistics_dispatch"],
-  livestock_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","logistics_dispatch"],
-  mixed_agro_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","logistics_dispatch"],
+  crop_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
+  livestock_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
+  mixed_agro_producer:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
   cooperative_aggregator:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
   packing_processor:["identity_access","agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"],
   wholesale_buyer:["identity_access","agro_marketplace","b2b_network"],
