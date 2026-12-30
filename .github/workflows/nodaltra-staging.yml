@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/nodaltra-field-evidence-integration-20261228
+      - release/nodaltra-producer-integration-20261229
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
@@ -101,7 +102,7 @@ jobs:
   staging:
     name: Preflight, backup and deploy staging only
     needs: verify
-    if: ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-staging]'))) && github.ref == 'refs/heads/feat/nodaltra-field-evidence-integration-20261228'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-staging]'))) && (github.ref == 'refs/heads/feat/nodaltra-field-evidence-integration-20261228' || github.ref == 'refs/heads/release/nodaltra-producer-integration-20261229')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: staging
