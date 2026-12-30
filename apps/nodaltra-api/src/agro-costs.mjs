@@ -37,36 +37,37 @@ const IDEMPOTENCY = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{11,179}$/;
 const MONEY = /^(?:0|[1-9][0-9]*)$/;
 const DECIMAL = /^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 
+const errorCodeName=name=>String(name).trim().replace(/[^A-Za-z0-9]+/g,"_").replace(/^_+|_+$/g,"").toUpperCase();
 function fail(code,message) {
   const error=new TypeError(message);
   error.code=code;
   return error;
 }
 function record(value,name) {
-  if(!value||typeof value!=="object"||Array.isArray(value))throw fail("INVALID_"+name.toUpperCase(),name+" debe ser un objeto.");
+  if(!value||typeof value!=="object"||Array.isArray(value))throw fail("INVALID_"+errorCodeName(name),name+" debe ser un objeto.");
   return value;
 }
 function onlyKeys(value,allowed,name) {
   const unknown=Object.keys(value).filter(key=>!allowed.has(key));
-  if(unknown.length)throw fail("UNKNOWN_"+name.toUpperCase()+"_FIELD",name+" contiene campos no permitidos: "+unknown.join(", ")+".");
+  if(unknown.length)throw fail("UNKNOWN_"+errorCodeName(name)+"_FIELD",name+" contiene campos no permitidos: "+unknown.join(", ")+".");
 }
 function text(value,name,max,{optional=false}={}) {
   if(optional&&(value===undefined||value===null||value===""))return null;
-  if(typeof value!=="string"||!value.trim()||value.trim().length>max)throw fail("INVALID_"+name.toUpperCase(),name+" no válido.");
+  if(typeof value!=="string"||!value.trim()||value.trim().length>max)throw fail("INVALID_"+errorCodeName(name),name+" no válido.");
   return value.trim();
 }
 function decimal(value,name,{positive=true}={}) {
   const normalized=typeof value==="number"&&Number.isFinite(value)?String(value):value;
-  if(typeof normalized!=="string"||!DECIMAL.test(normalized)||(positive&&Number(normalized)<=0))throw fail("INVALID_"+name.toUpperCase(),name+" debe ser una cantidad decimal positiva con hasta seis decimales.");
+  if(typeof normalized!=="string"||!DECIMAL.test(normalized)||(positive&&Number(normalized)<=0))throw fail("INVALID_"+errorCodeName(name),name+" debe ser una cantidad decimal positiva con hasta seis decimales.");
   return normalized;
 }
 function uuid(value,name) {
-  if(typeof value!=="string"||!UUID.test(value))throw fail("INVALID_"+name.toUpperCase(),"Identificador "+name+" no válido.");
+  if(typeof value!=="string"||!UUID.test(value))throw fail("INVALID_"+errorCodeName(name),"Identificador "+name+" no válido.");
   return value;
 }
 function integerMinor(value,name="amountMinor") {
   const normalized=typeof value==="number"&&Number.isSafeInteger(value)?String(value):value;
-  if(typeof normalized!=="string"||!MONEY.test(normalized)||BigInt(normalized)<=0n||BigInt(normalized)>BigInt(Number.MAX_SAFE_INTEGER))throw fail("INVALID_"+name.toUpperCase(),name+" debe ser un entero positivo en unidades menores.");
+  if(typeof normalized!=="string"||!MONEY.test(normalized)||BigInt(normalized)<=0n||BigInt(normalized)>BigInt(Number.MAX_SAFE_INTEGER))throw fail("INVALID_"+errorCodeName(name),name+" debe ser un entero positivo en unidades menores.");
   return normalized;
 }
 function currency(value) {
@@ -80,9 +81,9 @@ export function validateAgroCostIdempotencyKey(value) {
 }
 function isoDate(value,name,{allowNull=false}={}) {
   if((value===null||value===undefined||value==="")&&allowNull)return null;
-  if(typeof value!=="string")throw fail("INVALID_"+name.toUpperCase(),name+" debe ser una fecha ISO.");
+  if(typeof value!=="string")throw fail("INVALID_"+errorCodeName(name),name+" debe ser una fecha ISO.");
   const parsed=new Date(value);
-  if(!Number.isFinite(parsed.getTime()))throw fail("INVALID_"+name.toUpperCase(),name+" no es una fecha válida.");
+  if(!Number.isFinite(parsed.getTime()))throw fail("INVALID_"+errorCodeName(name),name+" no es una fecha válida.");
   return parsed.toISOString();
 }
 export function normalizeAgroCostEvidence(value,max=8192) {
