@@ -420,7 +420,7 @@ const agroInputCategoryOptions=Object.freeze([
  ["fuel","Combustible"],["other","Otros insumos"]
 ]);
 const agroInputCategoryLabel=value=>agroInputCategoryOptions.find(x=>x[0]===value)?.[1]||value;
-function renderAgroInputsWorkspace({items=[],lots=[],targets=[],canManage=false,canIssue=false,canAdjust=false,canQuarantine=false}={}){
+function renderAgroInputsWorkspace({items=[],lots=[],targets=[],movements=[],reversedMovementIds=[],canManage=false,canIssue=false,canAdjust=false,canQuarantine=false}={}){
  const itemOptions=items.filter(x=>x.status==="active").map(x=>'<option value="'+esc(x.inputItemId)+'">'+esc(x.name)+' · '+esc(agroInputCategoryLabel(x.inputCategory))+' ('+esc(x.baseUnit)+')</option>').join("");
  const targetOptions=targets.map(x=>'<option value="'+esc(x.targetType+"::"+x.id)+'">'+esc(x.targetType.replaceAll("_"," "))+' · '+esc(x.label)+'</option>').join("");
  const cards=lots.map(lot=>{
@@ -435,18 +435,25 @@ function renderAgroInputsWorkspace({items=[],lots=[],targets=[],canManage=false,
  return heading("AGRO / INVENTARIO","Insumos y almacén","Lotes de proveedor, existencias, caducidad, consumo y trazabilidad sin mezclar el inventario genérico de recetas.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
   '<section class="stats">'+stat("Artículos",items.length,"Catálogo de insumos Agro","▦")+stat("Lotes",lots.length,"Recepciones trazables","▧")+stat("Disponibles",lots.filter(x=>x.status==="available"&&Number(x.quantityAvailable)>0).length,"Lotes utilizables","●")+stat("Bloqueados",lots.filter(x=>x.status!=="available").length,"Cuarentena, recall o bloqueo","◇")+'</section>'+
   createForm+consume+
-  '<section class="panel"><header><div><span class="eyebrow">EXISTENCIAS POR LOTE</span><h2>Almacén de insumos</h2><p class="muted">Las recepciones aceptadas crean lotes desde Compras. Los lotes vencidos o bloqueados no se pueden consumir.</p></div><b>'+lots.length+'</b></header><div class="panel-list">'+(cards||'<p class="empty">Sin lotes registrados. Vincula un SKU de proveedor con un artículo Agro y realiza una recepción.</p>')+'</div></section>';
+  '<section class="panel"><header><div><span class="eyebrow">EXISTENCIAS POR LOTE</span><h2>Almacén de insumos</h2><p class="muted">Las recepciones aceptadas crean lotes desde Compras. Los lotes vencidos o bloqueados no se pueden consumir.</p></div><b>'+lots.length+'</b></header><div class="panel-list">'+(cards||'<p class="empty">Sin lotes registrados. Vincula un SKU de proveedor con un artículo Agro y realiza una recepción.</p>')+'</div></section>'+
+  '<section class="panel"><header><div><span class="eyebrow">KARDEX INMUTABLE</span><h2>Movimientos recientes</h2><p class="muted">Cada consumo, pérdida, ajuste o reversión conserva su evento de origen.</p></div><b>'+movements.length+'</b></header><div class="panel-list">'+(movements.map(m=>{
+    const type=({receipt:"Recepción",consumption:"Consumo productivo",waste:"Merma de almacén",adjustment_in:"Ajuste de entrada",adjustment_out:"Ajuste de salida",reversal:"Reversión de consumo"})[m.movementType]||m.movementType;
+    const reversed=reversedMovementIds.includes(m.movementId);
+    const reversalForm=canAdjust&&m.movementType==="consumption"&&!reversed?'<form class="device-form agro-input-reversal-form" data-movement-id="'+esc(m.movementId)+'"><label>Motivo de reversión<input name="reason" maxlength="500" required placeholder="Aplicación cancelada o captura errónea"></label><input type="hidden" name="idempotencyKey" value=""><button class="button secondary danger" type="submit">Revertir consumo y costo</button></form>':"";
+    return '<article class="list-card"><div><strong>'+esc(type)+' · '+esc(m.itemName)+' · '+esc(m.lotCode)+'</strong><small>'+esc(m.quantityDelta)+' · '+esc(m.currency)+' · '+date(m.occurredAt)+' · '+esc(m.targetType||"Almacén")+'</small><small>'+esc(m.referenceNote||"")+(reversed?" · Revertido":"")+'</small></div>'+reversalForm+'</article>';
+  }).join("")||'<p class="empty">Aún no hay movimientos.</p>')+'</div></section>';
 }
 async function loadAgroInputsTab(page){
  if(!canReadAgroInputs()){page.innerHTML=heading("ACCESO RESTRINGIDO","Insumos y almacén","Tu membresía no tiene permiso para consultar este almacén.");return;}
  const permissions=new Set(state.scope?.permissions||[]);
- const [items,lotData,targets]=await Promise.all([
+ const [items,lotData,movementData,targets]=await Promise.all([
   api("/api/agro/network/inputs"),
   api("/api/agro/network/inputs/lots"),
+  api("/api/agro/network/inputs/movements"),
   permissions.has("agro.inventory.issue")?api("/api/agro/network/inputs/targets"):Promise.resolve({targets:[]})
  ]);
  const lots=lotData.lots||[];
- page.innerHTML=renderAgroInputsWorkspace({items:items.items||[],lots,targets:targets.targets||[],canManage:permissions.has("agro.inventory.item.manage"),canIssue:permissions.has("agro.inventory.issue"),canAdjust:permissions.has("agro.inventory.adjust"),canQuarantine:permissions.has("agro.inventory.quarantine")});
+ page.innerHTML=renderAgroInputsWorkspace({items:items.items||[],lots,targets:targets.targets||[],movements:movementData.movements||[],reversedMovementIds:movementData.reversedMovementIds||[],canManage:permissions.has("agro.inventory.item.manage"),canIssue:permissions.has("agro.inventory.issue"),canAdjust:permissions.has("agro.inventory.adjust"),canQuarantine:permissions.has("agro.inventory.quarantine")});
  $("#updated-at").textContent="Inventario Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
@@ -1513,6 +1520,73 @@ root.addEventListener("submit",async event=>{
     const rows=(result.costSummary||[]).map(item=>'<article class="list-card"><div><strong>'+esc(agroCostCodeLabel(item.costCode))+' · '+esc(agroCostBasisLabel(item.recordBasis))+'</strong><small>'+esc(agroCostDomainLabel(item.domain))+' · '+esc(agroCostRecognitionLabel(item.recognitionBasis))+'</small></div><b>'+money(item.netAllocatedMinor,item.currency)+'</b></article>').join("");
     target.innerHTML=rows||'<p class="empty">Este destino todavía no tiene costos asignados.</p>';
    }
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.id==="agro-input-item-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  const body={
+   itemCode:values.itemCode,name:values.name,domain:values.domain,inputCategory:values.inputCategory,
+   baseUnit:values.baseUnit,issuePolicy:values.issuePolicy,requiresSupplierBatch:values.requiresSupplierBatch==="true",
+   expiryRequired:values.expiryRequired==="true",storageClass:values.storageClass,
+   description:values.description||"",activeIngredient:values.activeIngredient||null,
+   formulation:values.formulation||null,productRegistrationReference:values.productRegistrationReference||null
+  };
+  try{
+   await api("/api/agro/network/inputs",{method:"POST",body:JSON.stringify(body)});
+   toast("Artículo de insumo registrado.");
+   form.reset();await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.id==="agro-input-consume-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),[targetType,targetId]=(values.target||"").split("::");
+  if(!targetType||!targetId){toast("Selecciona el destino productivo.",true);return;}
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();form.elements.idempotencyKey.value=idempotencyKey;
+  const body={quantity:values.quantity,targetType,targetId,inputLotId:values.inputLotId||null,note:values.note||null,idempotencyKey};
+  try{
+   const result=await api("/api/agro/network/inputs/"+encodeURIComponent(values.inputItemId)+"/consumptions",{method:"POST",body:JSON.stringify(body)});
+   toast(result.replayed?"Consumo ya registrado; no se duplicó.":"Consumo registrado con su costo y asignación productiva.");
+   form.reset();form.elements.idempotencyKey.value=crypto.randomUUID();await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-input-waste-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),inputLotId=form.dataset.inputLotId;
+  const key=values.idempotencyKey||crypto.randomUUID();form.elements.idempotencyKey.value=key;
+  try{
+   await api("/api/agro/network/inputs/lots/"+encodeURIComponent(inputLotId)+"/waste",{method:"POST",body:JSON.stringify({quantity:values.quantity,reason:values.reason,idempotencyKey:key})});
+   toast("Merma de almacén registrada por separado del costo productivo.");await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-input-adjust-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),inputLotId=form.dataset.inputLotId;
+  const key=values.idempotencyKey||crypto.randomUUID();form.elements.idempotencyKey.value=key;
+  const body={direction:values.direction,quantity:values.quantity,valueMinor:values.direction==="in"&&values.valueMinor!==""?Number(values.valueMinor):null,reason:values.reason,idempotencyKey:key};
+  try{
+   await api("/api/agro/network/inputs/lots/"+encodeURIComponent(inputLotId)+"/adjustments",{method:"POST",body:JSON.stringify(body)});
+   toast("Ajuste de existencia registrado con motivo.");await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-input-status-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),inputLotId=form.dataset.inputLotId;
+  const key=values.idempotencyKey||crypto.randomUUID();form.elements.idempotencyKey.value=key;
+  const body={status:values.status,reason:values.reason,evidenceType:values.evidenceType||null,evidenceReference:values.evidenceReference||null,idempotencyKey:key};
+  try{
+   await api("/api/agro/network/inputs/lots/"+encodeURIComponent(inputLotId)+"/status",{method:"POST",body:JSON.stringify(body)});
+   toast("Estado del lote actualizado en el historial.");await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-input-reversal-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),movementId=form.dataset.movementId;
+  if(!confirm("Se restituirá stock y se registrará una reversión del costo y asignación, sin borrar el consumo original. ¿Continuar?"))return;
+  const key=values.idempotencyKey||crypto.randomUUID();form.elements.idempotencyKey.value=key;
+  try{
+   await api("/api/agro/network/inputs/movements/"+encodeURIComponent(movementId)+"/reversals",{method:"POST",body:JSON.stringify({reason:values.reason,idempotencyKey:key})});
+   toast("Consumo y costo revertidos con trazabilidad.");await loadTab();
   }catch(error){toast(error.message,true);}
  }
  if(event.target.id==="inventory-item-form"){
