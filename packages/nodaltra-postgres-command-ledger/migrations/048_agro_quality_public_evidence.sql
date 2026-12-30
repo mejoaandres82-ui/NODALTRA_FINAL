@@ -78,6 +78,6 @@ GRANT SELECT ON TABLE public.nodaltra_agro_public_quality_evidence
   TO anon, authenticated, nodaltra_app;
 
 COMMENT ON FUNCTION public.nodaltra_agro_public_quality_evidence_read() IS
-  'Returns minimal measurement fields for v1 quality checks on currently published Agro offers only; no private identifiers or free-text evidence.';
+  'Returns quality status for currently published Agro offers and structured measurements only when the latest v1 control passed; no private identifiers or free-text evidence.';
 COMMENT ON VIEW public.nodaltra_agro_public_quality_evidence IS
   'Security-invoker projection of minimal measurement evidence for currently published Agro offers.';
