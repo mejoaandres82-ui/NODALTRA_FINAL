@@ -346,8 +346,9 @@ BEGIN
    WHERE tenant_id=NEW.tenant_id
      AND location_id=NEW.location_id
      AND receipt_id=NEW.receipt_id;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Agro input lot receipt document is missing' USING ERRCODE='23503';
+  IF NOT FOUND OR receipt_doc.purchase_order_id<>NEW.purchase_order_id
+     OR receipt_doc.received_by<>NEW.created_by THEN
+    RAISE EXCEPTION 'Agro input lot receipt document and receiving actor must match' USING ERRCODE='23503';
   END IF;
 
   SELECT * INTO item_row
@@ -441,6 +442,14 @@ BEGIN
   END;
   IF NOT allowed THEN
     RAISE EXCEPTION 'Agro input lot status transition is not permitted' USING ERRCODE='23514';
+  END IF;
+  IF NEW.status='disposed' AND EXISTS (
+    SELECT 1 FROM public.nodaltra_agro_input_movements
+     WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND input_lot_id=NEW.input_lot_id
+     GROUP BY input_lot_id
+    HAVING sum(quantity_delta)>0
+  ) THEN
+    RAISE EXCEPTION 'Input lot must be fully written off before marking it disposed' USING ERRCODE='23514';
   END IF;
   IF NEW.status='available' AND lot_row.expires_on IS NOT NULL AND lot_row.expires_on<current_date THEN
     RAISE EXCEPTION 'Expired input lot cannot be released as available' USING ERRCODE='23514';
