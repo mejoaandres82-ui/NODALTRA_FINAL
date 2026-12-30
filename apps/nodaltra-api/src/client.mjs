@@ -435,7 +435,14 @@ async function loadProcurementTab(page){
  const {renderProcurementView}=await import("./business-operations.mjs");
  page.innerHTML=renderProcurementView({
   suppliers:supplierData.suppliers||[],orders,selectedOrder,
-  canManage:canReadAll&&state.scope.permissions.includes("procurement.manage")
+  canManage:canReadAll&&state.scope.permissions.includes("procurement.manage"),
+  canCreateOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.create"),
+  canSubmitOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.submit"),
+  canApproveOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.approve"),
+  canIssueOrder:state.scope.permissions.includes("procurement.manage"),
+  canCancelOrder:state.scope.permissions.includes("procurement.manage"),
+  canReceiveOrder:state.scope.permissions.includes("procurement.manage"),
+  canManageSuppliers:state.scope.permissions.includes("procurement.manage")
  });
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
 }
