@@ -76,7 +76,7 @@ export async function verifyAccessToken(token, env) {
 
 /** Optionally require a verified Supabase MFA session for high-risk mutations. */
 export function assertHighRiskAal2(identity, env = {}) {
-  if (env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "true") return;
+  if (env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "false") return;
   if (identity?.assuranceLevel !== "aal2") {
     throw new AuthError("MFA_STEP_UP_REQUIRED", "Confirma un segundo factor de autenticación para completar esta acción.", 403);
   }
@@ -154,8 +154,8 @@ export async function getMfaStatus(context, env) {
     verifiedFactorCount: verified.length,
     unverifiedFactorCount: factors.length - verified.length,
     needsChallenge: verified.length > 0 && identity.assuranceLevel !== "aal2",
-    requiresAal2ForSensitiveActions: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "true",
-    requiresEnrollment: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "true" && verified.length === 0,
+    requiresAal2ForSensitiveActions: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false",
+    requiresEnrollment: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false" && verified.length === 0,
     maxFactors: 2
   };
 }
@@ -164,6 +164,9 @@ export async function beginMfaEnrollment(context, env, friendlyName) {
   const identity = await requireUser(context, env);
   const token = readAccessToken(context.req.raw);
   const factors = await readMfaFactors(env, token);
+  if (factors.some(factor => factor.status === "unverified")) {
+    throw new AuthError("MFA_PENDING_ENROLLMENT", "Termina o elimina el enrolamiento pendiente antes de iniciar otro.", 409);
+  }
   if (factors.length >= 2) {
     throw new AuthError("MFA_FACTOR_LIMIT", "Mantén como máximo dos autenticadores: uno principal y otro de respaldo.", 409);
   }
