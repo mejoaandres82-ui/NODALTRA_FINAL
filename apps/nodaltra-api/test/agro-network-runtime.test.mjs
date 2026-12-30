@@ -31,6 +31,9 @@ test("the Worker mounts the protected Agro network behind existing restaurant de
  assert.match(router,/authorizeScope/);
  assert.match(router,/assertBusinessModelModule/);
  assert.match(router,/requireOrigin/);
+ assert.match(router,/normalizeAgroQualityRequirements/);
+ assert.match(router,/evaluateAgroQualityCompatibility/);
+ assert.match(router,/nodaltra_agro_quality_checks/);
 });
 
 test("the authenticated client exposes only Agro operations, traceability and organization controls",async()=>{
