@@ -103,6 +103,29 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       tasks_insert:true,tasks_update:true,task_events_insert:true,task_events_update:false
     }, 'problem resolution keeps editable orchestration state separate from immutable causal, observation and event evidence');
 
+    const assignmentRls=await admin.query(
+      "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
+      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events']]
+    );
+    assert.equal(assignmentRls.rowCount,5,'all assignment and security audit tables exist');
+    for(const row of assignmentRls.rows){
+      assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
+      assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
+    }
+    const assignmentPrivileges=await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_purchase_order_assignments','SELECT') AS po_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_purchase_order_assignments','INSERT') AS po_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_purchase_order_assignments','UPDATE') AS po_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_purchase_order_assignments','DELETE') AS po_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_shipment_assignments','INSERT') AS shipment_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_route_assignments','INSERT') AS route_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_case_assignments','INSERT') AS case_insert
+    `);
+    assert.deepEqual(assignmentPrivileges.rows[0],{
+      po_read:true,po_insert:true,po_update:true,po_delete:false,
+      shipment_insert:true,route_insert:true,case_insert:true
+    },'assignment CRUD is scoped and DELETE is withheld in favor of logical revocation');
     const problemRls = await admin.query(`
       SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -194,7 +217,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -337,8 +360,133 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
-    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.assignments.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.audit.read'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+
+    const assignedUser='12121212-1212-4121-8121-121212121212';
+    const assignedMembership='13131313-1313-4131-8131-131313131313';
+    const assignedRole='14141414-1414-4141-8141-141414141414';
+    const assignedBinding='15151515-1515-4151-8151-151515151515';
+    const assignmentId='16161616-1616-4161-8161-161616161616';
+    await admin.query(
+      "INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a',$1,$2,'field@example.com','Field advisor')",
+      [assignedMembership,assignedUser]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a',$1,'field_advisor','Técnico de campo',true,3)",
+      [assignedRole]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'field.assigned.read')",
+      [assignedRole]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'location','location-a')",
+      [assignedBinding,assignedMembership,assignedRole]
+    );
+
+    const assignmentClient=await app.connect();
+    let auditEventId=null;
+    try{
+      await assignmentClient.query("BEGIN");
+      await assignmentClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      const targetPermission=await assignmentClient.query(
+        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'field.assigned.read') AS allowed",
+        [assignedMembership]
+      );
+      assert.equal(targetPermission.rows[0].allowed,true,"the assigned membership has the field.assigned.read permission");
+      const wrongPermission=await assignmentClient.query(
+        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'procurement.assigned.read') AS allowed",
+        [assignedMembership]
+      );
+      assert.equal(wrongPermission.rows[0].allowed,false,"field staff do not inherit procurement assignment access");
+
+      await assignmentClient.query(
+        "INSERT INTO public.nodaltra_problem_case_assignments(tenant_id,location_id,assignment_id,problem_case_id,membership_id,work_role,assigned_by_membership_id) VALUES ('tenant-a','location-a',$1,$2,$3,'field_advisor','11111111-1111-4111-8111-111111111111')",
+        [assignmentId,problemCaseA,assignedMembership]
+      );
+      const audit=await assignmentClient.query(
+        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id,metadata) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.created','problem-case',$2,$3,$4,'{"workRole":"field_advisor"}'::jsonb) RETURNING event_id",
+        [userA,problemCaseA,assignmentId,assignedMembership]
+      );
+      auditEventId=audit.rows[0].event_id;
+      await assignmentClient.query("COMMIT");
+    }catch(error){
+      try{await assignmentClient.query("ROLLBACK");}catch{}
+      throw error;
+    }finally{assignmentClient.release();}
+
+    const assignedReader=await app.connect();
+    try{
+      await assignedReader.query("BEGIN");
+      await assignedReader.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [assignedUser]
+      );
+      assert.equal((await assignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,1,"assigned member can see their own current assignment");
+      await assignedReader.query("COMMIT");
+    }catch(error){try{await assignedReader.query("ROLLBACK");}catch{}throw error;}
+    finally{assignedReader.release();}
+
+    const unassignedReader=await app.connect();
+    try{
+      await unassignedReader.query("BEGIN");
+      await unassignedReader.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userB]
+      );
+      assert.equal((await unassignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"an unassigned identity cannot enumerate the assignment");
+      await unassignedReader.query("COMMIT");
+    }catch(error){try{await unassignedReader.query("ROLLBACK");}catch{}throw error;}
+    finally{unassignedReader.release();}
+
+    const auditRls=await admin.query(
+      "SELECT c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','SELECT') AS app_read,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','INSERT') AS app_insert,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','UPDATE') AS app_update,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','DELETE') AS app_delete,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','TRUNCATE') AS app_truncate FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='nodaltra_security_audit_events'"
+    );
+    assert.deepEqual(auditRls.rows[0],{relrowsecurity:true,relforcerowsecurity:true,app_read:true,app_insert:true,app_update:false,app_delete:false,app_truncate:false});
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_security_audit_events SET action='tampered' WHERE event_id=$1",[auditEventId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("DELETE FROM public.nodaltra_security_audit_events WHERE event_id=$1",[auditEventId]),
+      error=>error.code==='55000'
+    );
+
+    const revokeClient=await app.connect();
+    try{
+      await revokeClient.query("BEGIN");
+      await revokeClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await revokeClient.query(
+        "UPDATE public.nodaltra_problem_case_assignments SET status='revoked',revoked_at=now(),revoked_by_membership_id='11111111-1111-4111-8111-111111111111' WHERE tenant_id='tenant-a' AND location_id='location-a' AND assignment_id=$1",
+        [assignmentId]
+      );
+      await revokeClient.query(
+        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.revoked','problem-case',$2,$3,$4)",
+        [userA,problemCaseA,assignmentId,assignedMembership]
+      );
+      await revokeClient.query("COMMIT");
+    }catch(error){try{await revokeClient.query("ROLLBACK");}catch{}throw error;}
+    finally{revokeClient.release();}
+
+    const afterRevocation=await app.connect();
+    try{
+      await afterRevocation.query("BEGIN");
+      await afterRevocation.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [assignedUser]
+      );
+      assert.equal((await afterRevocation.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"revoked assignment is immediately invisible on the next request");
+      await afterRevocation.query("COMMIT");
+    }catch(error){try{await afterRevocation.query("ROLLBACK");}catch{}throw error;}
+    finally{afterRevocation.release();}
+
         const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
     const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
     const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
