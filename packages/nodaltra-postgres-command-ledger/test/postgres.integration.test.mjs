@@ -1695,7 +1695,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         input:{reason:'Se anuló la administración de alimento',idempotencyKey:'integration:agro-input:reverse:001'}
       });
       assert.equal(reversed.replayed,false);
-      assert.ok(reversed.reversalCost.reversalCostEntryId);
+      assert.ok(reversed.cost.reversalCostEntryId);
       await reversalClient.query("COMMIT");
     } catch(error) {
       try { await reversalClient.query("ROLLBACK"); } catch {}
