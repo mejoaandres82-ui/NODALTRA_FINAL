@@ -17,7 +17,7 @@ export const MIGRATION_FILES=Object.freeze([
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
  '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_role_template_version_and_minimum_privilege.sql',
- '045_resource_assignments_and_security_audit.sql','046_procurement_maker_checker_and_audit_expansion.sql','047_security_audit_operations_coverage.sql','048_agro_quality_public_evidence.sql'
+ '045_resource_assignments_and_security_audit.sql','046_procurement_maker_checker_and_audit_expansion.sql','047_security_audit_operations_coverage.sql','048_agro_quality_public_evidence.sql','049_agro_cost_ledger.sql'
 ]);
 
 export async function createPostgresPool({
@@ -287,7 +287,8 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_problem_observations','nodaltra_problem_intervention_events',
     'nodaltra_problem_intervention_task_events','nodaltra_problem_evolution_assessments',
     'nodaltra_field_intakes','nodaltra_field_intake_events',
-    'nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_security_audit_events'
+    'nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_security_audit_events',
+    'nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations'
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);

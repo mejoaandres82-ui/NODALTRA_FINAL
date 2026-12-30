@@ -87,3 +87,53 @@ test("buyer demands and producer lot controls expose the versioned quality contr
  assert.match(client,/REVISIÓN DE CALIDAD/);
  assert.match(quality,/export function evaluateAgroQualityCompatibility/);
 });
+
+test("Agro cost ledger routes require dedicated read, capture, allocation and reversal permissions", async () => {
+ const [router,contract,roles,client] = await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/agro-costs.mjs"),
+  read("../src/role-templates.mjs"),
+  read("../src/client.mjs")
+ ]);
+ assert.match(router,/agro\.cost\.read/);
+ assert.match(router,/agro\.cost\.capture/);
+ assert.match(router,/agro\.cost\.allocate/);
+ assert.match(router,/agro\.cost\.reverse/);
+ assert.match(router,/api\.get\("\/costs"/);
+ assert.match(router,/api\.get\("\/costs\/summary"/);
+ assert.match(router,/api\.post\("\/costs"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/allocations"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/reversals"/);
+ assert.match(contract,/normalizeAgroCostEntry/);
+ assert.match(contract,/normalizeAgroCostAllocation/);
+ assert.match(router,/pg_advisory_xact_lock/);
+ const costRoutes=router.slice(router.indexOf('api.get("/costs"'),router.indexOf("export default api;"));
+ assert.doesNotMatch(costRoutes,/FOR UPDATE/);
+ assert.match(roles,/agro_cost_recorder/);
+ assert.match(client,/const canReadAgroCosts=/);
+ assert.match(client,/\["agro-costs","Costos"\]/);
+ assert.match(client,/function renderAgroCostsWorkspace/);
+ assert.match(client,/async function loadAgroCostsTab/);
+ assert.match(client,/agro-cost-entry-form/);
+ assert.match(client,/agro-cost-allocation-form/);
+ assert.match(client,/agro-cost-reversal-form/);
+});
+
+test("producer cost ledger UI is permission-gated and connected to each cost workflow", async () => {
+ const client = await read("../src/client.mjs");
+ const router = await read("../src/agro-network.mjs");
+ assert.match(client,/agro\.cost\.read/);
+ assert.match(client,/agro\.cost\.capture/);
+ assert.match(client,/agro\.cost\.allocate/);
+ assert.match(client,/agro\.cost\.reverse/);
+ assert.match(client,/agro-cost-entry-form/);
+ assert.match(client,/agro-cost-allocation-form/);
+ assert.match(client,/agro-cost-reversal-form/);
+ assert.match(client,/agro-cost-summary-form/);
+ assert.match(client,/agroCostCodeOptionsMarkup/);
+ assert.match(router,/api\.get\("\/costs"/);
+ assert.match(router,/api\.get\("\/costs\/summary"/);
+ assert.match(router,/api\.post\("\/costs"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/allocations"/);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/reversals"/);
+});

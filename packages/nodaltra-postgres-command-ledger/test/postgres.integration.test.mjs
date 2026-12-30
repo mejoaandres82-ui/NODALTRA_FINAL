@@ -51,6 +51,21 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       authenticated_update: false, service_delete: false,
       app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false
     });
+    const agroCostPrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('anon','public.nodaltra_agro_cost_entries','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_cost_allocations','INSERT') AS authenticated_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','UPDATE') AS app_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','DELETE') AS app_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations','INSERT') AS app_allocation_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations','UPDATE') AS app_allocation_update
+    `);
+    assert.deepEqual(agroCostPrivileges.rows[0],{
+      anon_read:false,authenticated_insert:false,app_read:true,app_insert:true,
+      app_update:false,app_delete:false,app_allocation_insert:true,app_allocation_update:false
+    },'Agro cost ledger tables are private, tenant-scoped and append-only for runtime');
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
     const agroEventPrivileges = await admin.query(`
@@ -105,9 +120,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const assignmentRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events']]
+      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations']]
     );
-    assert.equal(assignmentRls.rowCount,5,'all assignment and security audit tables exist');
+    assert.equal(assignmentRls.rowCount,7,'all assignment, security audit and Agro cost ledger tables exist');
     for(const row of assignmentRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
@@ -383,7 +398,22 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','agro_cost_recorder','Capturista de costos',true,5)");
+
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.assignments.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.audit.read'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','agro.cost.read'),('tenant-a','55555555-5555-4555-8555-555555555555','agro.cost.capture')");
+    const agroCostRole = await admin.query(`
+      SELECT r.code,array_agg(p.permission_code ORDER BY p.permission_code) AS permissions
+      FROM public.nodaltra_roles r
+      LEFT JOIN public.nodaltra_role_permissions p ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id
+      WHERE r.tenant_id='tenant-a' AND r.code='agro_cost_recorder'
+      GROUP BY r.code
+    `);
+    assert.deepEqual(agroCostRole.rows[0],{
+      code:'agro_cost_recorder',
+      permissions:['agro.cost.capture','agro.cost.read']
+    },'Agro cost recorder can read and capture but cannot allocate or reverse');
+
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
 
 
@@ -1227,6 +1257,62 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             "INSERT INTO nodaltra_agro_livestock_feed_records(tenant_id,location_id,feed_record_id,herd_batch_id,feed_type,quantity,quantity_unit,cost_minor,currency,fed_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','15000000-0000-4000-8000-000000000001',$1,'Forraje',40,'kg',120000,'MXN','2026-12-21T12:00:00Z','livestock-feed-a1',$2)",
             [herdA,userA]
           );
+          const costEntryId='18000000-0000-4000-8000-000000000001';
+          const costAllocationId='19000000-0000-4000-8000-000000000001';
+          const costReversalId='1a000000-0000-4000-8000-000000000001';
+          const costReversalAllocationId='1b000000-0000-4000-8000-000000000001';
+          await livestockClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,quantity,quantity_unit,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',40,'kg',120000,'MXN','manual','integration-feed-cost-001','primary','documented','[]'::jsonb,'integration:cost:entry:001',$2,$3)",
+            [costEntryId,'a'.repeat(64),userA]
+          );
+          const visibleCostEntries=await livestockClient.query(
+            "SELECT count(*)::integer AS count FROM public.nodaltra_agro_cost_entries WHERE tenant_id='tenant-a' AND location_id='location-a'"
+          );
+          assert.equal(visibleCostEntries.rows[0].count,1,'cost ledger reads stay within the active tenant/location');
+          const otherTenantCosts=await livestockClient.query(
+            "SELECT count(*)::integer AS count FROM public.nodaltra_agro_cost_entries WHERE tenant_id='tenant-b'"
+          );
+          assert.equal(otherTenantCosts.rows[0].count,0,'RLS prevents cost visibility across tenants');
+          await livestockClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'herd_batch',$3,70000,'direct','integration:cost:alloc:001',$4,$5)",
+            [costAllocationId,costEntryId,herdA,'b'.repeat(64),userA]
+          );
+          await livestockClient.query("SAVEPOINT agro_cost_duplicate_source");
+          await assert.rejects(
+            livestockClient.query(
+              "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','18000000-0000-4000-8000-000000000002','livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',120000,'MXN','manual','integration-feed-cost-001','primary','integration:cost:entry:duplicate',repeat('f',64)::char(64),$1)",
+              [userA]
+            ),
+            error=>error.code==='23505'
+          );
+          await livestockClient.query("ROLLBACK TO SAVEPOINT agro_cost_duplicate_source");
+          await livestockClient.query("RELEASE SAVEPOINT agro_cost_duplicate_source");
+
+          await livestockClient.query("SAVEPOINT agro_cost_overallocation");
+          await assert.rejects(
+            livestockClient.query(
+              "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000002',$1,'herd_batch',$2,60000,'direct','integration:cost:alloc:002',$3,$4)",
+              [costEntryId,herdA,'c'.repeat(64),userA]
+            ),
+            error=>error.code==='23514' && /allocations exceed unallocated source amount/.test(error.message)
+          );
+          await livestockClient.query("ROLLBACK TO SAVEPOINT agro_cost_overallocation");
+          await livestockClient.query("RELEASE SAVEPOINT agro_cost_overallocation");
+          await livestockClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,reversal_of_entry_id,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'reversal','livestock','feed','actual','consumed_input',now(),120000,'MXN','reversal',$2::text,'reversal','documented','[]'::jsonb,$2::uuid,'integration:cost:reversal:001',$3,$4)",
+            [costReversalId,costEntryId,'d'.repeat(64),userA]
+          );
+          await livestockClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,herd_batch_id,allocated_amount_minor,allocation_method,reversal_of_allocation_id,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'reversal','herd_batch',$3,70000,'direct',$4,'integration:cost:reverse-alloc:001',$5,$6)",
+            [costReversalAllocationId,costReversalId,herdA,costAllocationId,'e'.repeat(64),userA]
+          );
+          const netAllocation=await livestockClient.query(
+            "SELECT sum(CASE WHEN allocation_type='reversal' THEN -allocated_amount_minor ELSE allocated_amount_minor END)::text AS net FROM public.nodaltra_agro_cost_allocations WHERE tenant_id='tenant-a' AND location_id='location-a' AND target_type='herd_batch' AND herd_batch_id=$1",
+            [herdA]
+          );
+          assert.equal(netAllocation.rows[0].net,"0",'reversals negate cost allocations without mutating their source');
+
+
           await livestockClient.query(
             "INSERT INTO nodaltra_agro_livestock_weight_records(tenant_id,location_id,weight_record_id,herd_batch_id,animals_sampled,average_weight_kg,method,measured_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','16000000-0000-4000-8000-000000000001',$1,10,282,'Báscula calibrada','2026-12-22T08:00:00Z','livestock-weight-a1',$2)",
             [herdA,userA]
@@ -1249,9 +1335,70 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             {batch_code:'HERD-B',animal_count:3,average_weight:null}
           ]);
           await livestockClient.query('COMMIT');
+                    await assert.rejects(
+            admin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND cost_entry_id='18000000-0000-4000-8000-000000000001'"),
+            error=>error.code==='55000'
+          );
+          await assert.rejects(
+            admin.query("DELETE FROM public.nodaltra_agro_cost_allocations WHERE tenant_id='tenant-a' AND location_id='location-a' AND allocation_id='19000000-0000-4000-8000-000000000001'"),
+            error=>error.code==='55000'
+          );
         }catch(error){await livestockClient.query('ROLLBACK');throw error;}
         finally{livestockClient.release();}
     
+        // Competing allocation requests serialize on the same per-cost advisory lock.
+        const concurrentCostEntry='18000000-0000-4000-8000-000000000002';
+        const costSeedClient=await app.connect();
+        try {
+          await costSeedClient.query('BEGIN');
+          await costSeedClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+          await costSeedClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',100000,'MXN','manual','integration-feed-cost-race','primary','declared','[]'::jsonb,'integration:cost:race:entry',$2,$3)",
+            [concurrentCostEntry,'f'.repeat(64),userA]
+          );
+          await costSeedClient.query('COMMIT');
+        } catch(error) {
+          try { await costSeedClient.query('ROLLBACK'); } catch {}
+          throw error;
+        } finally {
+          costSeedClient.release();
+        }
+
+        const allocationRaceA=await app.connect();
+        const allocationRaceB=await app.connect();
+        try {
+          await allocationRaceA.query('BEGIN');
+          await allocationRaceB.query('BEGIN');
+          await allocationRaceA.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+          await allocationRaceB.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+          await allocationRaceA.query(
+            "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000003',$1,'herd_batch',$2,60000,'direct','integration:cost:race:alloc-a',$3,$4)",
+            [concurrentCostEntry,herdA,'a'.repeat(64),userA]
+          );
+          const competingAllocation=allocationRaceB.query(
+            "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000004',$1,'herd_batch',$2,50000,'direct','integration:cost:race:alloc-b',$3,$4)",
+            [concurrentCostEntry,herdA,'b'.repeat(64),userA]
+          );
+          await allocationRaceA.query('COMMIT');
+          await assert.rejects(
+            competingAllocation,
+            error=>error.code==='23514' && /allocations exceed unallocated source amount/.test(error.message)
+          );
+          await allocationRaceB.query('ROLLBACK');
+          const raceTotal=await admin.query(
+            "SELECT sum(allocated_amount_minor)::text AS total FROM public.nodaltra_agro_cost_allocations WHERE tenant_id='tenant-a' AND location_id='location-a' AND cost_entry_id=$1 AND allocation_type='allocation'",
+            [concurrentCostEntry]
+          );
+          assert.equal(raceTotal.rows[0].total,"60000",'concurrent allocations cannot exceed the original 100000 minor units');
+        } catch(error) {
+          try { await allocationRaceA.query('ROLLBACK'); } catch {}
+          try { await allocationRaceB.query('ROLLBACK'); } catch {}
+          throw error;
+        } finally {
+          allocationRaceA.release();
+          allocationRaceB.release();
+        }
+
         const otherTenantLivestock=await app.connect();
         try{
           await otherTenantLivestock.query('BEGIN');

@@ -7,8 +7,8 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 const EXPECTED = {
-  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read"],
-  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read"],
+  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse"],
+  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse"],
   operator: ["operations.read","operations.manage"],
   viewer: ["operations.read"],
   procurement_clerk: ["procurement.assigned.read"],
@@ -19,11 +19,12 @@ const EXPECTED = {
   field_advisor: ["field.assigned.read"],
   quality_inspector: ["field.assigned.read"],
   case_owner: ["field.assigned.read"],
-  auditor_readonly: ["security.audit.read"]
+  auditor_readonly: ["security.audit.read"],
+  agro_cost_recorder: ["agro.cost.read","agro.cost.capture"]
 };
 
-test("the complete system role catalog matches the approved least-privilege matrix v4", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 4);
+test("the complete system role catalog matches the approved least-privilege matrix v5", () => {
+  assert.equal(ROLE_TEMPLATE_VERSION, 5);
   const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...actual.keys()].sort(), Object.keys(EXPECTED).sort());
   for (const [roleCode, expected] of Object.entries(EXPECTED)) {
@@ -67,4 +68,19 @@ test("server APIs, navigation and UI actions are guarded by the same granular pe
   assert.match(client, /canCreateOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|state\.scope\.permissions\.includes\("procurement\.order\.create"\)/);
   assert.match(client, /canApproveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|state\.scope\.permissions\.includes\("procurement\.order\.approve"\)/);
   assert.match(client, /security-mfa/);
+});
+
+test("cost capture role cannot allocate, reverse, or cross into finance/procurement operations", () => {
+ const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code,new Set(role.permissions)]));
+ assert.deepEqual([...actual.get("agro_cost_recorder")].sort(),["agro.cost.capture","agro.cost.read"]);
+ for(const code of ["operator","viewer"]){
+  for(const permission of ["agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse"]) {
+   assert.equal(actual.get(code).has(permission),false,code+" must not receive "+permission);
+  }
+ }
+ for(const code of ["owner","manager"]){
+  for(const permission of ["agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse"]) {
+   assert.equal(actual.get(code).has(permission),true,code+" must receive "+permission);
+  }
+ }
 });

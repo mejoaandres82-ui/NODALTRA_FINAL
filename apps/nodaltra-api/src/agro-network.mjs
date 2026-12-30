@@ -6,8 +6,16 @@ import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
+import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
+const COST_TARGET_COLUMN=Object.freeze({
+ production_unit:"production_unit_id",
+ production_cycle:"production_cycle_id",
+ production_lot:"production_lot_id",
+ herd_batch:"herd_batch_id",
+ animal:"animal_id"
+});
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DEC=/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$/;
 const fail=(code,message,status=400)=>{throw new HttpInputError(code,message,status);};
@@ -416,6 +424,298 @@ api.post("/herds/:herdId/movements",async ctx=>{
   return{...row.rows[0],replayed:false};
  });
  return ctx.json({ok:true,movement:result},result.replayed?200:201);
+});
+
+
+// Cost source facts: commitments, stock receipts, payments and loss valuations are
+// not production costs. A source is recognized once, when consumed or service-rendered.
+api.get("/costs",async ctx=>{
+ const entries=await scoped(ctx,"agro.cost.read","agro_production",async(c,a)=>{
+  const limitRaw=Number(ctx.req.query("limit")||"100");
+  const limit=Number.isInteger(limitRaw)?Math.min(250,Math.max(1,limitRaw)):100;
+  const values=[a.tenantId,a.locationId],filters=[];
+  for(const [query,column] of [["basis","e.record_basis"],["domain","e.domain"],["costCode","e.cost_code"]]){
+   const value=ctx.req.query(query);
+   if(value){values.push(str(value,query,80));filters.push(column+"=$"+values.length);}
+  }
+  values.push(limit);
+  const sql=`
+   SELECT e.cost_entry_id AS "costEntryId",e.entry_type AS "entryType",
+          e.domain,e.cost_code AS "costCode",e.record_basis AS "recordBasis",
+          e.recognition_basis AS "recognitionBasis",e.incurred_at AS "incurredAt",
+          e.service_period_start AS "servicePeriodStart",e.service_period_end AS "servicePeriodEnd",
+          e.quantity::text,e.quantity_unit AS "quantityUnit",e.amount_minor::text AS "amountMinor",
+          e.currency,e.source_type AS "sourceType",e.source_id AS "sourceId",
+          e.source_component AS "sourceComponent",e.evidence_status AS "evidenceStatus",
+          e.evidence,e.reversal_of_entry_id AS "reversalOfEntryId",
+          e.created_at AS "createdAt",
+          CASE WHEN e.entry_type='reversal' THEN
+            -COALESCE((SELECT sum(a.allocated_amount_minor)
+              FROM public.nodaltra_agro_cost_allocations a
+              WHERE a.tenant_id=e.tenant_id AND a.location_id=e.location_id
+                AND a.cost_entry_id=e.cost_entry_id AND a.allocation_type='reversal'),0)
+          ELSE COALESCE((
+            SELECT sum(a.allocated_amount_minor-COALESCE(rev.amount_minor,0))
+            FROM public.nodaltra_agro_cost_allocations a
+            LEFT JOIN LATERAL (
+              SELECT sum(x.allocated_amount_minor)::bigint AS amount_minor
+              FROM public.nodaltra_agro_cost_allocations x
+              WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id
+                AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal'
+            ) rev ON true
+            WHERE a.tenant_id=e.tenant_id AND a.location_id=e.location_id
+              AND a.cost_entry_id=e.cost_entry_id AND a.allocation_type='allocation'
+          ),0) END::text AS "allocatedMinor"
+     FROM public.nodaltra_agro_cost_entries e
+    WHERE e.tenant_id=$1 AND e.location_id=$2
+      ${filters.length?"AND "+filters.join(" AND "):""}
+    ORDER BY e.incurred_at DESC,e.created_at DESC
+    LIMIT $${values.length}`;
+  const result=await c.query(sql,values);
+  return result.rows;
+ });
+ return ctx.json({costEntries:entries});
+});
+
+api.get("/costs/summary",async ctx=>{
+ const targetType=str(ctx.req.query("targetType"),"targetType",40),targetId=id(ctx.req.query("targetId"),"targetId");
+ const targetColumn=COST_TARGET_COLUMN[targetType];
+ if(!targetColumn)fail("INVALID_COST_TARGET_TYPE","targetType no está habilitado.");
+ const summary=await scoped(ctx,"agro.cost.read","agro_production",async(c,a)=>{
+  const sql=`
+   SELECT e.domain,e.cost_code AS "costCode",e.record_basis AS "recordBasis",e.recognition_basis AS "recognitionBasis",
+          e.currency,
+          sum(CASE WHEN a.allocation_type='reversal' THEN -a.allocated_amount_minor ELSE a.allocated_amount_minor END)::text AS "netAllocatedMinor"
+     FROM public.nodaltra_agro_cost_allocations a
+     JOIN public.nodaltra_agro_cost_entries e
+       ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id
+    WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.target_type=$3
+      AND a.${targetColumn}=$4
+    GROUP BY e.domain,e.cost_code,e.record_basis,e.recognition_basis,e.currency
+    ORDER BY e.record_basis,e.domain,e.cost_code,e.currency`;
+  const result=await c.query(sql,[a.tenantId,a.locationId,targetType,targetId]);
+  return result.rows;
+ });
+ return ctx.json({targetType,targetId,costSummary:summary});
+});
+
+api.post("/costs",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,16*1024));
+ const saved=await scoped(ctx,"agro.cost.capture","agro_production",async(c,a,u)=>{
+  let input;
+  if(body.sourceType==="feed_record"){
+   if(body.confirmNoInventoryMovement!==true)fail("FEED_INVENTORY_ORIGIN_REQUIRED","Confirma explícitamente que este consumo no está registrado en inventario; de lo contrario, no lo importes como costo directo.");
+   const feedRecordId=id(body.sourceId,"feedRecordId");
+   const feed=await c.query(
+    "SELECT feed_record_id,quantity::text,quantity_unit,cost_minor,currency,fed_at,evidence FROM public.nodaltra_agro_livestock_feed_records WHERE tenant_id=$1 AND location_id=$2 AND feed_record_id=$3",
+    [a.tenantId,a.locationId,feedRecordId]
+   );
+   if(!feed.rowCount)fail("FEED_RECORD_NOT_FOUND","El registro de alimentación no existe en esta sucursal.",404);
+   const row=feed.rows[0];
+   if(row.cost_minor==null||BigInt(row.cost_minor)<=0n)fail("FEED_COST_NOT_RECORDED","El registro de alimentación no tiene un costo declarado positivo.");
+   input={
+    domain:"livestock",costCode:"feed",recordBasis:"actual",recognitionBasis:"consumed_input",
+    incurredAt:row.fed_at,quantity:row.quantity,quantityUnit:row.quantity_unit,
+    amountMinor:String(row.cost_minor),currency:row.currency,sourceType:"feed_record",
+    sourceId:feedRecordId,sourceComponent:"direct_uninventoried",
+    evidenceStatus:"declared",
+    evidence:[{type:"feed_record",reference:feedRecordId,method:"Declarado en registro de alimentación"}],idempotencyKey:body.idempotencyKey
+   };
+  }else{
+   input={...body,sourceId:body.sourceId||body.idempotencyKey};
+  }
+  const normalized=normalizeAgroCostEntry(input);
+  if(normalized.sourceType!=="feed_record"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized.sourceId)){
+   const feedSource=await c.query("SELECT 1 FROM public.nodaltra_agro_livestock_feed_records WHERE tenant_id=$1 AND location_id=$2 AND feed_record_id=$3",[a.tenantId,a.locationId,normalized.sourceId]);
+   if(feedSource.rowCount)fail("FEED_SOURCE_MUST_USE_ADAPTER","Este origen corresponde a un registro de alimentación; usa el adaptador feed_record con confirmación de no inventario.");
+  }
+  const requestHash=hashAgroCostRequest(normalized);
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_source:' || $1 || ':' || $2 || ':' || $3 || ':' || $4 || ':' || $5,0))",
+   [a.tenantId,a.locationId,normalized.sourceType,normalized.sourceId,normalized.sourceComponent]
+  );
+  const prior=await c.query(
+   "SELECT cost_entry_id,request_sha256 FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  if(prior.rowCount){
+   if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave de idempotencia ya fue usada con otro costo.",409);
+   return{costEntryId:prior.rows[0].cost_entry_id,replayed:true};
+  }
+  const duplicateSource=await c.query(
+   "SELECT cost_entry_id FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND source_type=$3 AND source_id=$4 AND source_component=$5 AND entry_type='cost'",
+   [a.tenantId,a.locationId,normalized.sourceType,normalized.sourceId,normalized.sourceComponent]
+  );
+  if(duplicateSource.rowCount)fail("COST_SOURCE_ALREADY_RECORDED","Este documento o evento ya originó un costo en NODALTRA.",409);
+  const result=await c.query(
+   `INSERT INTO public.nodaltra_agro_cost_entries(
+    tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,
+    service_period_start,service_period_end,quantity,quantity_unit,amount_minor,currency,
+    source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id
+   ) VALUES (
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19::jsonb,$20,$21,$22
+   ) RETURNING cost_entry_id AS "costEntryId",amount_minor::text AS "amountMinor",currency,record_basis AS "recordBasis"`,
+   [a.tenantId,a.locationId,randomUUID(),normalized.domain,normalized.costCode,normalized.recordBasis,
+    normalized.recognitionBasis,normalized.incurredAt,normalized.servicePeriodStart,normalized.servicePeriodEnd,
+    normalized.quantity,normalized.quantityUnit,normalized.amountMinor,normalized.currency,
+    normalized.sourceType,normalized.sourceId,normalized.sourceComponent,normalized.evidenceStatus,
+    JSON.stringify(normalized.evidence),normalized.idempotencyKey,requestHash,u.userId]
+  );
+  return{...result.rows[0],replayed:false};
+ });
+ return ctx.json({ok:true,...saved},saved.replayed?200:201);
+});
+
+api.post("/costs/:costEntryId/allocations",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,8*1024));
+ const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
+ const saved=await scoped(ctx,"agro.cost.allocate","agro_production",async(c,a,u)=>{
+  const normalized=normalizeAgroCostAllocation(body),requestHash=hashAgroCostRequest({costEntryId,allocation:normalized});
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  const prior=await c.query(
+   "SELECT allocation_id,request_sha256 FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  if(prior.rowCount){
+   if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave de idempotencia ya fue usada con otra asignación.",409);
+   return{allocationId:prior.rows[0].allocation_id,replayed:true};
+  }
+  const entry=await c.query(
+   "SELECT entry_type FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  if(!entry.rowCount||entry.rows[0].entry_type!=="cost")fail("COST_ENTRY_NOT_FOUND","El costo original no existe en esta sucursal.",404);
+  const targetColumn=COST_TARGET_COLUMN[normalized.targetType];
+  const targetValues={production_unit_id:null,production_cycle_id:null,production_lot_id:null,herd_batch_id:null,animal_id:null};
+  targetValues[targetColumn]=normalized.targetId;
+  const result=await c.query(
+   `INSERT INTO public.nodaltra_agro_cost_allocations(
+    tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,
+    production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,
+    allocated_amount_minor,allocation_method,driver_value,driver_unit,
+    allocation_period_start,allocation_period_end,formula_version,allocation_note,
+    idempotency_key,request_sha256,actor_id
+   ) VALUES($1,$2,$3,$4,'allocation',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+   RETURNING allocation_id AS "allocationId",allocated_amount_minor::text AS "allocatedAmountMinor",target_type AS "targetType"`,
+   [a.tenantId,a.locationId,randomUUID(),costEntryId,normalized.targetType,
+    targetValues.production_unit_id,targetValues.production_cycle_id,targetValues.production_lot_id,
+    targetValues.herd_batch_id,targetValues.animal_id,normalized.allocatedAmountMinor,normalized.allocationMethod,
+    normalized.driverValue,normalized.driverUnit,normalized.allocationPeriodStart,normalized.allocationPeriodEnd,
+    normalized.formulaVersion,normalized.allocationNote,normalized.idempotencyKey,requestHash,u.userId]
+  );
+  return{...result.rows[0],replayed:false};
+ });
+ return ctx.json({ok:true,...saved},saved.replayed?200:201);
+});
+
+api.post("/costs/:costEntryId/reversals",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,8*1024));
+ const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
+ const idempotencyKey=validateAgroCostIdempotencyKey(body.idempotencyKey);
+ const reason=str(body.reason,"reason",500);
+ const evidence=normalizeAgroCostEvidence(body.evidence??[],4096);
+ const normalizedRequest={costEntryId,idempotencyKey,reason,evidence};
+ const requestHash=hashAgroCostRequest(normalizedRequest);
+ const result=await scoped(ctx,"agro.cost.reverse","agro_production",async(c,a,u)=>{
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  const prior=await c.query(
+   "SELECT cost_entry_id,request_sha256,amount_minor::text FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,idempotencyKey]
+  );
+  if(prior.rowCount){
+   if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave de idempotencia ya fue usada con otra reversión.",409);
+   return{reversalEntryId:prior.rows[0].cost_entry_id,reversedAmountMinor:prior.rows[0].amount_minor,replayed:true};
+  }
+  const original=await c.query(
+   "SELECT * FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  if(!original.rowCount||original.rows[0].entry_type!=="cost")fail("COST_ENTRY_NOT_FOUND","El costo original no existe en esta sucursal.",404);
+  const source=original.rows[0];
+  const reversed=await c.query(
+   "SELECT COALESCE(sum(amount_minor),0)::text AS amount FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND reversal_of_entry_id=$3 AND entry_type='reversal'",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  const remaining=BigInt(source.amount_minor)-BigInt(reversed.rows[0].amount);
+  if(remaining<=0n)fail("COST_ALREADY_REVERSED","El costo ya fue revertido completamente.",409);
+  const reversalId=randomUUID();
+  const reversalEvidence=[{type:"reversal_reason",reference:reason},...evidence];
+  const inserted=await c.query(
+   `INSERT INTO public.nodaltra_agro_cost_entries(
+    tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,
+    incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,
+    evidence,reversal_of_entry_id,idempotency_key,request_sha256,actor_id
+   ) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,now(),$8,$9,'reversal',$10,'reversal',$11,$12::jsonb,$13,$14,$15,$16)
+   RETURNING cost_entry_id AS "reversalEntryId",amount_minor::text AS "reversedAmountMinor"`,
+   [a.tenantId,a.locationId,reversalId,source.domain,source.cost_code,source.record_basis,source.recognition_basis,
+    remaining.toString(),source.currency,costEntryId,source.evidence_status,JSON.stringify(reversalEvidence),
+    costEntryId,idempotencyKey,requestHash,u.userId]
+  );
+  const allocations=await c.query(
+   `SELECT a.*,
+      GREATEST(a.allocated_amount_minor-COALESCE((
+        SELECT sum(x.allocated_amount_minor)
+          FROM public.nodaltra_agro_cost_allocations x
+         WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id
+           AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal'
+      ),0),0)::text AS outstanding_minor
+     FROM public.nodaltra_agro_cost_allocations a
+    WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.cost_entry_id=$3 AND a.allocation_type='allocation'
+    ORDER BY a.created_at,a.allocation_id
+`,
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  let reversedAllocations=0;
+  for(const allocation of allocations.rows){
+   const outstanding=BigInt(allocation.outstanding_minor);
+   if(outstanding<=0n)continue;
+   const allocationId=randomUUID();
+   const allocationIdempotency=reversalId+":"+allocation.allocation_id;
+   const allocationRequestHash=hashAgroCostRequest({
+    reversalEntryId:reversalId,reversalOfAllocationId:allocation.allocation_id,
+    amount:outstanding.toString(),targetType:allocation.target_type
+   });
+   await c.query(
+    `INSERT INTO public.nodaltra_agro_cost_allocations(
+     tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,
+     production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,
+     allocated_amount_minor,allocation_method,driver_value,driver_unit,
+     allocation_period_start,allocation_period_end,formula_version,allocation_note,
+     reversal_of_allocation_id,idempotency_key,request_sha256,actor_id
+    ) VALUES($1,$2,$3,$4,'reversal',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+    [a.tenantId,a.locationId,allocationId,reversalId,allocation.target_type,
+     allocation.production_unit_id,allocation.production_cycle_id,allocation.production_lot_id,
+     allocation.herd_batch_id,allocation.animal_id,outstanding.toString(),allocation.allocation_method,
+     allocation.driver_value,allocation.driver_unit,allocation.allocation_period_start,
+     allocation.allocation_period_end,allocation.formula_version,allocation.allocation_note,
+     allocation.allocation_id,allocationIdempotency,allocationRequestHash,u.userId]
+   );
+   reversedAllocations+=1;
+  }
+  return{...inserted.rows[0],reversedAllocations,replayed:false};
+ });
+ return ctx.json({ok:true,...result},result.replayed?200:201);
 });
 
 export default api;
