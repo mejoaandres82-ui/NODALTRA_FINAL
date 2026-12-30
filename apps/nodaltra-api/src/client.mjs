@@ -259,7 +259,6 @@ function renderAgroNetwork({units=[],cycles=[],lots=[],offers=[],demands=[],herd
   let actions="";
   if(seller&&order.status==="submitted")actions='<button class="button primary" data-agro-order-decision="accept" data-order-id="'+esc(order.orderId)+'">Aceptar pedido</button><button class="button secondary" data-agro-order-decision="reject" data-order-id="'+esc(order.orderId)+'">Rechazar</button>';
   if(buyer&&["submitted","accepted"].includes(order.status))actions+='<button class="button secondary" data-agro-order-decision="cancel" data-order-id="'+esc(order.orderId)+'">Cancelar pedido</button>';
-  if(buyer&&order.status==="delivered")actions+='<button class="button primary" data-agro-order-status="completed" data-order-id="'+esc(order.orderId)+'">Confirmar recepción →</button>';
   if(seller&&order.status==="accepted")actions+='<button class="button primary" data-agro-order-status="processing" data-order-id="'+esc(order.orderId)+'">Iniciar preparación →</button>';
   if(seller&&order.status==="processing")actions+='<button class="button primary" data-agro-order-status="ready" data-order-id="'+esc(order.orderId)+'">Marcar listo →</button>';
   if(buyer&&order.status==="delivered")actions+='<button class="button primary" data-agro-order-status="completed" data-order-id="'+esc(order.orderId)+'">Confirmar recepción →</button>';
@@ -457,10 +456,21 @@ async function loadFinanceTab(page){
   page.innerHTML=heading("ACCESO RESTRINGIDO","Finanzas no habilitado","El perfil o los permisos de esta organización no incluyen pagos.");
   return;
  }
- const [paymentData,reconciliationData]=await Promise.all([api("/api/economic/payments"),api("/api/economic/reconciliations")]);
+ const canReadProcurement=state.enabledModules.includes("procurement")&&state.scope.permissions.includes("procurement.read");
+ const canReadB2B=state.enabledModules.includes("agro_marketplace")&&state.scope.permissions.includes("b2b.read");
+ const [paymentData,reconciliationData,purchaseData,orderData]=await Promise.all([
+  api("/api/economic/payments"),
+  api("/api/economic/reconciliations"),
+  canReadProcurement?api("/api/economic/purchase-orders"):Promise.resolve({purchaseOrders:[]}),
+  canReadB2B?api("/api/economic/marketplace/orders"):Promise.resolve({orders:[]})
+ ]);
  const {renderFinanceView}=await import("./business-operations.mjs");
  page.innerHTML=renderFinanceView({
-  payments:paymentData.payments||[],reconciliations:reconciliationData.reconciliations||[],
+  payments:paymentData.payments||[],
+  reconciliations:reconciliationData.reconciliations||[],
+  purchaseOrders:purchaseData.purchaseOrders||[],
+  marketplaceOrders:orderData.orders||[],
+  currentTenantId:state.scope.tenantId,
   canManage:state.scope.permissions.includes("finance.manage")
  });
  $("#updated-at").textContent="Finanzas · "+date(new Date().toISOString());
@@ -858,8 +868,24 @@ root.addEventListener("submit",async event=>{
   const amount=Number(values.amountMxn);
   if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe debe ser mayor que cero.",true);return;}
   try{
+   const sourceRef=String(values.sourceRef||"");
+   let sourceType="manual",sourceId=null,direction=values.direction;
+   if(sourceRef){
+    const separator=sourceRef.indexOf(":");
+    sourceType=sourceRef.slice(0,separator);
+    sourceId=sourceRef.slice(separator+1);
+    if(!["purchase_order","b2b_order"].includes(sourceType)||!sourceId){
+     toast("La orden seleccionada no es válida.",true);return;
+    }
+    const selectedSource=event.target.elements.sourceRef.selectedOptions[0];
+    const derivedDirection=selectedSource?.dataset.direction;
+    if(!["payable","receivable"].includes(derivedDirection)){
+     toast("No se pudo determinar si la operación corresponde a pagar o cobrar.",true);return;
+    }
+    direction=derivedDirection;
+   }
    await api("/api/economic/payments",{method:"POST",body:JSON.stringify({
-    direction:values.direction,sourceType:"manual",amountMinor:Math.round(amount*100),
+    direction,sourceType,sourceId,amountMinor:Math.round(amount*100),
     currency:"MXN",method:values.method,externalReference:values.externalReference||null,
     notes:values.notes||null,idempotencyKey:crypto.randomUUID()
    })});
@@ -887,12 +913,12 @@ root.addEventListener("submit",async event=>{
  if(event.target.matches(".agro-shipment-form")){
   event.preventDefault();
   const form=event.target,v=Object.fromEntries(new FormData(form).entries()),orderId=form.dataset.orderId;
-  const order=await api("/api/economic/marketplace/orders");
-  const current=(order.orders||[]).find(x=>x.orderId===orderId);
-  if(!current){toast("No se encontró el pedido B2B en esta sucursal.",true);return;}
-  const shipmentBody={sourceType:"b2b_order",sourceId:orderId,direction:"outbound",recipientName:v.recipientName,recipientPhone:v.recipientPhone||null,address:{address:v.address,city:v.city,state:v.state||"Querétaro",country:"México"},trackingNumber:v.trackingNumber||null,expectedDeliveryAt:v.expectedDeliveryAt?new Date(v.expectedDeliveryAt).toISOString():null,idempotencyKey:crypto.randomUUID()};
   try{
-   const created=await api("/api/economic/shipments",{method:"POST",body:JSON.stringify(shipmentBody)});
+   const order=await api("/api/economic/marketplace/orders");
+   const current=(order.orders||[]).find(x=>x.orderId===orderId);
+   if(!current){toast("No se encontró el pedido B2B en esta sucursal.",true);return;}
+   const shipmentBody={sourceType:"b2b_order",sourceId:orderId,direction:"outbound",recipientName:v.recipientName,recipientPhone:v.recipientPhone||null,address:{address:v.address,city:v.city,state:v.state||"Querétaro",country:"México"},trackingNumber:v.trackingNumber||null,expectedDeliveryAt:v.expectedDeliveryAt?new Date(v.expectedDeliveryAt).toISOString():null,idempotencyKey:crypto.randomUUID()};
+   await api("/api/economic/shipments",{method:"POST",body:JSON.stringify(shipmentBody)});
    toast("Envío creado en estado listo. Ahora vincula el volumen reservado.");
    await loadTab();
   }catch(e){toast(e.message,true);}
@@ -1157,15 +1183,22 @@ root.addEventListener("click",async event=>{
  const stopStatus=event.target.closest("[data-stop-status]");
  if(stopStatus){
   try{
-   await api("/api/economic/routes/"+encodeURIComponent(stopStatus.dataset.routeId)+"/stops/"+encodeURIComponent(stopStatus.dataset.stopId)+"/status",{method:"POST",body:JSON.stringify({status:stopStatus.dataset.stopStatus})});
-   toast("Parada actualizada · "+stopStatus.dataset.stopStatus+".");await loadTab();
+   const next=stopStatus.dataset.stopStatus;
+   const note=next==="failed"?window.prompt("Describe la incidencia de esta parada (obligatorio):",""):"";
+   if(next==="failed"&&!String(note||"").trim()){toast("La incidencia requiere un motivo.",true);return;}
+   await api("/api/economic/routes/"+encodeURIComponent(stopStatus.dataset.routeId)+"/stops/"+encodeURIComponent(stopStatus.dataset.stopId)+"/status",{method:"POST",body:JSON.stringify({status:next,note:String(note||"").trim()||null})});
+   toast("Parada actualizada · "+next+".");await loadTab();
   }catch(error){toast(error.message,true);}
   return;
  }
  const shipmentStatusButton=event.target.closest("[data-shipment-status]");
  if(shipmentStatusButton){
   try{
-   await api("/api/economic/shipments/"+encodeURIComponent(shipmentStatusButton.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:shipmentStatusButton.dataset.shipmentStatus})});
+   const next=shipmentStatusButton.dataset.shipmentStatus;
+   const requiresNote=["failed","returned","cancelled"].includes(next);
+   const note=requiresNote?window.prompt("Describe el motivo de esta incidencia o cierre (obligatorio):",""):"";
+   if(requiresNote&&!String(note||"").trim()){toast("Se requiere un motivo para registrar esta incidencia.",true);return;}
+   await api("/api/economic/shipments/"+encodeURIComponent(shipmentStatusButton.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:next,note:String(note||"").trim()||null})});
    toast("Estado del envío actualizado.");await loadTab();
   }catch(error){toast(error.message,true);}
   return;
@@ -1205,7 +1238,10 @@ root.addEventListener("click",async event=>{
  if(fulfillmentStatus){
   const next=fulfillmentStatus.dataset.agroFulfillmentStatus,orderId=fulfillmentStatus.dataset.orderId;
   try{
-   await api("/api/economic/shipments/"+encodeURIComponent(fulfillmentStatus.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:next})});
+   const requiresNote=["failed","returned","cancelled"].includes(next);
+   const note=requiresNote?window.prompt("Describe el motivo de la incidencia o devolución (obligatorio):",""):"";
+   if(requiresNote&&!String(note||"").trim()){toast("Se requiere un motivo para registrar esta incidencia.",true);return;}
+   await api("/api/economic/shipments/"+encodeURIComponent(fulfillmentStatus.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:next,note:String(note||"").trim()||null})});
    if(next==="dispatched")await api("/api/economic/marketplace/orders/"+encodeURIComponent(orderId)+"/status",{method:"POST",body:JSON.stringify({status:"dispatched"})});
    if(next==="delivered")await api("/api/economic/marketplace/orders/"+encodeURIComponent(orderId)+"/status",{method:"POST",body:JSON.stringify({status:"delivered"})});
    toast(next==="delivered"?"Entrega confirmada.":"Avance logístico actualizado.");
@@ -1350,6 +1386,15 @@ root.addEventListener("change",async event=>{
   return;
  }
  if(event.target.id==="agro-economic-source"){filterAgroEconomicRows();return;}
+ if(event.target.id==="payment-source"){
+  const selected=event.target.selectedOptions[0];
+  const direction=selected?.dataset.direction;
+  if(direction==="payable"||direction==="receivable"){
+   const directionSelect=$("#payment-direction");
+   if(directionSelect)directionSelect.value=direction;
+  }
+  return;
+ }
  if(event.target.id==="business-model-industry")updateBusinessModelModulePreview();
  if(event.target.closest("#inventory-movement-form")){
   const form=event.target.closest("#inventory-movement-form"),type=form.elements.movementType.value;
