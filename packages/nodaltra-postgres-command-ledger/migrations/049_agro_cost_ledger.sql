@@ -104,6 +104,49 @@ CREATE TABLE public.nodaltra_agro_cost_allocations (
   formula_version integer NOT NULL DEFAULT 1 CHECK (formula_version > 0),
   allocation_note text CHECK (allocation_note IS NULL OR length(allocation_note)<=500),
   idempotency_key text NOT NULL CHECK (length(trim(idempotency_key)) BETWEEN 12 AND 180),
+  request_sha256 char(64) NOT NULL CHECK (request_sha256 ~ '^[a-f0-9]{64}
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id,location_id,allocation_id),
+  UNIQUE (tenant_id,location_id,idempotency_key),
+  FOREIGN KEY (tenant_id,location_id,cost_entry_id)
+    REFERENCES public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,reversal_of_allocation_id)
+    REFERENCES public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,production_unit_id)
+    REFERENCES public.nodaltra_agro_production_units(tenant_id,location_id,production_unit_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,production_cycle_id)
+    REFERENCES public.nodaltra_agro_production_cycles(tenant_id,location_id,production_cycle_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,production_lot_id)
+    REFERENCES public.nodaltra_agro_lots(tenant_id,location_id,production_lot_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,herd_batch_id)
+    REFERENCES public.nodaltra_agro_herd_batches(tenant_id,location_id,herd_batch_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id,location_id,animal_id)
+    REFERENCES public.nodaltra_agro_animals(tenant_id,location_id,animal_id) ON DELETE RESTRICT,
+  CHECK (
+    (target_type='production_unit' AND production_unit_id IS NOT NULL
+      AND num_nonnulls(production_cycle_id,production_lot_id,herd_batch_id,animal_id)=0)
+    OR
+    (target_type='production_cycle' AND production_cycle_id IS NOT NULL
+      AND num_nonnulls(production_unit_id,production_lot_id,herd_batch_id,animal_id)=0)
+    OR
+    (target_type='production_lot' AND production_lot_id IS NOT NULL
+      AND num_nonnulls(production_unit_id,production_cycle_id,herd_batch_id,animal_id)=0)
+    OR
+    (target_type='herd_batch' AND herd_batch_id IS NOT NULL
+      AND num_nonnulls(production_unit_id,production_cycle_id,production_lot_id,animal_id)=0)
+    OR
+    (target_type='animal' AND animal_id IS NOT NULL
+      AND num_nonnulls(production_unit_id,production_cycle_id,production_lot_id,herd_batch_id)=0)
+  ),
+  CHECK ((driver_value IS NULL AND driver_unit IS NULL) OR (driver_value IS NOT NULL AND driver_unit IS NOT NULL)),
+  CHECK (allocation_method='direct' OR driver_value IS NOT NULL),
+  CHECK (allocation_method<>'direct' OR driver_value IS NULL),
+  CHECK (allocation_period_end IS NULL OR allocation_period_start IS NULL OR allocation_period_end>=allocation_period_start),
+  CHECK (
+    (allocation_type='allocation' AND reversal_of_allocation_id IS NULL)
+    OR
+    (allocation_type='reversal' AND reversal_of_allocation_id IS NOT NULL)
+  )),
   actor_id uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id,location_id,allocation_id),
