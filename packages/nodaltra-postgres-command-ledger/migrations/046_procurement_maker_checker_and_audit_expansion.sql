@@ -96,7 +96,7 @@ $maker_checker$;
 DROP TRIGGER IF EXISTS nodaltra_purchase_orders_maker_checker
   ON public.nodaltra_purchase_orders;
 CREATE TRIGGER nodaltra_purchase_orders_maker_checker
-BEFORE UPDATE OF status,created_by,approved_by,approved_at
+BEFORE INSERT OR UPDATE OF status,created_by,approved_by,approved_at
 ON public.nodaltra_purchase_orders
 FOR EACH ROW
 EXECUTE FUNCTION public.nodaltra_enforce_purchase_order_maker_checker();
