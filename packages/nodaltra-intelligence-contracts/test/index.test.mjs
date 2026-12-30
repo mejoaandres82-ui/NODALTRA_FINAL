@@ -216,3 +216,12 @@ test("a draft or rejected legal rule cannot support a positive legal outcome", (
   assert.equal(result.status, "review_required");
   assert.equal(result.canRecommend, false);
 });
+
+test("evidence timestamps require a real calendar date and explicit timezone", () => {
+  const impossibleDate = context();
+  impossibleDate.facts[0].observedAt = "2026-02-31T12:00:00Z";
+  assert.throws(() => validateAgentDecisionContext(impossibleDate), { code: "INVALID_DATE" });
+  const localTime = context();
+  localTime.facts[0].observedAt = "2026-12-29T12:00:00";
+  assert.throws(() => validateAgentDecisionContext(localTime), { code: "INVALID_DATETIME" });
+});
