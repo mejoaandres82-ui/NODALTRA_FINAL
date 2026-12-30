@@ -187,6 +187,54 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
  if(remaining!==0n)fail("INSUFFICIENT_AGRO_INPUT_STOCK","No se pudo cubrir la cantidad solicitada.",409);
  return{replayed:false,inputItemId,movements};
 }
+
+export async function reverseAgroInputConsumption(client,{tenantId,locationId,userId,movementId,input}){
+ const allowed=new Set(["reason","idempotencyKey","occurredAt"]);
+ const unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));
+ if(unknown.length)fail("UNKNOWN_CONSUMPTION_REVERSAL_FIELD","Campos de reversión no permitidos: "+unknown.join(", "));
+ const reason=text(input.reason,"reason",500);
+ const key=validateAgroCostIdempotencyKey(input.idempotencyKey);
+ const occurredAtInput=input.occurredAt??null,occurredAt=stamp(occurredAtInput);
+ const requestHash=hashAgroCostRequest({movementId,reason,occurredAt:occurredAtInput});
+ const movementKey=keyFor("agro-input-consumption-reversal",key,movementId);
+ await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_idempotency:'||$1||':'||$2||':'||$3,0))",[tenantId,locationId,key]);
+ const prior=await client.query("SELECT movement_id AS \"movementId\",request_sha256 AS \"requestSha256\",cost_entry_id AS \"costEntryId\" FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[tenantId,locationId,movementKey]);
+ if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave ya se usó para otra reversión.",409);return{replayed:true,...prior.rows[0]};}
+ const originalResult=await client.query("SELECT * FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND movement_id=$3 AND movement_type='consumption'",[tenantId,locationId,id(movementId,"movementId")]);
+ if(!originalResult.rowCount)fail("AGRO_INPUT_CONSUMPTION_NOT_FOUND","El consumo original no existe en esta sucursal.",404);
+ const original=originalResult.rows[0];
+ await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_lot:'||$1||':'||$2||':'||$3::text,0))",[tenantId,locationId,original.input_lot_id]);
+ const already=await client.query("SELECT movement_id FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND reversal_of_movement_id=$3 AND movement_type='reversal'",[tenantId,locationId,movementId]);
+ if(already.rowCount)fail("AGRO_INPUT_CONSUMPTION_ALREADY_REVERSED","El consumo ya cuenta con una reversión.",409);
+ const reversalMovementId=randomUUID(),reversalCostEntryId=original.cost_entry_id?randomUUID():null;
+ await client.query(
+  "INSERT INTO public.nodaltra_agro_input_movements(tenant_id,location_id,movement_id,input_lot_id,movement_type,quantity_delta,value_delta_minor,currency,cost_entry_id,target_type,production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,reversal_of_movement_id,source_type,source_id,source_component,reference_note,idempotency_key,request_sha256,actor_id,occurred_at) VALUES($1,$2,$3,$4,'reversal',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'movement_reversal',$16,'reversal',$17,$18,$19,$20,$21)",
+  [tenantId,locationId,reversalMovementId,original.input_lot_id,scaledText(-scaled(original.quantity_delta)),(-BigInt(original.value_delta_minor)).toString(),original.currency,reversalCostEntryId,original.target_type,original.production_unit_id,original.production_cycle_id,original.production_lot_id,original.herd_batch_id,original.animal_id,movementId,movementId,reason,movementKey,requestHash,userId,occurredAt]
+ );
+ let reversalCost=null;
+ if(original.cost_entry_id){
+  const source=await client.query("SELECT * FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3 AND entry_type='cost'",[tenantId,locationId,original.cost_entry_id]);
+  if(!source.rowCount)fail("AGRO_INPUT_COST_SOURCE_MISSING","El costo original del consumo no existe.",409);
+  const cost=source.rows[0];
+  const allocations=await client.query("SELECT * FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3 AND allocation_type='allocation'",[tenantId,locationId,cost.cost_entry_id]);
+  if(allocations.rowCount!==1)fail("AGRO_INPUT_COST_ALLOCATION_INVALID","El costo de consumo debe tener exactamente una asignación para revertirse.",409);
+  const allocation=allocations.rows[0],reversalCostId=reversalCostEntryId,costKey=keyFor("agro-input-cost-reversal",key,movementId);
+  const costHash=hashAgroCostRequest({requestHash,reversalMovementId,reversalOfCost:cost.cost_entry_id,amountMinor:String(cost.amount_minor)});
+  await client.query(
+   "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,reversal_of_entry_id,idempotency_key,request_sha256,actor_id) VALUES($1,$2,$3,'reversal',$4,$5,$6,$7,$8,$9,$10,'reversal',$11,'reversal','declared',$12::jsonb,$13,$14,$15,$16)",
+   [tenantId,locationId,reversalCostId,cost.domain,cost.cost_code,cost.record_basis,cost.recognition_basis,occurredAt,cost.amount_minor,cost.currency,cost.cost_entry_id,JSON.stringify([{type:"reversal_reason",reference:reason}]),cost.cost_entry_id,costKey,costHash,userId]
+  );
+  const allocationKey=keyFor("agro-input-allocation-reversal",key,movementId);
+  const allocationHash=hashAgroCostRequest({requestHash,reversalCostId,reversalOfAllocation:allocation.allocation_id});
+  await client.query(
+   "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,allocated_amount_minor,allocation_method,driver_value,driver_unit,allocation_period_start,allocation_period_end,formula_version,allocation_note,reversal_of_allocation_id,idempotency_key,request_sha256,actor_id) VALUES($1,$2,$3,$4,'reversal',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)",
+   [tenantId,locationId,randomUUID(),reversalCostId,allocation.target_type,allocation.production_unit_id,allocation.production_cycle_id,allocation.production_lot_id,allocation.herd_batch_id,allocation.animal_id,allocation.allocated_amount_minor,allocation.allocation_method,allocation.driver_value,allocation.driver_unit,allocation.allocation_period_start,allocation.allocation_period_end,allocation.formula_version,allocation.allocation_note,allocation.allocation_id,allocationKey,allocationHash,userId]
+  );
+  reversalCost={reversalCostEntryId:reversalCostId,amountMinor:String(cost.amount_minor),currency:cost.currency};
+ }
+ return {replayed:false,movementId:reversalMovementId,reversalOfMovementId:movementId,cost:reversalCost};
+}
+
 export async function recordAgroInputWaste(client,{tenantId,locationId,userId,inputLotId,input}){
  const allowed=new Set(["quantity","reason","idempotencyKey","occurredAt"]),unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_WASTE_FIELD","Campos de desperdicio no permitidos: "+unknown.join(", "));
  const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),part=scaled(quantity),reason=text(input.reason,"reason",500),occurredAtInput=input.occurredAt??null,occurredAt=stamp(occurredAtInput);
