@@ -241,7 +241,10 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
     '<p class="ops-footnote">La planificación es manual. No hay contratación automática de transportistas ni optimización geoespacial sin una integración externa.</p>';
 }
 
-export function renderFinanceView({ payments = [], reconciliations = [], canManage = false }) {
+export function renderFinanceView({
+  payments = [], reconciliations = [], purchaseOrders = [], marketplaceOrders = [],
+  currentTenantId = "", canManage = false
+}) {
   const rows = payments.map(payment =>
     '<article class="ops-row"><div><strong>' + esc(payment.direction === "payable" ? "Por pagar" : "Por cobrar") +
     ' · ' + moneyLabel(payment.amountMinor, payment.currency) + '</strong><small>' +
@@ -256,15 +259,41 @@ export function renderFinanceView({ payments = [], reconciliations = [], canMana
       '<button class="button secondary small" data-payment-status="reversed" data-payment-id="' + esc(payment.paymentId) + '" type="button">Reversar</button>' : '') +
     '</article>'
   ).join("");
+  const paymentSourceOptions = [
+    ...purchaseOrders.map(order => ({
+      value: "purchase_order:" + order.purchaseOrderId,
+      direction: "payable",
+      label: "Compra · " + order.orderNumber + " · " + (order.supplierName || "Proveedor") +
+        " · " + moneyLabel(order.totalMinor, order.currency) + " · " + purchaseStatus(order.status)
+    })),
+    ...marketplaceOrders.map(order => {
+      const isBuyer = order.buyerTenantId === currentTenantId;
+      const item = order.item || {};
+      return {
+        value: "b2b_order:" + order.orderId,
+        direction: isBuyer ? "payable" : "receivable",
+        label: (isBuyer ? "Compra B2B · " : "Venta B2B · ") +
+          (item.title || item.productName || order.orderId) + " · " +
+          moneyLabel(order.totalMinor, order.currency) + " · " + order.status
+      };
+    })
+  ];
+  const paymentSourceSelect = '<label>Vincular a una operación<select name="sourceRef" id="payment-source">' +
+    '<option value="" data-direction="">Registro manual / sin orden</option>' +
+    paymentSourceOptions.map(source =>
+      '<option value="' + esc(source.value) + '" data-direction="' + source.direction + '">' +
+      esc(source.label) + '</option>'
+    ).join("") + '</select></label>';
   const paymentForm = canManage
     ? '<form id="payment-form" class="device-form ops-form"><span class="eyebrow">REGISTRO CONTABLE</span><h3>Registrar pago o cuenta pendiente</h3>' +
-      '<div class="form-grid"><label>Tipo<select name="direction"><option value="payable">Por pagar</option><option value="receivable">Por cobrar</option></select></label>' +
+      paymentSourceSelect +
+      '<div class="form-grid"><label>Tipo<select name="direction" id="payment-direction"><option value="payable">Por pagar</option><option value="receivable">Por cobrar</option></select></label>' +
       '<label>Importe (MXN)<input name="amountMxn" type="number" min="0.01" step="0.01" required></label>' +
       '<label>Método<select name="method"><option value="bank_transfer">Transferencia</option><option value="cash">Efectivo</option><option value="card_terminal">Terminal</option><option value="external_processor">Procesador externo</option><option value="other">Otro</option></select></label>' +
       '<label>Referencia externa<input name="externalReference" maxlength="180"></label></div>' +
       '<label>Notas<input name="notes" maxlength="1000"></label>' +
       '<button class="button primary" type="submit">Guardar registro pendiente →</button>' +
-      '<p class="muted">Esto registra el estado en NODALTRA. No transfiere dinero, no cobra tarjetas ni dispersa fondos.</p></form>'
+      '<p class="muted">Al vincular una compra o venta B2B, NODALTRA determina automáticamente si corresponde a pagar o cobrar según tu rol. Esto registra el movimiento; no transfiere dinero, no cobra tarjetas ni dispersa fondos.</p></form>'
     : '<p class="empty">Tu cuenta tiene permiso de consulta, pero no de registrar pagos.</p>';
   const reconciliationForm = canManage
     ? '<form id="reconciliation-form" class="device-form ops-form"><span class="eyebrow">CONCILIACIÓN MANUAL</span><h3>Comparar movimiento con estado de cuenta</h3>' +
