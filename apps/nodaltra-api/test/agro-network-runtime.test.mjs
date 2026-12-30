@@ -137,3 +137,26 @@ test("producer cost ledger UI is permission-gated and connected to each cost wor
  assert.match(router,/api\.post\("\/costs\/:costEntryId\/allocations"/);
  assert.match(router,/api\.post\("\/costs\/:costEntryId\/reversals"/);
 });
+
+test("Agro input inventory routes preserve purchase, lot, consumption and cost boundaries", async () => {
+ const [router,economic,service,roles,client]=await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/economic-network.mjs"),
+  read("../src/agro-input-inventory.mjs"),
+  read("../src/role-templates.mjs"),
+  read("../src/client.mjs")
+ ]);
+ for(const permission of ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"])assert.match(router,new RegExp(permission.replaceAll(".","\\.")));
+ assert.match(router,/api\.post\("\/inputs\/movements\/:movementId\/reversals"/);
+ assert.match(router,/reverseAgroInputConsumption/);
+ assert.match(economic,/agro_input_item_id/);
+ assert.match(economic,/MIXED_INVENTORY_VERTICALS/);
+ assert.match(economic,/createAgroInputLotFromReceipt/);
+ assert.match(service,/nodaltra_agro_input_movements/);
+ assert.match(service,/nodaltra_agro_cost_entries/);
+ assert.match(service,/nodaltra_agro_cost_allocations/);
+ assert.match(service,/reverseAgroInputConsumption/);
+ assert.match(roles,/agro_input_storekeeper/);
+ assert.match(roles,/agro_input_controller/);
+ assert.match(client,/agro-inputs/);
+});
