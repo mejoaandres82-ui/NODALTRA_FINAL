@@ -24,6 +24,7 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.
 import securityApi from "./resource-assignments.mjs";
 import { appendSecurityAudit } from "./security-audit.mjs";
 import { recordSensitiveRequest } from "./security-audit-middleware.mjs";
+import { requiresAal2ForSensitiveMutation } from "./security-audit-policy.mjs";
 
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
@@ -135,6 +136,10 @@ app.use("*", async (context, next) => {
       }
     }
 
+    if (requiresAal2ForSensitiveMutation(method, path)) {
+      const identity = await requireUser(context, context.env || {});
+      assertHighRiskAal2(identity, context.env || {});
+    }
     await next();
     status = context.res.status;
     await recordSensitiveRequest(context, status);
