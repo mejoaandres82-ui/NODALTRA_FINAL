@@ -161,3 +161,42 @@ test("Agro input inventory routes preserve purchase, lot, consumption and cost b
  assert.match(roles,/agro_input_controller/);
  assert.match(client,/agro-inputs/);
 });
+
+
+test("Agro receiving permission stays limited to Agro purchase lines and an Agro-enabled profile",async()=>{
+ const [economic,client,operations]=await Promise.all([
+  read("../src/economic-network.mjs"),
+  read("../src/client.mjs"),
+  read("../src/business-operations.mjs")
+ ]);
+ assert.match(economic,/function agroProcurementModule\(profile,auth\)/);
+ assert.match(economic,/auth\.permissions\.includes\("agro\.inventory\.receive"\)/);
+ assert.match(economic,/profile\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(economic,/agroProcurementModule, async \(client, auth\)/);
+ assert.match(economic,/agroProcurementModule,async \(client,auth,user\)/);
+ assert.match(economic,/AGRO_RECEIVER_SCOPE_ONLY/);
+ assert.match(economic,/auth\.grantedPermission==="agro\.inventory\.receive"&&!auth\.permissions\.includes\("procurement\.read"\)/);
+ assert.match(client,/const agroReceivingModuleAvailable=canReceiveAgro&&state\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(client,/canReceiveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|canReceiveAgro/);
+ assert.match(operations,/agro-receipt-fields/);
+ assert.match(operations,/name="supplierLotCode"/);
+ assert.match(operations,/name="inspectionStatus"/);
+ assert.match(operations,/name="expiresOn"/);
+});
+
+test("purchase and receiving UI links supplier item and Agro lot metadata without exposing manager actions to storekeepers",async()=>{
+ const [client,operations]=await Promise.all([
+  read("../src/client.mjs"),
+  read("../src/business-operations.mjs")
+ ]);
+ assert.match(client,/agro-supplier-item-form/);
+ assert.match(client,/purchase-order-supplier-item/);
+ assert.match(client,/agroInputItemId/);
+ assert.match(client,/supplierLotCode/);
+ assert.match(client,/certificateReference/);
+ assert.match(operations,/id="agro-supplier-item-form"/);
+ assert.match(operations,/id="purchase-order-supplier-item"/);
+ assert.match(operations,/supplierItemOptions/);
+ assert.match(operations,/requiresSupplierBatch/);
+ assert.match(operations,/expiryRequired/);
+});
