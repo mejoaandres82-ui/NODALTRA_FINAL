@@ -46,7 +46,7 @@ test("rejects unknown fields, invalid currency, invalid amounts and future actua
 test("feed records can only be imported as livestock feed consumed inputs", () => {
   assert.equal(normalizeAgroCostEntry({
     ...entry, domain: "livestock", costCode: "feed", sourceType: "feed_record",
-    sourceId: "11111111-1111-4111-8111-111111111111", recognitionBasis: "consumed_input"
+    sourceId: "11111111-1111-4111-8111-111111111111", sourceComponent: "direct_uninventoried", recognitionBasis: "consumed_input"
   }).sourceType, "feed_record");
   assert.throws(() => normalizeAgroCostEntry({
     ...entry, domain: "crop", costCode: "fertilizer", sourceType: "feed_record"
