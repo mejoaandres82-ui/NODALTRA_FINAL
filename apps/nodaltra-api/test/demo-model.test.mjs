@@ -167,22 +167,24 @@ test("commercial demo links real authenticated sources without calling them", as
 });
 
 
-test("Cloudflare Worker Previews omit production database, Auth secrets, rate limiters and cron", async () => {
+test("Cloudflare Preview omits runtime bindings while staging has an isolated target", async () => {
   const configPath = fileURLToPath(new URL("../cloudflare.config.ts", import.meta.url));
   const config = await readFile(configPath, "utf8");
 
-  assert.match(config, /defineConfig\(\(\{\s*isPreview\s*\}\)\s*=>/);
+  assert.match(config, /defineConfig\(\(\{\s*mode\s*,\s*isPreview\s*\}\)\s*=>/);
   assert.match(config, /ASSETS:\s*bindings\.assets\(\)/);
-  assert.match(config, /productionOnly\s*\?\s*\{/);
+  assert.match(config, /const staging = mode === "staging"/);
+  assert.match(config, /const productionOnly = staging !== true && isPreview !== true/);
+  assert.match(config, /requiresRuntimeBindings\s*\?\s*\{/);
+  assert.match(config, /workerName: "nodaltra-api-staging"/);
+  assert.match(config, /https:\/\/xsiwxnjrfnnlujgfctsn\.supabase\.co/);
   assert.match(config, /bindings\.hyperdrive/);
   assert.match(config, /SUPABASE_PUBLISHABLE_KEY:\s*bindings\.secret\(\)/);
   assert.match(config, /AUTH_LOGIN_LIMITER/);
   assert.match(config, /MUTATION_LIMITER/);
   assert.doesNotMatch(config, /triggers\s*:/);
   assert.doesNotMatch(config, /triggers\.scheduled/);
-  assert.match(config, /productionOnly\s*=\s*isPreview\s*!==\s*true/);
 });
-
 
 test("manual preview workflow uses real GitHub expressions and requires explicit opt-in on main", async () => {
   const workflowPath = fileURLToPath(new URL("../../../.github/workflows/nodaltra-commercial-demo-preview.yml", import.meta.url));

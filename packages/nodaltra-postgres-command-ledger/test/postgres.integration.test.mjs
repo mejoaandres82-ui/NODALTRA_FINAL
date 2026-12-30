@@ -77,6 +77,53 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       flow_read:true,flow_insert:true,flow_update:false,
       refs_read:true,refs_insert:true,refs_update:false
     }, 'flow projections and random identifier mappings are tenant-isolated append-only runtime tables');
+    const problemPrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','SELECT') AS cases_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','INSERT') AS cases_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_cases','UPDATE') AS cases_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_model_versions','INSERT') AS models_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_model_versions','UPDATE') AS models_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_observations','INSERT') AS observations_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_observations','UPDATE') AS observations_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_interventions','UPDATE') AS interventions_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','INSERT') AS assessments_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_evolution_assessments','UPDATE') AS assessments_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_tasks','INSERT') AS tasks_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_tasks','UPDATE') AS tasks_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_task_events','INSERT') AS task_events_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_problem_intervention_task_events','UPDATE') AS task_events_update
+    `);
+    assert.deepEqual(problemPrivileges.rows[0], {
+      cases_read:true,cases_insert:true,cases_update:true,
+      models_insert:true,models_update:false,
+      observations_insert:true,observations_update:false,
+      interventions_update:true,
+      assessments_insert:true,assessments_update:false,
+      tasks_insert:true,tasks_update:true,task_events_insert:true,task_events_update:false
+    }, 'problem resolution keeps editable orchestration state separate from immutable causal, observation and event evidence');
+
+    const problemRls = await admin.query(`
+      SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relname=ANY($1)
+    `,[['nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events']]);
+    assert.equal(problemRls.rowCount,9,'all problem-resolution tables exist');
+    for(const row of problemRls.rows){
+      assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
+      assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
+    }
+
+    const fieldRls=await admin.query(
+      "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
+      [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events']]
+    );
+    assert.equal(fieldRls.rowCount,4,'Acompana and producer evidence tables exist');
+    for(const row of fieldRls.rows){
+      assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
+      assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
+    }
+
     const publicViews = await admin.query(`
       SELECT c.relname, COALESCE(array_to_string(c.reloptions, ','), '') AS options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -147,7 +194,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -165,6 +212,116 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_inventory_movements(tenant_id,location_id,movement_id,ingredient_id,movement_type,quantity_delta,unit_cost_minor,idempotency_key,request_hash,actor_id) VALUES ('tenant-a','location-a','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','beans','receipt',1000,20,'seed:beans','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','admin')");
     await admin.query("INSERT INTO nodaltra_locations(tenant_id,location_id,name) VALUES ('tenant-a','location-a','Location A'),('tenant-a','location-a2','Location A2'),('tenant-b','location-b','Location B'),('tenant-c','location-c','Location C')");
     await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a','11111111-1111-4111-8111-111111111111',$1,'a@example.com','User A'),('tenant-b','22222222-2222-4222-8222-222222222222',$2,'b@example.com','User B')",[userA,userB]);
+    const causalModel = {
+      schemaVersion:1,problemCode:"maize.commercialization",title:"Comercialización de maíz",
+      summary:"Modelo inicial para integración y pruebas; relaciones hipotéticas.",
+      variables:[
+        {code:"farm_margin",name:"Margen por hectárea",kind:"state",unit:"MXN/ha",direction:"higher_is_better",signal:"lagging",measurementMethod:"Ingreso neto menos costos",cadence:"por ciclo"},
+        {code:"cash_available",name:"Efectivo disponible",kind:"stock",unit:"MXN",direction:"higher_is_better",signal:"leading",measurementMethod:"Saldo conciliado",cadence:"semanal"}
+      ],
+      causalLinks:[
+        {code:"margin_to_cash",from:"farm_margin",to:"cash_available",polarity:"positive",delay:"al liquidar ventas",evidenceStatus:"hypothesis",confidence:"low",rationale:"Hipótesis para probar en campo."}
+      ],
+      feedbackLoops:[
+        {code:"reinvestment_loop",members:["farm_margin","cash_available"],dynamics:"reinforcing",valence:"beneficial",evidenceStatus:"hypothesis",confidence:"low",rationale:"Hipótesis que requiere seguimiento multicíclo."}
+      ]
+    };
+    const causalJson=JSON.stringify(causalModel);
+    const problemCaseA='aaaaaaaa-1111-4111-8111-111111111111';
+    const problemCaseB='bbbbbbbb-2222-4222-8222-222222222222';
+    const modelVersionA='cccccccc-3333-4333-8333-333333333333';
+    const interventionA='dddddddd-4444-4444-8444-444444444444';
+    await admin.query(
+      "INSERT INTO nodaltra_problem_cases(tenant_id,location_id,problem_case_id,problem_code,problem_domain,title,description,subject_type,severity,created_by,updated_by) VALUES ('tenant-a','location-a',$1,'maize.commercialization','commercial','Comercialización de maíz','Caso de prueba','production_cycle',3,$2,$2),('tenant-b','location-b',$3,'maize.commercialization','commercial','Comercialización de maíz B','Caso de prueba B','production_cycle',3,$4,$4)",
+      [problemCaseA,userA,problemCaseB,userB]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_problem_model_versions(tenant_id,location_id,problem_case_id,model_version_id,version_number,model_json,model_sha256,created_by) VALUES ('tenant-a','location-a',$1,$2,1,$3::jsonb,$4,$5)",
+      [problemCaseA,modelVersionA,causalJson,createHash('sha256').update(causalJson).digest('hex'),userA]
+    );
+    await admin.query(
+      "UPDATE nodaltra_problem_cases SET active_model_version=1,active_model_version_id=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND problem_case_id=$1",
+      [problemCaseA,modelVersionA]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_problem_case_events(tenant_id,location_id,problem_case_id,event_sequence,event_type,outcome,actor_id,event_summary) VALUES ('tenant-a','location-a',$1,1,'case_created','succeeded',$2,'Caso creado para prueba')",
+      [problemCaseA,userA]
+    );
+    const projectedProblemFlow=await admin.query(
+      "SELECT source_system,flow_key,stage_key,outcome FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-core' AND flow_key='problem_resolution' AND source_ref=$1)",
+      [problemCaseA]
+    );
+    assert.deepEqual(projectedProblemFlow.rows,[{source_system:'nodaltra-core',flow_key:'problem_resolution',stage_key:'case_created',outcome:'succeeded'}]);
+
+    const scopedProblemClient=await app.connect();
+    try{
+      await scopedProblemClient.query("BEGIN");
+      await scopedProblemClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+      assert.equal(Number((await scopedProblemClient.query("SELECT count(*) FROM nodaltra_problem_cases")).rows[0].count),1,'problem case visibility is limited to current tenant/location');
+      await assert.rejects(
+        scopedProblemClient.query("UPDATE nodaltra_problem_model_versions SET version_number=2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND problem_case_id=$1",[problemCaseA]),
+        /permission denied/
+      );
+      await scopedProblemClient.query("ROLLBACK");
+    }catch(error){try{await scopedProblemClient.query("ROLLBACK");}catch{}throw error;}
+    finally{scopedProblemClient.release();}
+
+    await admin.query(
+      "INSERT INTO nodaltra_problem_interventions(tenant_id,location_id,problem_case_id,intervention_id,model_version_id,title,intervention_type,proposed_mechanism,expected_effect,created_by,updated_by) VALUES ('tenant-a','location-a',$1,$2,$3,'Prueba de coordinación','commercial_coordination','Coordinar una cotización colectiva',$4::jsonb,$5,$5)",
+      [problemCaseA,interventionA,modelVersionA,JSON.stringify({variableCode:'farm_margin',direction:'increase',tolerance:0}),userA]
+    );
+    const selfApprovalClient=await app.connect();
+    try{
+      await selfApprovalClient.query("BEGIN");
+      await selfApprovalClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+      await assert.rejects(
+        selfApprovalClient.query("UPDATE nodaltra_problem_interventions SET status='approved',approved_by=$1,approved_at=now(),updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userA,interventionA]),
+        /different authenticated actor/
+      );
+      await selfApprovalClient.query("ROLLBACK");
+    }catch(error){try{await selfApprovalClient.query("ROLLBACK");}catch{}throw error;}
+    finally{selfApprovalClient.release();}
+
+    const taskId='eeeeeeee-5555-4555-8555-555555555555';
+    const orchestrated=await admin.connect();
+    try{
+      await orchestrated.query("BEGIN");
+      await orchestrated.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userB]);
+      await orchestrated.query("UPDATE nodaltra_problem_interventions SET status='approved',approved_by=$1,approved_at=now(),updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userB,interventionA]);
+      await orchestrated.query("UPDATE nodaltra_problem_interventions SET status='in_progress',updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND intervention_id=$2",[userB,interventionA]);
+      await orchestrated.query(
+        "INSERT INTO nodaltra_problem_intervention_tasks(tenant_id,location_id,problem_case_id,intervention_id,task_id,title,description,assigned_to,created_by,updated_by) VALUES ('tenant-a','location-a',$1,$2,$3,'Solicitar cotización','Contactar compradores elegibles',$4,$4,$4)",
+        [problemCaseA,interventionA,taskId,userB]
+      );
+      await orchestrated.query(
+        "UPDATE nodaltra_problem_intervention_tasks SET status='in_progress',updated_by=$1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$2",
+        [userB,taskId]
+      );
+      await orchestrated.query("COMMIT");
+    }catch(error){try{await orchestrated.query("ROLLBACK");}catch{}throw error;}
+    finally{orchestrated.release();}
+    const taskTimeline=await admin.query(
+      "SELECT event_type FROM nodaltra_problem_intervention_task_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$1 ORDER BY event_sequence",
+      [taskId]
+    );
+    assert.deepEqual(taskTimeline.rows.map(row=>row.event_type),['created','started']);
+    const taskFlow=await admin.query(
+      "SELECT stage_key FROM nodaltra_flow_events WHERE tenant_id='tenant-a' AND location_id='location-a' AND flow_run_id=(SELECT flow_run_id FROM nodaltra_flow_run_refs WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_system='nodaltra-core' AND flow_key='problem_resolution' AND source_ref=$1) ORDER BY sequence",
+      [problemCaseA]
+    );
+    assert.deepEqual(taskFlow.rows.map(row=>row.stage_key),['case_created','task_created','task_status_changed']);
+    const taskDefinitionClient=await app.connect();
+    try{
+      await taskDefinitionClient.query("BEGIN");
+      await taskDefinitionClient.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userB]);
+      await assert.rejects(
+        taskDefinitionClient.query("UPDATE nodaltra_problem_intervention_tasks SET assigned_to=$1,updated_by=$2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND task_id=$3",[userA,userB,taskId]),
+        /Task definition is immutable/
+      );
+      await taskDefinitionClient.query("ROLLBACK");
+    }catch(error){try{await taskDefinitionClient.query("ROLLBACK");}catch{}throw error;}
+    finally{taskDefinitionClient.release();}
+
     await admin.query(
       "INSERT INTO nodaltra_supplier_accounts(tenant_id,location_id,supplier_id,display_name,status,verification_status,created_by) VALUES ('tenant-a','location-a','88888888-8888-4888-8888-888888888888','Supplier A','active','pending',$1)",
       [userA]
@@ -180,8 +337,106 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
-    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+        const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
+    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
+    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
+    const intakeId='abababab-1111-4111-8111-abababababab';
+    const intakeEventId='abababab-2222-4222-8222-abababababab';
+    await admin.query(
+      "INSERT INTO nodaltra_field_intakes(tenant_id,location_id,intake_id,created_by,created_by_email,created_by_name,intake_type,payload) VALUES ('tenant-a','location-a',$1,$2,'producer@example.com','Producer','sale_request',$3::jsonb)",
+      [intakeId,userA,JSON.stringify({product:"maíz",quantity:"1000",unit:"kg"})]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_field_intake_events(tenant_id,location_id,event_id,intake_id,status,public_message,created_by) VALUES ('tenant-a','location-a',$1,$2,'reviewed','Revisaremos tu solicitud.',$3)",
+      [intakeEventId,intakeId,userA]
+    );
+    const intakeReviewer=await app.connect();
+    try{
+      await intakeReviewer.query("BEGIN");
+      await intakeReviewer.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+      assert.equal((await intakeReviewer.query("SELECT intake_id FROM nodaltra_field_intakes")).rowCount,1 ,"scoped owner can read requests in authorized scope");
+      assert.equal((await intakeReviewer.query("SELECT event_id FROM nodaltra_field_intake_events")).rowCount,1 ,"scoped owner can read the producer-visible status event");
+      await intakeReviewer.query("ROLLBACK");
+    }catch(error){try{await intakeReviewer.query("ROLLBACK");}catch{}throw error;}
+    finally{intakeReviewer.release();}
+
+    const intakeOtherTenant=await app.connect();
+    try{
+      await intakeOtherTenant.query("BEGIN");
+      await intakeOtherTenant.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",[userB]);
+      assert.equal((await intakeOtherTenant.query("SELECT intake_id FROM nodaltra_field_intakes")).rowCount,0,"another tenant cannot read producer requests");
+      assert.equal((await intakeOtherTenant.query("SELECT event_id FROM nodaltra_field_intake_events")).rowCount,0,"another tenant cannot read producer request events");
+      await intakeOtherTenant.query("ROLLBACK");
+    }catch(error){try{await intakeOtherTenant.query("ROLLBACK");}catch{}throw error;}
+    finally{intakeOtherTenant.release();}
+
+    const fieldPrivileges=await admin.query("SELECT has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','SELECT') AS intake_read,has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','INSERT') AS intake_insert,has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','UPDATE') AS intake_update,has_table_privilege('nodaltra_app','public.nodaltra_field_intakes','DELETE') AS intake_delete,has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','UPDATE') AS event_update,has_table_privilege('nodaltra_app','public.nodaltra_field_intake_events','DELETE') AS event_delete");
+    assert.deepEqual(fieldPrivileges.rows[0],{intake_read:true,intake_insert:true,intake_update:false,intake_delete:false,event_update:false,event_delete:false});
+    await assert.rejects(()=>admin.query("UPDATE nodaltra_field_intakes SET payload='{}'::jsonb WHERE intake_id=$1",[intakeId]),error=>error.code==='55000');
+    await assert.rejects(()=>admin.query("DELETE FROM nodaltra_field_intake_events WHERE event_id=$1",[intakeEventId]),error=>error.code==='55000');
+
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a',$1,'manager','Manager',true)",[reviewerRole]);
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'team.manage'),('tenant-a',$1,'field.intake.submit')",[reviewerRole]);
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
+
+    const signalNormal='abababab-abab-4bab-8bab-abababababab';
+    const signalRestricted='bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
+    const consentNormal=JSON.stringify({storeReport:true,contactForFollowUp:true,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
+    const consentRestricted=JSON.stringify({storeReport:true,contactForFollowUp:false,useInAnonymizedResearch:false,publishAnonymizedSummary:false});
+    const signalSql="INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,follow_up_email,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,product,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) VALUES "+
+      "('tenant-a','location-a',$1,$3,'producer@example.com','buyer_unavailable','commercial','No encuentro comprador','No encuentro comprador para mi cosecha.','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','maíz','marketing','[]'::jsonb,'find_buyer',$4::jsonb,'tenant_only',false,'field_portal',repeat('a',64)),"+
+      "('tenant-a','location-a',$2,$3,NULL,'insecurity_or_extortion','security','Reporte de seguridad','Reporte privado de seguridad.','2026-12-28T10:05:00Z','MX-PUE','Tecamachalco','farmer','small','crop',NULL,'production','[]'::jsonb,'report_problem',$5::jsonb,'restricted',true,'field_portal',repeat('b',64))";
+    await admin.query(signalSql,[signalNormal,signalRestricted,userA,consentNormal,consentRestricted]);
+    await assert.rejects(()=>admin.query(
+      "INSERT INTO nodaltra_producer_signals(tenant_id,location_id,signal_id,created_by,follow_up_email,issue_code,domain,summary,narrative,reported_at,state_code,municipality,participant_role,participant_scale,production_sector,production_stage,attempted_actions,requested_support,consent,privacy_mode,safety_sensitive,capture_channel,request_sha256) "+
+      "VALUES ('tenant-a','location-a','abababab-aaaa-4aaa-8aaa-abababababab',$1,NULL,'insecurity_or_extortion','security','Prueba','Prueba','2026-12-28T10:00:00Z','MX-PUE','Tecamachalco','farmer','small','crop','production','[]'::jsonb,'report_problem',$2::jsonb,'tenant_only',false,'field_portal',repeat('c',64))",
+      [userA,consentRestricted]
+    ),error=>error.code==='23514');
+    const normalSignalEvent='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const restrictedSignalEvent='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    await admin.query("INSERT INTO nodaltra_producer_signal_events(tenant_id,location_id,event_id,signal_id,event_sequence,status,public_message,created_by) VALUES ('tenant-a','location-a',$1,$3,1,'reviewed','Estamos revisándolo.',$5),('tenant-a','location-a',$2,$4,1,'reviewed','Mensaje privado.',$5)",[normalSignalEvent,restrictedSignalEvent,signalNormal,signalRestricted,userA]);
+
+    const reviewerClient=await app.connect();
+    try{
+      await reviewerClient.query("BEGIN");
+      await reviewerClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[reviewerId]);
+      const reviewerSignals=await reviewerClient.query("SELECT signal_id,privacy_mode,follow_up_email FROM nodaltra_producer_signals ORDER BY signal_id");
+      assert.deepEqual(reviewerSignals.rows,[{signal_id:signalNormal,privacy_mode:'tenant_only',follow_up_email:'producer@example.com'}],"A scoped reviewer can read ordinary reports and only the explicitly consented contact channel, but not safety-sensitive reports.");
+      const reviewerEvents=await reviewerClient.query("SELECT signal_id FROM nodaltra_producer_signal_events ORDER BY signal_id");
+      assert.deepEqual(reviewerEvents.rows,[{signal_id:signalNormal}],"Safety-sensitive report messages are also restricted.");
+      await reviewerClient.query("ROLLBACK");
+    }catch(error){try{await reviewerClient.query("ROLLBACK");}catch{}throw error;}
+    finally{reviewerClient.release();}
+
+    const producerOwnerClient=await app.connect();
+    try{
+      await producerOwnerClient.query("BEGIN");
+      await producerOwnerClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+      const ownerSignals=await producerOwnerClient.query("SELECT signal_id FROM nodaltra_producer_signals ORDER BY signal_id");
+      assert.deepEqual(ownerSignals.rows,[{signal_id:signalNormal},{signal_id:signalRestricted}]);
+      await producerOwnerClient.query("ROLLBACK");
+    }catch(error){try{await producerOwnerClient.query("ROLLBACK");}catch{}throw error;}
+    finally{producerOwnerClient.release();}
+
+    const otherTenantSignalClient=await app.connect();
+    try{
+      await otherTenantSignalClient.query("BEGIN");
+      await otherTenantSignalClient.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",[userB]);
+      const invisibleSignals=await otherTenantSignalClient.query("SELECT signal_id FROM nodaltra_producer_signals");
+      assert.equal(invisibleSignals.rowCount,0,"Another tenant cannot read producer reports.");
+      await otherTenantSignalClient.query("ROLLBACK");
+    }catch(error){try{await otherTenantSignalClient.query("ROLLBACK");}catch{}throw error;}
+    finally{otherTenantSignalClient.release();}
+
+    const producerEvidencePrivileges=await admin.query("SELECT has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','SELECT') AS signals_read,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','INSERT') AS signals_insert,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','UPDATE') AS signals_update,has_table_privilege('nodaltra_app','public.nodaltra_producer_signals','DELETE') AS signals_delete,has_table_privilege('nodaltra_app','public.nodaltra_producer_signal_events','INSERT') AS events_insert,has_table_privilege('nodaltra_app','public.nodaltra_producer_signal_events','UPDATE') AS events_update");
+    assert.deepEqual(producerEvidencePrivileges.rows[0],{signals_read:true,signals_insert:true,signals_update:false,signals_delete:false,events_insert:true,events_update:false});
+    await assert.rejects(()=>admin.query("UPDATE nodaltra_producer_signals SET summary='tampered' WHERE signal_id=$1",[signalNormal]),error=>error.code==='55000');
+    await assert.rejects(()=>admin.query("DELETE FROM nodaltra_producer_signal_events WHERE event_id=$1",[normalSignalEvent]),error=>error.code==='55000');
+
     const inviteToken = 'Z'.repeat(43);
     const inviteTokenHash = createHash('sha256').update(inviteToken).digest('hex');
     await admin.query("INSERT INTO nodaltra_invitations(tenant_id,invitation_id,email,token_hash,role_id,scope_type,scope_id,invited_by,expires_at) VALUES ('tenant-a','77777777-7777-4777-8777-777777777777','new@example.com',$1,'33333333-3333-4333-8333-333333333333','location','location-a',$2,now()+interval '7 days')",[inviteTokenHash,userA]);
@@ -387,7 +642,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await memberAdmin.query('BEGIN');
       await memberAdmin.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
       const memberList = await memberAdmin.query("SELECT * FROM public.nodaltra_list_members($1,$2,$3,true,200)",['tenant-a','location-a',userA]);
-      assert.equal(memberList.rowCount,2);
+      assert.deepEqual(memberList.rows.map(row=>row.email),['a@example.com','new@example.com','reviewer@example.com'],'tenant-wide listing includes the owner, invited member and previously seeded field reviewer exactly once');
       const invitedMember = memberList.rows.find(row=>row.email==='new@example.com');
       assert.ok(invitedMember);
       const suspended = await memberAdmin.query("SELECT public.nodaltra_suspend_member($1,$2,$3,$4) AS membership_id",['tenant-a','location-a',userA,invitedMember.membership_id]);
