@@ -108,7 +108,7 @@ export async function createAgroInputLotFromReceipt(client,{tenantId,locationId,
  const baseQty=(scaled(x.acceptedQuantity)*scaled(x.conversionFactor)+500000n)/1000000n;
  const acquisitionValue=purchaseValue(x.acceptedQuantity,x.receiptUnitCostMinor);
  const lotId=randomUUID(),movementId=randomUUID(),lotCode="AI-"+new Date().toISOString().slice(0,10).replace(/-/g,"")+"-"+lotId.slice(0,8).toUpperCase();
- const initialStatus=inspectionStatus==="quarantined"?"quarantined":"available";
+ const initialStatus=x.inspectionStatus==="quarantined"?"quarantined":"available";
  await client.query(
   `INSERT INTO public.nodaltra_agro_input_lots(tenant_id,location_id,input_lot_id,lot_code,input_item_id,supplier_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,supplier_lot_code,manufactured_on,expires_on,storage_area,purchase_quantity,purchase_unit,quantity_per_purchase_unit,quantity_received,base_unit,acquisition_value_minor,currency,initial_status,certificate_reference,created_by)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
@@ -138,7 +138,8 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
  const unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_CONSUMPTION_FIELD","Campos de consumo no permitidos: "+unknown.join(", "));
  const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),requested=scaled(quantity);
  const target=normalizeTarget(input.targetType,input.targetId),occurredAt=stamp(input.occurredAt??now.toISOString()),note=text(input.note,"note",500,{optional:true}),inputLotId=input.inputLotId?id(input.inputLotId,"inputLotId"):null;
- const requestHash=hashAgroCostRequest({tenantId,locationId,inputItemId,quantity,targetType:target.type,targetId:target.id,occurredAt,note,inputLotId});
+ const occurredAtInput=input.occurredAt??null;
+ const requestHash=hashAgroCostRequest({tenantId,locationId,inputItemId,quantity,targetType:target.type,targetId:target.id,occurredAt:occurredAtInput,note,inputLotId});
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_idempotency:'||$1||':'||$2||':'||$3,0))",[tenantId,locationId,key]);
  const prior=await client.query("SELECT movement_id AS \"movementId\",input_lot_id AS \"inputLotId\",quantity_delta::text AS \"quantityDelta\",value_delta_minor::text AS \"valueDeltaMinor\",cost_entry_id AS \"costEntryId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND movement_type='consumption' AND source_type='consumption_request' AND source_id=$3 ORDER BY created_at,movement_id",[tenantId,locationId,key]);
  if(prior.rowCount){if(prior.rows.some(row=>row.requestSha256!==requestHash))fail("IDEMPOTENCY_CONFLICT","La clave ya se usó para otro consumo.",409);return{replayed:true,movements:prior.rows};}
@@ -188,8 +189,8 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
 }
 export async function recordAgroInputWaste(client,{tenantId,locationId,userId,inputLotId,input}){
  const allowed=new Set(["quantity","reason","idempotencyKey","occurredAt"]),unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_WASTE_FIELD","Campos de desperdicio no permitidos: "+unknown.join(", "));
- const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),part=scaled(quantity),reason=text(input.reason,"reason",500),occurredAt=stamp(input.occurredAt);
- const requestHash=hashAgroCostRequest({inputLotId,quantity,reason,occurredAt}),movementKey=keyFor("agro-input-waste",key,inputLotId);
+ const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),part=scaled(quantity),reason=text(input.reason,"reason",500),occurredAtInput=input.occurredAt??null,occurredAt=stamp(occurredAtInput);
+ const requestHash=hashAgroCostRequest({inputLotId,quantity,reason,occurredAt:occurredAtInput}),movementKey=keyFor("agro-input-waste",key,inputLotId);
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_idempotency:'||$1||':'||$2||':'||$3,0))",[tenantId,locationId,key]);
  const prior=await client.query("SELECT movement_id AS \"movementId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[tenantId,locationId,movementKey]);
  if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","Clave usada con otro desperdicio.",409);return{replayed:true,movementId:prior.rows[0].movementId};}
@@ -208,9 +209,10 @@ export async function recordAgroInputWaste(client,{tenantId,locationId,userId,in
 export async function recordAgroInputAdjustment(client,{tenantId,locationId,userId,inputLotId,input}){
  const allowed=new Set(["direction","quantity","valueMinor","reason","idempotencyKey","occurredAt"]),unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_ADJUSTMENT_FIELD","Campos de ajuste no permitidos: "+unknown.join(", "));
  if(!["in","out"].includes(input.direction))fail("INVALID_ADJUSTMENT_DIRECTION","direction debe ser in u out.");
- const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),part=scaled(quantity),reason=text(input.reason,"reason",500),occurredAt=stamp(input.occurredAt);
+ const key=validateAgroCostIdempotencyKey(input.idempotencyKey),quantity=dec(input.quantity,"quantity"),part=scaled(quantity),reason=text(input.reason,"reason",500),occurredAtInput=input.occurredAt??null,occurredAt=stamp(occurredAtInput);
  const value=input.valueMinor==null?null:minor(input.valueMinor,"valueMinor",{zero:true});
- const requestHash=hashAgroCostRequest({inputLotId,direction:input.direction,quantity,valueMinor:value,reason,occurredAt}),movementKey=keyFor("agro-input-adjustment",key,inputLotId);
+ if(input.direction==="in"&&value===null)fail("ADJUSTMENT_VALUE_REQUIRED","Un ajuste positivo requiere importe de valuación documentado.");
+ const requestHash=hashAgroCostRequest({inputLotId,direction:input.direction,quantity,valueMinor:value,reason,occurredAt:occurredAtInput}),movementKey=keyFor("agro-input-adjustment",key,inputLotId);
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_idempotency:'||$1||':'||$2||':'||$3,0))",[tenantId,locationId,key]);
  const prior=await client.query("SELECT movement_id AS \"movementId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[tenantId,locationId,movementKey]);
  if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","Clave usada con otro ajuste.",409);return{replayed:true,movementId:prior.rows[0].movementId};}
@@ -219,24 +221,24 @@ export async function recordAgroInputAdjustment(client,{tenantId,locationId,user
  if(!lots.rowCount)fail("AGRO_INPUT_LOT_NOT_FOUND","Lote no encontrado.",404);
  const lot=lots.rows[0],balance=scaled(lot.quantityAvailable);
  if(input.direction==="out"&&part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Ajuste supera existencia.",409);
+ if(input.direction==="out"&&part>balance)fail("INSUFFICIENT_AGRO_INPUT_STOCK","Ajuste supera existencia.",409);
  const amount=input.direction==="in"?BigInt(value):proRata(lot.valueAvailableMinor,part,balance);
- if(amount===null)fail("ADJUSTMENT_VALUE_REQUIRED","Un ajuste positivo requiere importe de valuación documentado.");
  const movementId=randomUUID();
  await client.query(
   `INSERT INTO public.nodaltra_agro_input_movements(tenant_id,location_id,movement_id,input_lot_id,movement_type,quantity_delta,value_delta_minor,currency,source_type,source_id,source_component,reference_note,idempotency_key,request_sha256,actor_id,occurred_at)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,'manual_adjustment',$9,$10,$11,$12,$13,$14,$15)`,
   [tenantId,locationId,movementId,inputLotId,input.direction==="in"?"adjustment_in":"adjustment_out",input.direction==="in"?scaledText(part):"-"+scaledText(part),input.direction==="in"?amount.toString():(-amount).toString(),lot.currency,key,"adjustment:"+input.direction,reason,movementKey,requestHash,userId,occurredAt]
  );
- return{replayed:false,movementId,inputLotId,direction:input.direction,quantity:scaledText(part),valueMinor:amount,currency:lot.currency};
+ return{replayed:false,movementId,inputLotId,direction:input.direction,quantity:scaledText(part),valueMinor:amount.toString(),currency:lot.currency};
 }
 export async function changeAgroInputLotStatus(client,{tenantId,locationId,userId,inputLotId,input}){
  const allowed=new Set(["status","reason","evidenceType","evidenceReference","idempotencyKey","occurredAt"]),unknown=Object.keys(input||{}).filter(k=>!allowed.has(k));if(unknown.length)fail("UNKNOWN_LOT_STATUS_FIELD","Campos de estado no permitidos: "+unknown.join(", "));
  if(!new Set(["available","quarantined","blocked","recalled","disposed"]).has(input.status))fail("INVALID_LOT_STATUS","Estado de lote no válido.");
- const key=validateAgroCostIdempotencyKey(input.idempotencyKey),reason=text(input.reason,"reason",500),occurredAt=stamp(input.occurredAt);
+ const key=validateAgroCostIdempotencyKey(input.idempotencyKey),reason=text(input.reason,"reason",500),occurredAtInput=input.occurredAt??null,occurredAt=stamp(occurredAtInput);
  const evidenceType=input.evidenceType==null?null:text(input.evidenceType,"evidenceType",40),evidenceReference=text(input.evidenceReference,"evidenceReference",240,{optional:true});
  if((evidenceType===null)!==(evidenceReference===null))fail("EVIDENCE_REFERENCE_REQUIRED","Tipo y referencia de evidencia deben ir juntos.");
  if(evidenceType&&!new Set(["invoice","receipt","work_log","measurement","photo_reference","laboratory_report","certificate","other"]).has(evidenceType))fail("INVALID_EVIDENCE_TYPE","Tipo de evidencia no válido.");
- const requestHash=hashAgroCostRequest({inputLotId,status:input.status,reason,evidenceType,evidenceReference,occurredAt});
+ const requestHash=hashAgroCostRequest({inputLotId,status:input.status,reason,evidenceType,evidenceReference,occurredAt:occurredAtInput});
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_status:'||$1||':'||$2||':'||$3,0))",[tenantId,locationId,key]);
  const prior=await client.query("SELECT status_event_id AS \"statusEventId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_input_lot_status_events WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[tenantId,locationId,key]);
  if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","Clave ya usada con otro cambio de estado.",409);return{replayed:true,statusEventId:prior.rows[0].statusEventId};}
