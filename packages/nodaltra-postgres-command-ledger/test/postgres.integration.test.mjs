@@ -1310,6 +1310,47 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             [herdA]
           );
           assert.equal(netAllocation.rows[0].net,"0",'reversals negate cost allocations without mutating their source');
+          // Competing allocation requests serialize on the same per-cost advisory lock.
+          const concurrentCostEntry='18000000-0000-4000-8000-000000000002';
+          await livestockClient.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'livestock','feed','actual','consumed_input','2026-12-21T12:00:00Z',100000,'MXN','manual','integration-feed-cost-race','primary','declared','[]'::jsonb,'integration:cost:race:entry',$2,$3)",
+            [concurrentCostEntry,'f'.repeat(64),userA]
+          );
+          const allocationRaceA=await app.connect();
+          const allocationRaceB=await app.connect();
+          try {
+            await allocationRaceA.query('BEGIN');
+            await allocationRaceB.query('BEGIN');
+            await allocationRaceA.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+            await allocationRaceB.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true),set_config('app.user_id',$1,true)",[userA]);
+            await allocationRaceA.query(
+              "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000003',$1,'herd_batch',$2,60000,'direct','integration:cost:race:alloc-a',$3,$4)",
+              [concurrentCostEntry,herdA,'a'.repeat(64),userA]
+            );
+            const competingAllocation=allocationRaceB.query(
+              "INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,target_type,herd_batch_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a','19000000-0000-4000-8000-000000000004',$1,'herd_batch',$2,50000,'direct','integration:cost:race:alloc-b',$3,$4)",
+              [concurrentCostEntry,herdA,'b'.repeat(64),userA]
+            );
+            await allocationRaceA.query('COMMIT');
+            await assert.rejects(
+              competingAllocation,
+              error=>error.code==='23514' && /allocations exceed unallocated source amount/.test(error.message)
+            );
+            await allocationRaceB.query('ROLLBACK');
+            const raceTotal=await admin.query(
+              "SELECT sum(allocated_amount_minor)::text AS total FROM public.nodaltra_agro_cost_allocations WHERE tenant_id='tenant-a' AND location_id='location-a' AND cost_entry_id=$1 AND allocation_type='allocation'",
+              [concurrentCostEntry]
+            );
+            assert.equal(raceTotal.rows[0].total,"60000",'concurrent allocations cannot exceed the original 100000 minor units');
+          } catch(error) {
+            try { await allocationRaceA.query('ROLLBACK'); } catch {}
+            try { await allocationRaceB.query('ROLLBACK'); } catch {}
+            throw error;
+          } finally {
+            allocationRaceA.release();
+            allocationRaceB.release();
+          }
+
 
           await livestockClient.query(
             "INSERT INTO nodaltra_agro_livestock_weight_records(tenant_id,location_id,weight_record_id,herd_batch_id,animals_sampled,average_weight_kg,method,measured_at,idempotency_key,actor_id) VALUES('tenant-a','location-a','16000000-0000-4000-8000-000000000001',$1,10,282,'Báscula calibrada','2026-12-22T08:00:00Z','livestock-weight-a1',$2)",
