@@ -112,7 +112,7 @@ La evaluación devuelve:
 - `insufficient_evidence`: control no aprobado, medición faltante, método/fecha/evidencia insuficiente o medición vencida.
 - `invalid_requirements`: contrato de demanda no válido.
 
-Solo `not_requested` y `compatible` permanecen elegibles. Si se solicitaron atributos, la dimensión de calidad recibe 10 puntos del score. La puntuación se normaliza sobre las dimensiones activas; el peso de calidad no se regala cuando no se solicitó calidad.
+Solo `not_requested` y `compatible` permanecen elegibles. Si se solicitaron atributos, la dimensión de calidad recibe 10 puntos del score. La puntuación se normaliza sobre las dimensiones activas; el peso de calidad no se regala cuando no se solicitó calidad. El endpoint también devuelve exclusiones públicas de calidad con razón, mediciones faltantes e incumplidas; la UI muestra el diagnóstico sin guardar matches falsos ni exponer identidad o IDs del vendedor.
 
 ## 6. Límites conocidos de la versión
 
