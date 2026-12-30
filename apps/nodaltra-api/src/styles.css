@@ -239,3 +239,27 @@ input::placeholder,textarea::placeholder{color:#6f8877}input:focus,select:focus,
 }
 @media(max-width:400px){.dash-stats,.stats{grid-template-columns:1fr 1fr}.nav-copy{max-width:94px;font-size:9px}.scope-control>span{display:none}.global-search{width:100%}.user{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+
+/* Producer service desk: responsive queue, private evidence and producer-visible follow-up. */
+.queue-switch{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.queue-list{display:grid;gap:12px}
+.queue-card{padding:0}
+.queue-card>header{align-items:flex-start;gap:14px}
+.queue-card h3{margin:7px 0 4px;font-size:15px;color:var(--ink)}
+.queue-card .muted{margin:0;font-size:10px}
+.queue-card .device-form{margin:14px;padding:14px;border:1px solid #2e4d39;border-radius:10px;background:#0c1e15}
+.queue-card .device-form textarea{display:block;width:100%;min-height:72px;margin-top:7px;padding:10px 11px;border:1px solid #35513d;border-radius:8px;resize:vertical;color:#ecf4e9;background:#0c1e15;font:inherit;font-size:12px}
+.queue-details{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:14px 18px 0}
+.queue-detail{min-width:0;padding:9px 10px;border:1px solid #2b4938;border-radius:8px;background:#10251b}
+.queue-detail span,.queue-detail strong{display:block}
+.queue-detail span{font-size:8px;letter-spacing:.08em;color:#9aafa0;text-transform:uppercase}
+.queue-detail strong{margin-top:4px;font-size:10px;color:#edf4ec;overflow-wrap:anywhere}
+.queue-public-message,.queue-narrative{display:block;margin:13px 18px;padding:11px 13px;border-left:2px solid var(--accent);border-radius:0 8px 8px 0;background:#1a2c20;color:#e5eee2;font-size:10px}
+.queue-public-message span,.queue-narrative>span{display:block;margin-bottom:5px;color:#b8f06a;font-size:8px;letter-spacing:.1em;text-transform:uppercase;font-weight:800}
+.queue-public-message{white-space:pre-wrap}
+.queue-narrative p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.queue-restricted{margin:14px 18px 0;padding:10px 12px;border:1px solid #6a4727;border-radius:8px;background:#291e13;color:#eed0a5;font-size:10px}
+.queue-privacy-note{margin:15px 0;font-size:10px}
+@media(max-width:760px){.queue-details{grid-template-columns:repeat(2,minmax(0,1fr))}.queue-card>header{padding:15px}}
+@media(max-width:440px){.queue-details{grid-template-columns:1fr}.queue-switch .button{width:100%}}

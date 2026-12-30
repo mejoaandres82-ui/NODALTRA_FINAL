@@ -1,4 +1,5 @@
 import { isRecoveryCallback } from "./recovery-route.mjs";
+import { nextFieldIntakeStatuses, nextProducerSignalStatuses } from "./producer-queue.mjs";
 
 if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) && !isRecoveryCallback(location.hash)) {
   await import("./field.mjs");
@@ -8,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -95,6 +96,7 @@ function renderShell(){
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
   {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
+  {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[])]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
   {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
@@ -104,6 +106,7 @@ function renderShell(){
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
  if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
+ if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -328,6 +331,56 @@ function filterAgroEconomicRows(){
 }
 
 
+
+function producerQueueStatusLabel(status){
+ return ({received:"Recibida",reviewed:"En revisión",contacted:"Ya te contactamos",completed:"Atendida",referred:"Canalizada",closed:"Cerrada"}[status]||status);
+}
+function producerIntakeDetails(payload){
+ const labels={product:"Producto",quantity:"Cantidad",unit:"Unidad",municipality:"Municipio",state:"Estado",observedOn:"Fecha",notes:"Comentarios",originMunicipality:"Municipio de salida",originState:"Estado de salida",destinationMunicipality:"Municipio de destino",destinationState:"Estado de destino",neededOn:"Fecha necesaria",topic:"Tema",details:"Detalle"};
+ if(!payload||typeof payload!=="object"||Array.isArray(payload))return "";
+ return Object.entries(payload).filter(([,value])=>value!==null&&value!==undefined&&value!=="").map(([key,value])=>
+  '<div class="queue-detail"><span>'+esc(labels[key]||key)+'</span><strong>'+esc(typeof value==="object"?JSON.stringify(value):String(value))+'</strong></div>'
+ ).join("");
+}
+function renderProducerIntakeCard(item){
+ const types={sale_request:"Solicitud para vender",production_record:"Registro de producción",transport_request:"Solicitud de transporte",support_request:"Solicitud de ayuda"};
+ const next=nextFieldIntakeStatuses(item.status);
+ const action=next.length?'<form class="device-form producer-intake-event-form" data-intake-id="'+esc(item.intakeId)+'"><input type="hidden" name="status" value="'+esc(next[0])+'"><label>Mensaje para el productor · opcional<textarea name="publicMessage" maxlength="500" rows="2" placeholder="Explica qué sigue o qué información necesitas. Este mensaje será visible para el productor."></textarea></label><button class="button primary" type="submit">Avanzar a '+esc(producerQueueStatusLabel(next[0]))+' →</button></form>':'<p class="muted">Esta solicitud ya fue atendida.</p>';
+ return '<article class="panel queue-card"><header><div><span class="eyebrow">SOLICITUD · '+esc(types[item.intakeType]||item.intakeType)+'</span><h3>'+esc(item.payload?.product||item.payload?.topic||types[item.intakeType]||"Solicitud de productor")+'</h3><p class="muted">'+esc(item.createdByName||"Productor")+' · '+esc(item.createdByEmail||"")+' · '+date(item.createdAt)+'</p></div><span class="status '+esc(item.status)+'">'+esc(producerQueueStatusLabel(item.status))+'</span></header><div class="queue-details">'+producerIntakeDetails(item.payload)+'</div>'+(item.latestPublicMessage?'<blockquote class="queue-public-message"><span>Último mensaje enviado</span>'+esc(item.latestPublicMessage)+'</blockquote>':'')+action+'</article>';
+}
+function renderProducerSignalCard(item){
+ const next=nextProducerSignalStatuses(item.status);
+ const statusControl=next.length===1?'<input type="hidden" name="status" value="'+esc(next[0])+'">':'<label>Próximo estado<select name="status">'+next.map(value=>'<option value="'+esc(value)+'">'+esc(producerQueueStatusLabel(value))+'</option>').join("")+'</select></label>';
+ const restricted=item.privacyMode==="restricted"||item.safetySensitive===true;
+ const followUp=item.followUpEmail?'<div class="queue-detail"><span>Correo autorizado para seguimiento</span><strong>'+esc(item.followUpEmail)+'</strong></div>':"";
+ const action=next.length?'<form class="device-form producer-signal-event-form" data-signal-id="'+esc(item.signalId)+'">'+statusControl+'<label>Mensaje para el productor · opcional<textarea name="publicMessage" maxlength="500" rows="2" placeholder="Indica el siguiente paso o la canalización realizada. Este mensaje será visible para el productor."></textarea></label><button class="button primary" type="submit">Guardar seguimiento →</button></form>':'<p class="muted">Este reporte está cerrado.</p>';
+ return '<article class="panel queue-card"><header><div><span class="eyebrow">REPORTE DE PRODUCTOR · '+esc(item.domain||"otro")+'</span><h3>'+esc(item.summary||"Reporte")+'</h3><p class="muted">'+esc(item.stateCode||"")+' · '+esc(item.municipality||"Municipio no indicado")+' · '+date(item.reportedAt||item.createdAt)+'</p></div><span class="status '+esc(item.status)+'">'+esc(producerQueueStatusLabel(item.status))+'</span></header>'+(restricted?'<p class="queue-restricted"><strong>Reporte restringido.</strong> Este contenido solo es visible porque tu cuenta tiene permiso de acceso sensible. No lo compartas fuera del equipo autorizado.</p>':'')+'<div class="queue-details">'+
+  '<div class="queue-detail"><span>Situación</span><strong>'+esc(item.issueCode||"—")+'</strong></div>'+
+  '<div class="queue-detail"><span>Producto</span><strong>'+esc(item.product||"No indicado")+'</strong></div>'+
+  '<div class="queue-detail"><span>Etapa</span><strong>'+esc(item.productionStage||"No indicada")+'</strong></div>'+
+  '<div class="queue-detail"><span>Apoyo solicitado</span><strong>'+esc(item.requestedSupport||"No especificado")+'</strong></div>'+followUp+'</div>'+
+  '<div class="queue-narrative"><span>Lo que reportó el productor</span><p>'+esc(item.narrative||"Sin detalle adicional.")+'</p></div>'+
+  (item.latestPublicMessage?'<blockquote class="queue-public-message"><span>Último mensaje enviado</span>'+esc(item.latestPublicMessage)+'</blockquote>':'')+action+'</article>';
+}
+function renderProducerQueue({intakes=[],signals=[]}){
+ const isIntakes=state.producerQueueKind!=="signals";
+ const openIntakes=intakes.filter(item=>item.status!=="completed").length;
+ const openSignals=signals.filter(item=>item.status!=="closed").length;
+ const content=isIntakes
+  ?(intakes.map(renderProducerIntakeCard).join("")||'<div class="panel"><p class="empty">Todavía no hay solicitudes de productores en esta sucursal.</p></div>')
+  :(signals.map(renderProducerSignalCard).join("")||'<div class="panel"><p class="empty">No hay reportes disponibles para tu nivel de acceso en esta sucursal.</p><p class="muted">Los reportes marcados como restringidos solo se muestran a cuentas con permiso sensible del propietario.</p></div>');
+ return heading("AGRO / ATENCIÓN","Atención a productores","Revisa solicitudes, registra el seguimiento y envía mensajes que el productor podrá consultar desde su cuenta.")
+  +'<section class="dash-stats">'+dashboardStat("Solicitudes abiertas",openIntakes,"Venta, producción, transporte y apoyo","↗")+dashboardStat("Reportes abiertos",openSignals,"Evidencia privada de problemas del campo","◉")+dashboardStat("En esta sucursal",intakes.length+signals.length,"Registros accesibles para tu rol","▦")+'</section>'
+  +'<div class="queue-switch"><button class="button '+(isIntakes?"primary":"secondary")+'" data-queue-kind="intakes" type="button">Solicitudes guiadas · '+intakes.length+'</button><button class="button '+(!isIntakes?"primary":"secondary")+'" data-queue-kind="signals" type="button">Reportes del campo · '+signals.length+'</button></div>'
+  +'<section class="queue-list">'+content+'</section>'
+  +'<p class="muted queue-privacy-note">Los cambios se guardan como eventos inmutables. Cada mensaje escrito aquí se muestra al productor en “Mis solicitudes” o “Mis reportes”. Los permisos y el aislamiento de la organización se validan en el servidor y en PostgreSQL.</p>';
+}
+async function loadProducerQueueTab(page){
+ const [intakeData,signalData]=await Promise.all([api("/api/field/intakes"),api("/api/field/signals")]);
+ page.innerHTML=renderProducerQueue({intakes:intakeData.intakes||[],signals:signalData.signals||[]});
+ $("#updated-at").textContent="Atención a productores · "+date(new Date().toISOString());
+}
+
 async function loadAgroNetworkTab(page){
  const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace"),canDispatch=state.enabledModules.includes("logistics_dispatch");
  const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
@@ -353,6 +406,15 @@ async function loadTab(){
  try{
   if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
+   return;
+  }
+  if(state.tab==="requests"){
+   if(!state.scope?.permissions?.includes("team.manage")){
+    state.tab="overview";
+    page.innerHTML=heading("ACCESO RESTRINGIDO","Sin permiso de atención","Solicita al propietario acceso al equipo de atención.");
+    return;
+   }
+   await loadProducerQueueTab(page);
    return;
   }
   if(state.tab==="flows"){
@@ -601,6 +663,26 @@ root.addEventListener("submit",async event=>{
    toast("Envío creado en estado listo. Ahora vincula el volumen reservado.");
    await loadTab();
   }catch(e){toast(e.message,true);}
+ }
+ if(event.target.matches(".producer-intake-event-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),intakeId=form.dataset.intakeId;
+  try{
+   await api("/api/field/intakes/"+encodeURIComponent(intakeId)+"/events",{method:"POST",body:JSON.stringify({eventId:crypto.randomUUID(),status:values.status,publicMessage:String(values.publicMessage||"").trim()})});
+   toast("Seguimiento guardado. El productor ya puede consultarlo.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.matches(".producer-signal-event-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),signalId=form.dataset.signalId;
+  try{
+   await api("/api/field/signals/"+encodeURIComponent(signalId)+"/events",{method:"POST",body:JSON.stringify({eventId:crypto.randomUUID(),status:values.status,publicMessage:String(values.publicMessage||"").trim()})});
+   toast("Seguimiento del reporte guardado.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
  }
  if(event.target.matches(".agro-fulfillment-form")){
   event.preventDefault();
@@ -896,6 +978,12 @@ root.addEventListener("click",async event=>{
   catch(e){toast(e.message,true);}
   return;
  }
+ const queueKind=event.target.closest("[data-queue-kind]");
+ if(queueKind){
+  state.producerQueueKind=queueKind.dataset.queueKind==="signals"?"signals":"intakes";
+  await loadTab();
+  return;
+ }
  const tab=event.target.closest("[data-tab]");
  if(tab){state.tab=tab.dataset.tab;$("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===state.tab));const crumb=$("#breadcrumb-current");if(crumb)crumb.textContent=tab.textContent.trim();await loadTab();return;}
  const action=event.target.closest("[data-action]");
@@ -1011,7 +1099,7 @@ async function enterWorkspace(preferredTab=null){
   const needed={orders:"orders_basic",kitchen:"kitchen_kds",catalog:"catalog_basic",inventory:"inventory_ingredient_ledger"};
   const required=needed[state.tab];
   if(required&&!state.enabledModules.includes(required))state.tab="overview";
-  if(state.tab==="team"&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
+  if((state.tab==="team"||state.tab==="requests")&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
   if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace"))state.tab="overview";
