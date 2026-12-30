@@ -11,6 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 const RESOURCES = Object.freeze({
   "purchase-order": Object.freeze({
+    resourceType: "purchase-order",
     table: "public.nodaltra_purchase_order_assignments",
     resourceTable: "public.nodaltra_purchase_orders",
     idColumn: "purchase_order_id",
@@ -18,6 +19,7 @@ const RESOURCES = Object.freeze({
     permission: "procurement.assigned.read"
   }),
   shipment: Object.freeze({
+    resourceType: "shipment",
     table: "public.nodaltra_shipment_assignments",
     resourceTable: "public.nodaltra_shipments",
     idColumn: "shipment_id",
@@ -25,6 +27,7 @@ const RESOURCES = Object.freeze({
     permission: "logistics.assigned.read"
   }),
   route: Object.freeze({
+    resourceType: "route",
     table: "public.nodaltra_route_assignments",
     resourceTable: "public.nodaltra_logistics_routes",
     idColumn: "route_id",
@@ -32,6 +35,7 @@ const RESOURCES = Object.freeze({
     permission: "logistics.assigned.read"
   }),
   "problem-case": Object.freeze({
+    resourceType: "problem-case",
     table: "public.nodaltra_problem_case_assignments",
     resourceTable: "public.nodaltra_problem_cases",
     idColumn: "problem_case_id",
@@ -172,13 +176,19 @@ api.post("/assignments", async context => {
       throw new AuthorizationError("ASSIGNEE_ROLE_MISSING", "La persona no tiene un rol con acceso a este tipo de asignación.", 403);
     }
 
+    const selectedColumns = definition.resourceType === "problem-case"
+      ? definition.idColumn + ",problem_domain"
+      : definition.idColumn;
     const resource = await client.query(
-      "SELECT " + definition.idColumn + " FROM " + definition.resourceTable +
+      "SELECT " + selectedColumns + " FROM " + definition.resourceTable +
         " WHERE tenant_id=$1 AND location_id=$2 AND " + definition.idColumn + "=$3 FOR UPDATE",
       [auth.tenantId, auth.locationId, resourceId]
     );
     if (!resource.rowCount) {
       throw new AuthorizationError("RESOURCE_NOT_FOUND", "El recurso no existe en la organización y sucursal seleccionadas.", 404);
+    }
+    if (definition.resourceType === "problem-case" && resource.rows[0].problem_domain === "security") {
+      throw new AuthorizationError("RESTRICTED_CASE_ASSIGNMENT", "Los expedientes de seguridad requieren una política de acceso sensible independiente.", 403);
     }
 
     const expired = await client.query(
