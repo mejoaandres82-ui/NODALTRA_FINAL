@@ -35,9 +35,9 @@ PR #133 includes important cost-ledger controls (append-only records, RLS, idemp
 **Behavior**
 - GET /api/intelligence/agro/lots/:lotId/decision-context is authenticated and read-only.
 - Tenant, actor and location are derived from session/scope authorization and are not trusted from client payload.
-- The real database tenant/location keys are opaque text (`tenant-<uuid>`, `location-<uuid>`); PR #134 requires a UUID tenant field. The adapter derives a stable, domain-separated UUIDv5-shaped pseudonymous tenant context identifier for the contract and preserves the real IDs separately as authenticated-scope facts. SQL authorization always uses the original text IDs; the derived UUID is never used for access control or database queries.
+- The real database tenant/location keys are opaque text (`tenant-<uuid>`, `location-<uuid>`); PR #134 requires a UUID tenant field. The adapter derives a stable, domain-separated UUID-formatted SHA-256-derived pseudonymous tenant context identifier for the contract and preserves the real IDs separately as authenticated-scope facts. SQL authorization always uses the original text IDs; the derived UUID is never used for access control or database queries.
 - SQL selects a lot only by authenticated tenant + location + lot ID.
-- Lot facts include product identity, registered quantities, unit, origin geography, harvest/best-before, quality state, production-unit/cycle reference and traceability summary.
+- Lot facts include product identity, registered quantities, unit, origin geography, produced/harvest/best-before dates, lot and production-unit verification state, productive area/unit, crop/livestock cycle dates, planned/actual quantity, production system, planted/harvested area and traceability summary.
 - Fact classifications distinguish declared product/operation attributes, system-derived ledger quantities/status and observed quality/traceability events.
 - A canonical snapshot is SHA-256 hashed; its ID is deterministic for that snapshot.
 - Operational ledger status is not represented as independent physical verification.
