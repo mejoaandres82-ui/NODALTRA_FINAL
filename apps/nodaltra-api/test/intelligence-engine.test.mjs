@@ -34,6 +34,8 @@ function lotFixture() {
     productCode: "MAIZ-BLANCO",
     productName: "Maíz blanco",
     speciesName: null,
+    varietyOrBreed: null,
+    producedOn: "2026-10-01",
     quantityProduced: "12000.000",
     quantityAvailable: "9500.000",
     quantityReserved: "500.000",
@@ -49,9 +51,22 @@ function lotFixture() {
     municipalityName: "El Marqués",
     productionUnitName: "Unidad productiva norte",
     productionUnitType: "farm",
+    productionUnitVerificationStatus: "pending",
+    productiveArea: "12.500",
+    areaUnit: "ha",
     cycleType: "crop",
     cycleProductName: "Maíz blanco",
-    cycleSpeciesName: null
+    cycleSpeciesName: null,
+    cycleVarietyOrBreed: null,
+    cycleProductionSystem: "conventional",
+    cycleStartsOn: "2026-06-01",
+    cycleExpectedEndsOn: "2026-10-31",
+    cyclePlannedQuantity: "13000.000",
+    cycleActualQuantity: "12000.000",
+    cycleQuantityUnit: "kg",
+    cycleAreaPlanted: "12.000",
+    cycleAreaHarvested: "11.500",
+    cycleStatus: "completed"
   };
 }
 
@@ -137,6 +152,8 @@ test("construye un contexto de lote reproducible y fail-closed", async () => {
   assert.ok(result.pathway.some(step => step.status === "blocked_by_integration"));
   assert.ok(result.context.facts.some(fact => fact.key === "lot.product_name" && fact.classification === "declared"));
   assert.ok(result.context.facts.some(fact => fact.key === "quality.check_count" && fact.classification === "observed"));
+  assert.ok(result.context.facts.some(fact => fact.key === "production_cycle.actual_quantity" && fact.value === "12000.000" && fact.classification === "declared"));
+  assert.ok(result.context.facts.some(fact => fact.key === "production_unit.verification_status" && fact.value === "pending"));
 });
 
 test("un contexto no afirma autorización ni convierte precio indicativo en oferta", async () => {
