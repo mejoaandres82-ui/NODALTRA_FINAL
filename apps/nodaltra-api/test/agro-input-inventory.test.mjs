@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeAgroInputItem } from "../src/agro-input-inventory.mjs";
+import { normalizeAgroInputItem, calculateAgroInputIssueValue, calculateAgroInputReceiptValue } from "../src/agro-input-inventory.mjs";
 
 const base={
  itemCode:"FEED-ALFALFA-001",
@@ -50,4 +50,18 @@ test("validates withdrawal interval as a bounded integer",()=>{
 
 test("rejects an invalid category-to-domain combination for agricultural inputs",()=>{
  assert.throws(()=>normalizeAgroInputItem({...base,inputCategory:"crop_protection",domain:"livestock"}),{code:"INPUT_ITEM_DOMAIN_MISMATCH"});
+});
+
+
+test("receipt and consumption value arithmetic uses exact quantities and integer minor units",()=>{
+ assert.equal(calculateAgroInputReceiptValue("2","50000"),"100000");
+ assert.equal(calculateAgroInputReceiptValue("1.25","50000"),"62500");
+ assert.equal(calculateAgroInputIssueValue("50","100000","10"),"20000");
+ assert.equal(calculateAgroInputIssueValue("50","100000","50"),"100000");
+ assert.equal(calculateAgroInputIssueValue("3","1000","1"),"333");
+});
+
+test("input issue value rejects negative, zero or over-balance quantities",()=>{
+ assert.throws(()=>calculateAgroInputIssueValue("0","1000","1"),{code:"INVALID_STOCK_VALUE"});
+ assert.throws(()=>calculateAgroInputIssueValue("5","1000","6"),{code:"INVALID_STOCK_VALUE"});
 });
