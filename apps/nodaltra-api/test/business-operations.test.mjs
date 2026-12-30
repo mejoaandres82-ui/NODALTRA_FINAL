@@ -54,7 +54,7 @@ test("finance makes manual recording explicit and omits settlement actions for r
     reconciliations: [],
     canManage: false
   });
-  assert.match(html, /No transfiere dinero/);
+  assert.match(html, /no se ejecutan transferencias/);
   assert.doesNotMatch(html, /data-payment-status=/);
 });
 
