@@ -256,17 +256,17 @@ api.get("/purchase-orders", async context => {
 
 
 api.get("/purchase-orders/:purchaseOrderId", async context => {
-  const purchaseOrder = await authorized(context, ["procurement.read", "procurement.assigned.read", "agro.inventory.receive"], "procurement", async (client, auth) => {
+  const purchaseOrder = await authorized(context, ["procurement.read", "procurement.assigned.read", "agro.inventory.receive"], agroProcurementModule, async (client, auth) => {
     const id = validUuid(context.req.param("purchaseOrderId"), "purchaseOrder");
     const assignedOnly = auth.grantedPermission === "procurement.assigned.read";
     const header = await client.query(
       "SELECT p.purchase_order_id AS \"purchaseOrderId\",p.order_number AS \"orderNumber\",p.supplier_id AS \"supplierId\",p.status,p.currency,p.subtotal_minor AS \"subtotalMinor\",p.tax_minor AS \"taxMinor\",p.total_minor AS \"totalMinor\",p.expected_at AS \"expectedAt\",p.notes,p.created_at AS \"createdAt\",p.submitted_at AS \"submittedAt\",p.approved_at AS \"approvedAt\",p.ordered_at AS \"orderedAt\" FROM nodaltra_purchase_orders p WHERE p.tenant_id=$1 AND p.location_id=$2 AND p.purchase_order_id=$3 AND ($4::boolean=false OR EXISTS (SELECT 1 FROM public.nodaltra_purchase_order_assignments a WHERE a.tenant_id=p.tenant_id AND a.location_id=p.location_id AND a.purchase_order_id=p.purchase_order_id AND a.membership_id=$5 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))) AND ($6::boolean=false OR (p.status IN ('ordered','partially_received') AND EXISTS (SELECT 1 FROM public.nodaltra_purchase_order_lines agl WHERE agl.tenant_id=p.tenant_id AND agl.location_id=p.location_id AND agl.purchase_order_id=p.purchase_order_id AND agl.agro_input_item_id IS NOT NULL)))",
-      [auth.tenantId, auth.locationId, id, assignedOnly, auth.membershipId, auth.grantedPermission==="agro.inventory.receive"]
+      [auth.tenantId, auth.locationId, id, assignedOnly, auth.membershipId, auth.grantedPermission==="agro.inventory.receive"&&!auth.permissions.includes("procurement.read")]
     );
     if (!header.rowCount) inputError("PURCHASE_ORDER_NOT_FOUND", "La orden de compra no existe.", 404);
     const lines = await client.query(
       "SELECT l.line_id AS \"lineId\",l.line_number AS \"lineNumber\",l.supplier_item_id AS \"supplierItemId\",l.agro_input_item_id AS \"agroInputItemId\",l.agro_input_base_unit_snapshot AS \"agroInputBaseUnit\",l.agro_input_quantity_per_purchase_unit::text AS \"agroInputConversionFactor\",ai.requires_supplier_batch AS \"requiresSupplierBatch\",ai.expiry_required AS \"expiryRequired\",l.sku_snapshot AS sku,l.name_snapshot AS name,l.quantity_ordered::text AS \"quantityOrdered\",l.quantity_received::text AS \"quantityReceived\",l.purchase_unit AS \"purchaseUnit\",l.inventory_ingredient_id AS \"inventoryIngredientId\",l.unit_price_minor AS \"unitPriceMinor\",l.line_total_minor AS \"lineTotalMinor\",l.notes FROM nodaltra_purchase_order_lines l LEFT JOIN public.nodaltra_agro_input_items ai ON ai.tenant_id=l.tenant_id AND ai.location_id=l.location_id AND ai.input_item_id=l.agro_input_item_id WHERE l.tenant_id=$1 AND l.location_id=$2 AND l.purchase_order_id=$3 AND ($4::boolean=false OR l.agro_input_item_id IS NOT NULL) ORDER BY l.line_number",
-      [auth.tenantId, auth.locationId, id, auth.grantedPermission==="agro.inventory.receive"]
+      [auth.tenantId, auth.locationId, id, auth.grantedPermission==="agro.inventory.receive"&&!auth.permissions.includes("procurement.read")]
     );
     return { ...header.rows[0], lines: lines.rows };
   });
@@ -425,7 +425,7 @@ for (const action of ["submit","approve","order","cancel"]) {
 api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
   requireOrigin(context, context.env || {});
   const body = record(await readJson(context, 32 * 1024));
-  const receipt = await authorized(context,["procurement.manage","agro.inventory.receive"],"procurement",async (client,auth,user) => {
+  const receipt = await authorized(context,["procurement.manage","agro.inventory.receive"],agroProcurementModule,async (client,auth,user) => {
     const purchaseOrderId=validUuid(context.req.param("purchaseOrderId"),"purchaseOrder");
     const key=idempotency(body.idempotencyKey);
     const prior=await client.query(
