@@ -1408,7 +1408,7 @@ root.addEventListener("submit",async event=>{
    domain:values.domain,costCode:values.costCode,recordBasis:values.recordBasis,recognitionBasis:values.recognitionBasis,
    incurredAt:occurred.toISOString(),quantity:quantity||null,quantityUnit:unit||null,
    amountMinor:Math.round(amount*100),currency:"MXN",sourceType:"manual",
-   sourceId:"manual-"+crypto.randomUUID(),sourceComponent:"primary",
+   sourceId:"manual-"+idempotencyKey,sourceComponent:"primary",
    evidenceStatus:evidence.length?"documented":"declared",evidence,
    idempotencyKey
   };
