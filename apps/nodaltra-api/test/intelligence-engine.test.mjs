@@ -410,3 +410,16 @@ test("M26 positivo exige regla aprobada y fuente oficial verificada vinculada", 
   assert.equal(verified.status, "ALLOW");
   assert.equal(verified.authorizationGranted, false);
 });
+
+test("el resolver rechaza lectura sin operations.read antes de consultar la base", async () => {
+  let queries = 0;
+  const fakeClient = { async query() { queries++; return { rows: [] }; } };
+  await assert.rejects(
+    () => resolveAgroLotDecisionContext(fakeClient, {
+      tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+      permissions: ["b2b.read"], lotId: LOT
+    }),
+    { code: "PERMISSION_DENIED" }
+  );
+  assert.equal(queries, 0);
+});
