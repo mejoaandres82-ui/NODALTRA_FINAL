@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/schemas/service-opportunity-candidate.v1.schema.json",
+  "title": "NODALTRA Service Opportunity Candidate v1",
+  "description": "Evidence-backed candidate record. Candidate discovery is not market validation, legal approval, pilot authorization, or service activation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "serviceId",
+    "lifecycleStatus",
+    "problemCategory",
+    "problemStatement",
+    "targetSegments",
+    "providers",
+    "beneficiaries",
+    "participatingActors",
+    "demandEvidence",
+    "demandSummary",
+    "economicModel",
+    "operationalFeasibility",
+    "legalReview",
+    "riskProfile",
+    "successMetrics",
+    "terminationConditions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "serviceId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{1,79}$"
+    },
+    "lifecycleStatus": {
+      "const": "candidate"
+    },
+    "problemCategory": {
+      "enum": [
+        "crop_loss",
+        "livestock_loss",
+        "inventory_gap",
+        "unserved_demand",
+        "supplier_issue",
+        "logistics_failure",
+        "storage_constraint",
+        "price_problem",
+        "financing_need",
+        "quality_traceability_gap",
+        "underutilized_capacity",
+        "manual_process",
+        "other"
+      ]
+    },
+    "problemStatement": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 1200
+    },
+    "targetSegments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "beneficiaries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "participatingActors": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      }
+    },
+    "demandEvidence": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidenceRef",
+          "signalType",
+          "classification",
+          "occurredAt",
+          "organizationRefHash",
+          "freshness"
+        ],
+        "properties": {
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "signalType": {
+            "enum": [
+              "producer_request",
+              "buyer_demand",
+              "loss_event",
+              "inventory_gap",
+              "supplier_failure",
+              "transport_failure",
+              "storage_constraint",
+              "price_problem",
+              "financing_need",
+              "quality_gap",
+              "manual_process",
+              "capacity_signal",
+              "other"
+            ]
+          },
+          "classification": {
+            "enum": [
+              "OBSERVED",
+              "DECLARED",
+              "DOCUMENTED",
+              "DERIVED"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "organizationRefHash": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "freshness": {
+            "enum": [
+              "fresh",
+              "aging",
+              "stale",
+              "unknown"
+            ]
+          }
+        }
+      }
+    },
+    "demandSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observationWindowDays"
+      ],
+      "properties": {
+        "observationWindowDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
+        },
+        "externalAddressableDemand": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 160
+        }
+      }
+    },
+    "economicModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currencyCode",
+        "revenueModel",
+        "evidenceStatus"
+      ],
+      "properties": {
+        "currencyCode": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "revenueModel": {
+          "enum": [
+            "commission",
+            "transaction_fee",
+            "subscription",
+            "service_fee",
+            "margin",
+            "contracted_service",
+            "other",
+            "unknown"
+          ]
+        },
+        "evidenceStatus": {
+          "enum": [
+            "documented",
+            "declared",
+            "estimated",
+            "unknown"
+          ]
+        },
+        "expectedRevenueMinor": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$"
+        },
+        "variableCostMinor": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$"
+        },
+        "fixedCostMinor": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$"
+        },
+        "capitalRequiredMinor": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$"
+        },
+        "customerAcquisitionCostMinor": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)$"
+        },
+        "breakEvenVolume": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]{1,6})?$"
+        },
+        "operatingCapacity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "resourceRefs": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "operationalFeasibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "evidenceRefs"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "unknown",
+            "requires_review",
+            "feasible",
+            "infeasible"
+          ]
+        },
+        "evidenceRefs": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "resourceRequirements": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    },
+    "legalReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "ruleRefs",
+        "sourceRefs"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "unknown",
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "ruleRefs": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "sourceRefs": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "professionalReviewerRef": {
+          "type": "string",
+          "maxLength": 160
+        }
+      }
+    },
+    "riskProfile": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "successMetrics": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      }
+    },
+    "terminationConditions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    }
+  }
+}
