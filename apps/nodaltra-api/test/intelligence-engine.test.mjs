@@ -7,6 +7,8 @@ import {
   buildAgroLotDecisionContext,
   calculateAgroSaleEconomics,
   routeSpecialists,
+  createSpecialistTask,
+  validateSpecialistResult,
   transitionServiceLifecycle,
   measureForecastAccuracy,
   createM26OperationAssessmentRequest,
@@ -422,4 +424,66 @@ test("el resolver rechaza lectura sin operations.read antes de consultar la base
     { code: "PERMISSION_DENIED" }
   );
   assert.equal(queries, 0);
+});
+
+test("las tareas y resultados de especialistas no pueden escalar permisos ni contexto", () => {
+  const task = createSpecialistTask({
+    specialistId: "inventory_availability",
+    contextId: "ctx_example_lot",
+    factRefs: ["lot.quantity_available", "lot.quality_status"],
+    evidenceRefs: ["agro_lot_snapshot"],
+    authorizedPermissions: ["operations.read"],
+    maxToolCalls: 1,
+    maxRetries: 1
+  });
+  assert.deepEqual(task.allowedTools, ["operations.read"]);
+  assert.equal(task.executionEnabled, false);
+  const result = validateSpecialistResult({
+    schemaVersion: 1,
+    specialistId: "inventory_availability",
+    contextId: "ctx_example_lot",
+    status: "complete",
+    actionLevel: "L1",
+    summary: "El ledger registra 9,500 kg disponibles; falta verificar físicamente el lote.",
+    findings: [{
+      code: "AVAILABLE_QUANTITY_FROM_LEDGER",
+      statement: "La disponibilidad indicada procede del ledger y no de un conteo físico.",
+      factRefs: ["lot.quantity_available"],
+      evidenceRefs: ["agro_lot_snapshot"],
+      severity: "medium"
+    }],
+    usedTools: ["operations.read"],
+    missingInformation: ["Conteo físico de existencias."],
+    limitations: ["No existe verificación física independiente."],
+    generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task);
+  assert.equal(result.status, "complete");
+  assert.deepEqual(result.executableActions, []);
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L1", summary: "Hallazgo",
+    findings: [{
+      code: "OUT_OF_SCOPE", statement: "Acceso ajeno.",
+      factRefs: ["other_tenant.private_margin"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: ["operations.read"], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "SPECIALIST_EVIDENCE_OUT_OF_SCOPE" });
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L2", summary: "Preparar una venta",
+    findings: [{
+      code: "ACTION", statement: "Crear oferta.",
+      factRefs: ["lot.quantity_available"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: [], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "INVALID_ENUM" });
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L1", summary: "Hallazgo",
+    findings: [{
+      code: "ACTION", statement: "Aprobar norma.",
+      factRefs: ["lot.quantity_available"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: ["m26.rule.approve"], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "SPECIALIST_TOOL_PERMISSION_ESCALATION" });
 });
