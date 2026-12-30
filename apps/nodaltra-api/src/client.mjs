@@ -725,6 +725,150 @@ async function logout(){
 }
 
 root.addEventListener("submit",async event=>{
+
+ if(event.target.id==="supplier-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/suppliers",{method:"POST",body:JSON.stringify({
+    displayName:values.displayName,legalName:values.legalName||null,taxId:values.taxId||null,
+    email:values.email||null,phone:values.phone||null,
+    paymentTermsDays:Math.max(0,Math.min(365,Number(values.paymentTermsDays)||0)),
+    defaultCurrency:values.defaultCurrency||"MXN"
+   })});
+   toast("Proveedor registrado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="purchase-order-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const price=Number(values.unitPriceMxn),tax=Number(values.taxMxn||0);
+  if(!Number.isFinite(price)||price<0||price*100>Number.MAX_SAFE_INTEGER||
+     !Number.isFinite(tax)||tax<0||tax*100>Number.MAX_SAFE_INTEGER){
+   toast("Revisa el precio y el impuesto de la orden.",true);return;
+  }
+  const body={
+   supplierId:values.supplierId,currency:"MXN",expectedAt:values.expectedAt||null,notes:values.notes||null,
+   taxMinor:Math.round(tax*100),idempotencyKey:crypto.randomUUID(),
+   lines:[{name:values.lineName,quantity:values.quantity,purchaseUnit:values.purchaseUnit,
+    unitPriceMinor:Math.round(price*100),inventoryQuantityPerPurchaseUnit:"1"}]
+  };
+  try{
+   const result=await api("/api/economic/purchase-orders",{method:"POST",body:JSON.stringify(body)});
+   state.selectedPurchaseOrderId=result.purchaseOrder.purchaseOrderId;
+   toast("Borrador de compra guardado · "+result.purchaseOrder.orderNumber);
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="purchase-order-receive-form"){
+  event.preventDefault();
+  const form=event.target,values=new FormData(form),ids=values.getAll("purchaseOrderLineId");
+  const accepted=values.getAll("acceptedQuantity"),rejected=values.getAll("rejectedQuantity"),reasons=values.getAll("rejectionReason");
+  const lines=ids.map((purchaseOrderLineId,index)=>({
+   purchaseOrderLineId,
+   acceptedQuantity:String(accepted[index]||"0").trim(),
+   rejectedQuantity:String(rejected[index]||"0").trim(),
+   rejectionReason:String(reasons[index]||"").trim()||null
+  }));
+  try{
+   const result=await api("/api/economic/purchase-orders/"+encodeURIComponent(form.dataset.poId)+"/receive",{
+    method:"POST",body:JSON.stringify({idempotencyKey:crypto.randomUUID(),reference:values.get("reference")||null,lines})
+   });
+   toast(result.receipt?.replayed?"Esta recepción ya estaba registrada.":"Recepción guardada · "+result.receipt?.purchaseOrderStatus);
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="carrier-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/carriers",{method:"POST",body:JSON.stringify({
+    name:values.name,carrierType:values.carrierType,contactName:values.contactName||null,
+    phone:values.phone||null,email:values.email||null,serviceRegions:[]
+   })});
+   toast("Transportista registrado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="route-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/routes",{method:"POST",body:JSON.stringify({
+    routeCode:values.routeCode,carrierId:values.carrierId||null,
+    plannedStart:values.plannedStart?new Date(values.plannedStart).toISOString():null,
+    driverName:values.driverName||null,vehicleReference:values.vehicleReference||null
+   })});
+   toast("Ruta planificada. Agrega sus paradas antes de despacharla.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="route-stop-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  try{
+   await api("/api/economic/routes/"+encodeURIComponent(form.dataset.routeId)+"/stops",{
+    method:"POST",body:JSON.stringify({
+     sequence:Number(values.sequence),stopType:values.stopType,
+     address:{address:values.address,city:values.city,state:values.state||null,country:values.country||"México"},
+     contactName:values.contactName||null,contactPhone:values.contactPhone||null,
+     plannedArrival:values.plannedArrival?new Date(values.plannedArrival).toISOString():null
+    })
+   });
+   toast("Parada agregada a la ruta.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="shipment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   await api("/api/economic/shipments",{method:"POST",body:JSON.stringify({
+    sourceType:"manual",direction:"outbound",carrierId:values.carrierId||null,
+    recipientName:values.recipientName,address:{address:values.address,city:values.city,state:values.state||null,country:"México"},
+    trackingNumber:values.trackingNumber||null,
+    expectedDeliveryAt:values.expectedDeliveryAt?new Date(values.expectedDeliveryAt).toISOString():null,
+    idempotencyKey:crypto.randomUUID()
+   })});
+   toast("Envío creado en estado listo.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="payment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const amount=Number(values.amountMxn);
+  if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe debe ser mayor que cero.",true);return;}
+  try{
+   await api("/api/economic/payments",{method:"POST",body:JSON.stringify({
+    direction:values.direction,sourceType:"manual",amountMinor:Math.round(amount*100),
+    currency:"MXN",method:values.method,externalReference:values.externalReference||null,
+    notes:values.notes||null,idempotencyKey:crypto.randomUUID()
+   })});
+   toast("Registro de pago guardado como pendiente. No se movió dinero.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="reconciliation-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const amount=Number(values.statementAmountMxn);
+  if(!Number.isFinite(amount)||amount<0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe del estado de cuenta no es válido.",true);return;}
+  try{
+   const result=await api("/api/economic/reconciliations",{method:"POST",body:JSON.stringify({
+    source:values.source,statementReference:values.statementReference||null,currency:"MXN",
+    lines:[{statementAmountMinor:Math.round(amount*100),paymentId:values.paymentId||null}]
+   })});
+   const batch=result.reconciliation;
+   toast("Conciliación registrada · "+batch.matched+" coincidencias, "+batch.differences+" diferencias.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+
  if(event.target.matches(".agro-shipment-form")){
   event.preventDefault();
   const form=event.target,v=Object.fromEntries(new FormData(form).entries()),orderId=form.dataset.orderId;
@@ -973,6 +1117,53 @@ root.addEventListener("submit",async event=>{
 });
 
 root.addEventListener("click",async event=>{
+
+ const poOpen=event.target.closest("[data-po-open]");
+ if(poOpen){state.selectedPurchaseOrderId=poOpen.dataset.poOpen;await loadTab();return;}
+ const poTransition=event.target.closest("[data-po-transition]");
+ if(poTransition){
+  const action=poTransition.dataset.poTransition;
+  if(!["submit","approve","order","cancel"].includes(action)){toast("Transición de compra no permitida.",true);return;}
+  try{
+   await api("/api/economic/purchase-orders/"+encodeURIComponent(poTransition.dataset.poId)+"/"+action,{method:"POST",body:JSON.stringify({})});
+   toast("Estado de la orden actualizado · "+action+".");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const routeOpen=event.target.closest("[data-route-open]");
+ if(routeOpen){state.selectedRouteId=routeOpen.dataset.routeOpen;await loadTab();return;}
+ const routeDispatch=event.target.closest("[data-route-dispatch]");
+ if(routeDispatch){
+  try{await api("/api/economic/routes/"+encodeURIComponent(routeDispatch.dataset.routeDispatch)+"/dispatch",{method:"POST",body:JSON.stringify({})});toast("Ruta despachada.");await loadTab();}
+  catch(error){toast(error.message,true);}
+  return;
+ }
+ const stopStatus=event.target.closest("[data-stop-status]");
+ if(stopStatus){
+  try{
+   await api("/api/economic/routes/"+encodeURIComponent(stopStatus.dataset.routeId)+"/stops/"+encodeURIComponent(stopStatus.dataset.stopId)+"/status",{method:"POST",body:JSON.stringify({status:stopStatus.dataset.stopStatus})});
+   toast("Parada actualizada · "+stopStatus.dataset.stopStatus+".");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const shipmentStatusButton=event.target.closest("[data-shipment-status]");
+ if(shipmentStatusButton){
+  try{
+   await api("/api/economic/shipments/"+encodeURIComponent(shipmentStatusButton.dataset.shipmentId)+"/status",{method:"POST",body:JSON.stringify({status:shipmentStatusButton.dataset.shipmentStatus})});
+   toast("Estado del envío actualizado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const paymentStatusButton=event.target.closest("[data-payment-status]");
+ if(paymentStatusButton){
+  try{
+   await api("/api/economic/payments/"+encodeURIComponent(paymentStatusButton.dataset.paymentId)+"/status",{method:"POST",body:JSON.stringify({status:paymentStatusButton.dataset.paymentStatus})});
+   toast(paymentStatusButton.dataset.paymentStatus==="settled"?"Liquidación registrada manualmente.":"Estado del pago actualizado.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+
  const recoveryAction=event.target.closest("[data-action]")?.dataset.action;
  if(recoveryAction==="forgot-password"){
   const email=$("#login-form")?.elements.email?.value||"";
