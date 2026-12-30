@@ -1,0 +1,311 @@
+name: NODALTRA isolated staging
+
+on:
+  push:
+    branches:
+      - feat/nodaltra-field-evidence-integration-20261228
+      - release/nodaltra-producer-integration-20261229
+    paths:
+      - "apps/nodaltra-api/**"
+      - "packages/nodaltra-postgres-command-ledger/**"
+      - "packages/nodaltra-producer-evidence/**"
+      - "packages/nodaltra-problem-resolution/**"
+      - ".github/workflows/nodaltra-staging.yml"
+  workflow_dispatch:
+    inputs:
+      confirm_staging:
+        description: "Confirm the isolated staging deployment and staging database migrations."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-staging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify staging build and database contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodaltra_ci_password
+          POSTGRES_DB: nodaltra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodaltra_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+      NODALTRA_STAGING_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+      CLOUDFLARE_STAGING_HYPERDRIVE_ID: "22222222222242228222222222222222"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install API dependencies
+        working-directory: apps/nodaltra-api
+        run: npm install --no-audit --no-fund
+      - name: API tests and standard build
+        working-directory: apps/nodaltra-api
+        run: |
+          npm test
+          npm run build
+      - name: Build the isolated staging Worker configuration
+        working-directory: apps/nodaltra-api
+        run: ./node_modules/.bin/cf build --mode staging
+      - name: Contract and domain tests
+        run: |
+          npm --prefix packages/nodaltra-business-models run check
+          npm --prefix packages/nodaltra-producer-evidence run check
+          npm --prefix packages/nodaltra-problem-resolution run check
+      - name: PostgreSQL ledger, preflight and RLS integration
+        run: |
+          npm --prefix packages/nodaltra-postgres-command-ledger install --no-save --no-package-lock pg@8.16.3
+          npm --prefix packages/nodaltra-postgres-command-ledger run check
+      - name: Install backup verification tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
+          age_version="1.4.0"
+          age_archive="$RUNNER_TEMP/age-v${age_version}-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/FiloSottile/age/releases/download/v${age_version}/age-v${age_version}-linux-amd64.tar.gz" -o "$age_archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $age_archive" | sha256sum --check
+          tar -xzf "$age_archive" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/age/age" && test -x "$RUNNER_TEMP/age/age-keygen"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          sudo install -m 0755 "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/age-keygen
+          age --version | grep -F "v${age_version}"
+      - name: Verify staging-specific backup and restore scripts
+        working-directory: apps/nodaltra-api
+        run: |
+          npm run backup:staging:check
+          npm run backup:staging:test
+
+  staging:
+    name: Preflight, backup and deploy staging only
+    needs: verify
+    if: ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-staging]'))) && (github.ref == 'refs/heads/feat/nodaltra-field-evidence-integration-20261228' || github.ref == 'refs/heads/release/nodaltra-producer-integration-20261229')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      NODALTRA_DEPLOY_TARGET: staging
+      SUPABASE_URL: https://xsiwxnjrfnnlujgfctsn.supabase.co
+      APP_ORIGIN: https://nodaltra-api-staging.nodaltra-mx.workers.dev
+      CLOUDFLARE_HYPERDRIVE_CA_CERTIFICATE_ID: 8ea880d2-8c18-45b4-bd49-ee83160a3d15
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+    steps:
+      - name: Check staging environment prerequisites without exposing values
+        id: prerequisites
+        shell: bash
+        run: |
+          missing=()
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_PUBLISHABLE_KEY SUPABASE_STAGING_MIGRATION_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Staging deployment skipped"
+              echo "No database, Worker or production resource was changed."
+              echo "Configure these names in GitHub Settings → Environments → staging:"
+              for name in "${missing[@]}"; do echo "- \`$name\`"; done
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.prerequisites.outputs.configured == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.prerequisites.outputs.configured == 'true'
+        with:
+          node-version: "22.23.0"
+      - name: Install pinned API and migration dependencies
+        if: steps.prerequisites.outputs.configured == 'true'
+        run: |
+          npm --prefix apps/nodaltra-api install --no-audit --no-fund
+          npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+      - name: Validate staging project URLs and deployment target
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        run: |
+          node --input-type=module <<'NODE'
+          const expectedRef = "xsiwxnjrfnnlujgfctsn";
+          for (const name of ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]) {
+            const raw = process.env[name];
+            let uri;
+            try { uri = new URL(raw); } catch { throw new Error(name + " no es una URI PostgreSQL válida."); }
+            const user = decodeURIComponent(uri.username);
+            const host = uri.hostname.toLowerCase();
+            const directHost = host === "db." + expectedRef + ".supabase.co";
+            const poolerHost = host.endsWith(".pooler.supabase.com");
+            const correctUser = directHost ? user === "postgres" : user === "postgres." + expectedRef;
+            const validPort = uri.port === "5432";
+            const validDatabase = uri.pathname === "/postgres";
+            const sslmode = (uri.searchParams.get("sslmode") || "").toLowerCase();
+            if (!["postgres:", "postgresql:"].includes(uri.protocol) || !(directHost || poolerHost) || !correctUser || !validPort || !validDatabase || !["require", "verify-ca", "verify-full"].includes(sslmode)) {
+              throw new Error(name + " no apunta al proyecto nodaltra-staging mediante TLS y puerto 5432. No se ejecutará ninguna migración.");
+            }
+          }
+          NODE
+      - name: Configure verified Supabase TLS for staging PostgreSQL
+        if: steps.prerequisites.outputs.configured == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ca_file="$GITHUB_WORKSPACE/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
+          expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
+          actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$actual_fingerprint" != "$expected_fingerprint" ]]; then
+            echo "Supabase CA certificate fingerprint mismatch; database access is blocked." >&2
+            exit 1
+          fi
+          openssl x509 -in "$ca_file" -noout -checkend 86400 >/dev/null
+          openssl x509 -in "$ca_file" -noout -serial | grep -Fq "6CBC4CA1DEB63F692D0A2024C67289C2D13D54F6"
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const entries = [
+            ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "NODALTRA_MIGRATION_DATABASE_URL"],
+            ["SUPABASE_STAGING_BACKUP_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]
+          ];
+          const lines = [];
+          for (const [source, target] of entries) {
+            const raw = process.env[source];
+            if (!raw) throw new Error("Missing " + source + "; no migration or backup was attempted.");
+            const uri = new URL(raw);
+            uri.searchParams.set("sslmode", "verify-full");
+            uri.searchParams.set("sslrootcert", caFile);
+            const verifiedUri = uri.toString();
+            process.stdout.write("::add-mask::" + verifiedUri + "\n");
+            lines.push(target + "=" + verifiedUri);
+          }
+          appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+          NODE
+      - name: Install PostgreSQL and age tools
+        if: steps.prerequisites.outputs.configured == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
+          age_version="1.4.0"
+          age_archive="$RUNNER_TEMP/age-v${age_version}-linux-amd64.tar.gz"
+          curl -fsSL "https://github.com/FiloSottile/age/releases/download/v${age_version}/age-v${age_version}-linux-amd64.tar.gz" -o "$age_archive"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $age_archive" | sha256sum --check
+          tar -xzf "$age_archive" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/age/age" && test -x "$RUNNER_TEMP/age/age-keygen"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          sudo install -m 0755 "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/age-keygen
+          age --version | grep -F "v${age_version}"
+      - name: Run read-only staging migration preflight
+        if: steps.prerequisites.outputs.configured == 'true'
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Create encrypted staging-only backup
+        id: backup
+        if: steps.prerequisites.outputs.configured == 'true'
+        env:
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+          NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
+        run: |
+          set -euo pipefail
+          smoke_file="$RUNNER_TEMP/nodaltra-age-recipient-smoke.age"
+          printf 'NODALTRA staging age recipient compatibility check' | age --recipient "$NODALTRA_STAGING_BACKUP_AGE_RECIPIENT" --output "$smoke_file"
+          test -s "$smoke_file"
+          rm -f "$smoke_file"
+          bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+      - name: Generate one-run staging runtime password
+        if: steps.prerequisites.outputs.configured == 'true'
+        id: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(48).toString("base64url"))')"
+          echo "::add-mask::$password"
+          echo "password=$password" >> "$GITHUB_OUTPUT"
+      - name: Bootstrap a dedicated staging login role
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/bootstrap-staging-runtime-role.mjs
+      - name: Apply reconciled migrations to staging only
+        if: steps.prerequisites.outputs.configured == 'true'
+        env:
+          NODALTRA_APP_DB_ROLE: nodaltra_app
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
+      - name: Confirm migration plan is clear after apply
+        if: steps.prerequisites.outputs.configured == 'true'
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Verify staging runtime identity, migration ledger and RLS
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/verify-staging-runtime.mjs
+      - name: Create or reconcile the staging-only Hyperdrive
+        if: steps.prerequisites.outputs.configured == 'true'
+        id: hyperdrive
+        working-directory: apps/nodaltra-api
+        env:
+          NODALTRA_STAGING_RUNTIME_PASSWORD: ${{ steps.runtime.outputs.password }}
+        run: node scripts/provision-staging-hyperdrive.mjs
+      - name: Build and deploy the staging Worker
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          CLOUDFLARE_STAGING_HYPERDRIVE_ID: ${{ steps.hyperdrive.outputs.hyperdrive_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from "node:fs";
+          const value = process.env.SUPABASE_PUBLISHABLE_KEY;
+          if (!value?.startsWith("sb_publishable_")) throw new Error("La clave pública de staging no es válida.");
+          writeFileSync(process.env.RUNNER_TEMP + "/nodaltra-staging-secrets.env", "SUPABASE_PUBLISHABLE_KEY=" + JSON.stringify(value) + "\n", { mode: 0o600 });
+          NODE
+          npm run check:deploy
+          ./node_modules/.bin/cf build --mode staging
+          ./node_modules/.bin/cf deploy --mode staging --force --secrets-file "$RUNNER_TEMP/nodaltra-staging-secrets.env" --message "NODALTRA staging ${{ github.sha }}"
+      - name: Verify the staging Worker and PostgreSQL readiness
+        if: steps.prerequisites.outputs.configured == 'true'
+        working-directory: apps/nodaltra-api
+        env:
+          WORKER_URL: https://nodaltra-api-staging.nodaltra-mx.workers.dev
+        run: node scripts/smoke-test-deployment.mjs
+      - name: Upload encrypted staging backup and manifest
+        if: always() && steps.prerequisites.outputs.configured == 'true' && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nodaltra-staging-postgres-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nodaltra-staging-backup/*.dump.age
+            ${{ runner.temp }}/nodaltra-staging-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 14

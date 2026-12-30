@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/contracts/evidence-item-v1.schema.json",
+  "title": "NODALTRA Evidence Item v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion","evidenceType","source","claim","verificationStatus","confidence","retrievedAt"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "evidenceType": { "enum": ["direct_testimony","multiple_testimonies","organization_statement","journalistic_report","public_document","official_dataset","field_observation","sensor_observation","calculated_indicator","third_party"] },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["publisher","title"],
+      "properties": {
+        "publisher": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "url": { "type": "string", "format": "uri", "maxLength": 2048 },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "eventDate": { "type": "string", "format": "date" },
+        "sourceIdentifier": { "type": "string", "maxLength": 180 }
+      }
+    },
+    "claim": {
+      "type": "object", "additionalProperties": false,
+      "required": ["domain","summary"],
+      "properties": {
+        "domain": { "enum": ["production","commercial","financial","water_climate","plant_health","animal_health","logistics","security","labor_social","regulatory","institutional","other"] },
+        "issueCode": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "stateCode": { "type": "string", "pattern": "^MX-[A-Z]{3}$" },
+        "municipality": { "type": "string", "maxLength": 120 },
+        "product": { "type": "string", "maxLength": 120 },
+        "participantRole": { "type": "string", "maxLength": 80 },
+        "impactValue": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,6})?$" },
+        "impactUnit": { "type": "string", "maxLength": 40 },
+        "currencyCode": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+    "verificationStatus": { "enum": ["reported","corroborated","contradicted","insufficient"] },
+    "confidence": { "enum": ["high","medium","low"] },
+    "retrievedAt": { "type": "string", "format": "date-time" },
+    "excerpt": { "type": "string", "maxLength": 300, "description": "Extracto literal breve; máximo 25 palabras por fuente." },
+    "independentSourceRefs": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
+    "limitations": { "type": "string", "maxLength": 1500 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "evidenceType": { "enum": ["journalistic_report","public_document","official_dataset"] } }, "required": ["evidenceType"] },
+      "then": { "properties": { "source": { "required": ["url","publishedAt"] } } }
+    }
+  ]
+}

@@ -1,4 +1,8 @@
-import "./styles.css";
+if (location.pathname === "/campo" || location.pathname.startsWith("/campo/")) {
+  await import("./field.mjs");
+} else {
+  await import("./styles.css");
+
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
@@ -1041,3 +1045,4 @@ async function start(){
 }
 root.addEventListener("click",event=>{if(event.target.closest('[data-action="retry"]'))start();});
 void start();
+}
