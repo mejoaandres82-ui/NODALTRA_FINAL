@@ -78,7 +78,7 @@ const context = (overrides = {}) => ({
     status: "ALLOW",
     evaluatedAt: "2026-12-30T12:00:00Z",
     rulesetVersion: "mx-agro-2026.12",
-    ruleRefs: [{ ruleId: "storage_authorization", version: 1, status: "active", sourceIds: ["law_source"] }],
+    ruleRefs: [{ ruleId: "storage_authorization", version: 1, status: "approved", sourceIds: ["law_source"] }],
     missingFacts: [],
     blockingIssues: [],
     conditionsOutstanding: [],
