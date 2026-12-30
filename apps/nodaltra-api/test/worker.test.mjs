@@ -398,3 +398,43 @@ test("las rutas de restaurante, cocina, pedidos y menú QR responden 404 antes d
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
 });
+
+test("MFA factor status requires an authenticated session", async () => {
+  const response = await requestWithTestRateLimits("/api/auth/mfa/status", {}, {});
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
+});
+
+test("MFA enrollment mutations use the independent session rate limiter before authentication", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/auth/mfa/enroll", {
+    method: "POST",
+    headers: {
+      origin: "https://app.example.com",
+      "content-type": "application/json",
+      "cf-connecting-ip": "203.0.113.92"
+    },
+    body: JSON.stringify({ friendlyName: "Autenticador principal" })
+  }, {
+    APP_ORIGIN: "https://app.example.com",
+    AUTH_SESSION_LIMITER: {
+      limit: async ({ key }) => { keys.push(key); return { success: false }; }
+    }
+  });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["auth-session:203.0.113.92"]);
+  assert.equal((await response.json()).error, "RATE_LIMITED");
+});
+
+test("MFA challenge and unenroll routes enforce Origin before touching identity", async () => {
+  const response = await requestWithTestRateLimits("/api/auth/mfa/verify", {
+    method: "POST",
+    headers: {
+      origin: "https://attacker.invalid",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ factorId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", code: "123456", purpose: "challenge" })
+  }, { APP_ORIGIN: "https://app.example.com" });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "ORIGIN_REJECTED");
+});

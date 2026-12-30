@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 const RESOURCE_TYPES = new Set([
   "purchase-order","shipment","route","problem-case","membership","role",
-  "assignment","supplier","payment","b2b-order","problem-intervention","audit-log"
+  "assignment","supplier","payment","b2b-order","problem-intervention","audit-log","platform","catalog","field-intake","producer-signal","agro-record","mfa-factor","device"
 ]);
 const DECISIONS = new Set(["allow","deny"]);
 const ACTION = /^[a-z][a-z0-9_.-]{1,95}$/;

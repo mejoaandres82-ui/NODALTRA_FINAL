@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templates.mjs";
+
+const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+
+const EXPECTED = {
+  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read"],
+  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read"],
+  operator: ["operations.read","operations.manage"],
+  viewer: ["operations.read"],
+  procurement_clerk: ["procurement.assigned.read"],
+  procurement_preparer: ["procurement.read","procurement.order.create","procurement.order.submit"],
+  procurement_approver: ["procurement.assigned.read","procurement.order.approve"],
+  logistics_dispatcher: ["logistics.assigned.read"],
+  carrier_driver: ["logistics.assigned.read"],
+  field_advisor: ["field.assigned.read"],
+  quality_inspector: ["field.assigned.read"],
+  case_owner: ["field.assigned.read"],
+  auditor_readonly: ["security.audit.read"]
+};
+
+test("the complete system role catalog matches the approved least-privilege matrix v4", () => {
+  assert.equal(ROLE_TEMPLATE_VERSION, 4);
+  const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
+  assert.deepEqual([...actual.keys()].sort(), Object.keys(EXPECTED).sort());
+  for (const [roleCode, expected] of Object.entries(EXPECTED)) {
+    assert.deepEqual([...actual.get(roleCode).permissions].sort(), [...expected].sort(), roleCode + " permission matrix drift");
+  }
+});
+
+test("assigned-only job profiles cannot cross procurement, logistics, finance or operations boundaries", () => {
+  const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, new Set(role.permissions)]));
+  const groups = {
+    procurement_clerk: ["procurement.assigned.read"],
+    procurement_approver: ["procurement.assigned.read","procurement.order.approve"],
+    logistics_dispatcher: ["logistics.assigned.read"],
+    carrier_driver: ["logistics.assigned.read"],
+    field_advisor: ["field.assigned.read"],
+    quality_inspector: ["field.assigned.read"],
+    case_owner: ["field.assigned.read"],
+    auditor_readonly: ["security.audit.read"]
+  };
+  for (const [code, permissions] of Object.entries(groups)) {
+    assert.deepEqual([...actual.get(code)].sort(), [...permissions].sort());
+    for (const denied of ["finance.read","finance.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","operations.read","operations.manage","team.manage","security.assignments.manage"]) {
+      if (!permissions.includes(denied)) assert.equal(actual.get(code).has(denied), false, code + " must not receive " + denied);
+    }
+  }
+});
+
+test("server APIs, navigation and UI actions are guarded by the same granular permissions", async () => {
+  const [economic,assignments,client] = await Promise.all([
+    read("../src/economic-network.mjs"),
+    read("../src/resource-assignments.mjs"),
+    read("../src/client.mjs")
+  ]);
+  assert.match(economic, /procurement\.order\.create/);
+  assert.match(economic, /procurement\.order\.submit/);
+  assert.match(economic, /procurement\.order\.approve/);
+  assert.match(economic, /PURCHASE_ORDER_NOT_ASSIGNED/);
+  assert.match(economic, /MAKER_CHECKER_VIOLATION/);
+  assert.match(assignments, /security\.assignments\.manage/);
+  assert.match(assignments, /nodaltra_membership_has_permission/);
+  assert.match(client, /canCreateOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|state\.scope\.permissions\.includes\("procurement\.order\.create"\)/);
+  assert.match(client, /canApproveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|state\.scope\.permissions\.includes\("procurement\.order\.approve"\)/);
+  assert.match(client, /security-mfa/);
+});

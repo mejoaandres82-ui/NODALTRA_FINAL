@@ -307,3 +307,27 @@ input::placeholder,textarea::placeholder{color:#6f8877}input:focus,select:focus,
 .optional-module-choice small{margin-top:4px;color:#a49a95;font-size:9px;line-height:1.4}
 .optional-module-choice>i{flex:0 0 auto;color:#a9d28f;font-size:8px;font-style:normal;text-transform:uppercase;letter-spacing:.08em}
 @media(max-width:700px){.optional-module-grid{grid-template-columns:1fr}}
+
+/* Multi-factor authentication surfaces. Keep enrollment secrets readable only while their one-time screen is active. */
+.mfa-card{width:min(100%,460px);max-height:min(92vh,900px);overflow:auto;padding:clamp(20px,3vw,34px);border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);box-shadow:var(--surface-shadow)}
+.mfa-card h2{color:var(--ink)}
+.mfa-card>p{color:var(--muted);line-height:1.55}
+.mfa-card label{color:var(--muted)}
+.mfa-card input,.mfa-card select{background:var(--panel2);border-color:var(--line);color:var(--ink)}
+.mfa-qr{display:block;width:min(100%,230px);height:auto;aspect-ratio:1;margin:18px auto;padding:12px;border-radius:12px;background:#fff;object-fit:contain}
+.mfa-secret{display:grid;gap:8px;margin:16px 0;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.mfa-secret code{font-size:12px;line-height:1.6;overflow-wrap:anywhere;user-select:all;color:var(--ink)}
+.mfa-panel{margin-bottom:14px}
+.mfa-panel>h2{margin:6px 0 9px}
+.mfa-add-form{display:grid;gap:10px;margin-top:12px}
+.mfa-pending{display:grid;gap:8px;margin:14px 0}
+.mfa-pending .ops-row{background:var(--panel2)}
+.mfa-card button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:760px){
+ .auth-layout{grid-template-columns:1fr}
+ .auth-aside{min-height:230px;padding:24px}
+ .auth-copy{margin:22px 0 14px}
+ .auth-copy h1{font-size:38px}
+ .auth-main{padding:18px}
+ .mfa-card{max-height:none}
+}

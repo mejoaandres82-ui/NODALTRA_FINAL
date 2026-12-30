@@ -76,10 +76,206 @@ export async function verifyAccessToken(token, env) {
 
 /** Optionally require a verified Supabase MFA session for high-risk mutations. */
 export function assertHighRiskAal2(identity, env = {}) {
-  if (env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "true") return;
+  if (env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "false") return;
   if (identity?.assuranceLevel !== "aal2") {
     throw new AuthError("MFA_STEP_UP_REQUIRED", "Confirma un segundo factor de autenticación para completar esta acción.", 403);
   }
+}
+
+
+export function normalizeMfaFactors(value) {
+  const source = Array.isArray(value) ? value : Array.isArray(value?.factors) ? value.factors : Array.isArray(value?.all) ? value.all : [];
+  return source.filter(factor => factor && typeof factor.id === "string" && ["totp", "phone"].includes(factor.factor_type))
+    .map(factor => ({
+      id: factor.id,
+      factorType: factor.factor_type,
+      status: factor.status === "verified" ? "verified" : "unverified",
+      friendlyName: typeof factor.friendly_name === "string" ? factor.friendly_name.slice(0, 64) : (factor.factor_type === "phone" && typeof factor.phone === "string" ? factor.phone.slice(0, 40) : "Autenticador"),
+      createdAt: typeof factor.created_at === "string" ? factor.created_at : null
+    }));
+}
+
+export function validateMfaCode(code) {
+  return typeof code === "string" && /^\d{6}$/.test(code.trim());
+}
+
+export async function mfaProviderRequest(env, accessToken, path, { method = "GET", body } = {}) {
+  getJwks(env);
+  if (typeof accessToken !== "string" || accessToken.length < 40 || accessToken.length > 8192) {
+    throw new AuthError("AUTHENTICATION_REQUIRED", "Inicia sesión para administrar la autenticación multifactor.", 401);
+  }
+  const factorId = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+  const expectedMethod = path === "/user" ? "GET"
+    : path === "/factors" ? "POST"
+    : new RegExp("^/factors/" + factorId + "/(?:challenge|verify)$","i").test(path) ? "POST"
+    : new RegExp("^/factors/" + factorId + "$","i").test(path) ? "DELETE"
+    : null;
+  if (!expectedMethod || method !== expectedMethod || path.includes("..") || path.includes("?")) {
+    throw new AuthError("MFA_REQUEST_INVALID", "La operación MFA solicitada no es válida.", 400);
+  }
+  let response;
+  try {
+    response = await fetch(authBase(env) + path, {
+      method,
+      headers: {
+        apikey: env.SUPABASE_PUBLISHABLE_KEY,
+        authorization: "Bearer " + accessToken,
+        "content-type": "application/json"
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+  } catch {
+    throw new AuthError("AUTH_PROVIDER_UNAVAILABLE", "No se pudo conectar con el servicio de autenticación. Intenta nuevamente.", 503);
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 429) throw new AuthError("AUTH_RATE_LIMITED", "Demasiados intentos. Espera antes de volver a intentarlo.", 429);
+    if (response.status === 401) throw new AuthError("MFA_SESSION_INVALID", "La sesión de autenticación expiró. Inicia sesión nuevamente.", 401);
+    if (response.status === 403) throw new AuthError("MFA_STEP_UP_REQUIRED", "Verifica tu segundo factor antes de cambiar los autenticadores.", 403);
+    if (response.status === 404) throw new AuthError("MFA_FACTOR_NOT_FOUND", "El autenticador ya no existe o no pertenece a esta cuenta.", 404);
+    if (response.status === 400 || response.status === 422) {
+      throw new AuthError(method === "POST" && path.endsWith("/verify") ? "MFA_CODE_INVALID" : "MFA_REQUEST_REJECTED",
+        method === "POST" && path.endsWith("/verify")
+          ? "El código no es válido o venció. Comprueba tu app autenticadora e inténtalo otra vez."
+          : "Supabase rechazó la operación de autenticación multifactor.", 422);
+    }
+    throw new AuthError("AUTH_PROVIDER_ERROR", "El proveedor de identidad no pudo completar la operación MFA.", 503);
+  }
+  return result;
+}
+
+export async function readMfaFactors(env, accessToken) {
+  // GoTrue exposes the authenticated user's factors through GET /user;
+  // supabase-js listFactors() derives its all/totp collections from user.factors.
+  const response = await mfaProviderRequest(env, accessToken, "/user");
+  return normalizeMfaFactors(response);
+}
+
+export async function getMfaStatus(context, env) {
+  const identity = await requireUser(context, env);
+  const token = readAccessToken(context.req.raw);
+  const factors = await readMfaFactors(env, token);
+  const verified = factors.filter(factor => factor.status === "verified");
+  return {
+    assuranceLevel: identity.assuranceLevel,
+    factors,
+    verifiedFactorCount: verified.length,
+    unverifiedFactorCount: factors.length - verified.length,
+    needsChallenge: verified.length > 0 && identity.assuranceLevel !== "aal2",
+    requiresAal2ForSensitiveActions: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false",
+    requiresEnrollment: env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false" && verified.length === 0,
+    maxFactors: 2
+  };
+}
+
+export async function beginMfaEnrollment(context, env, friendlyName) {
+  const identity = await requireUser(context, env);
+  const token = readAccessToken(context.req.raw);
+  const factors = await readMfaFactors(env, token);
+  if (factors.some(factor => factor.status === "unverified")) {
+    throw new AuthError("MFA_PENDING_ENROLLMENT", "Termina o elimina el enrolamiento pendiente antes de iniciar otro.", 409);
+  }
+  if (factors.length >= 2) {
+    throw new AuthError("MFA_FACTOR_LIMIT", "Mantén como máximo dos autenticadores: uno principal y otro de respaldo.", 409);
+  }
+  if (factors.some(factor => factor.status === "verified") && identity.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_STEP_UP_REQUIRED", "Verifica tu autenticador actual antes de agregar otro.", 403);
+  }
+  const label = typeof friendlyName === "string" ? friendlyName.trim().replace(/\s+/g, " ") : "";
+  if (!label || label.length > 64) {
+    throw new AuthError("MFA_FRIENDLY_NAME_INVALID", "Escribe un nombre de hasta 64 caracteres para reconocer este dispositivo.", 422);
+  }
+  const result = await mfaProviderRequest(env, token, "/factors", {
+    method: "POST",
+    body: { factor_type: "totp", friendly_name: label }
+  });
+  if (typeof result.id !== "string" || !result.totp ||
+      typeof result.totp.qr_code !== "string" || typeof result.totp.secret !== "string") {
+    throw new AuthError("AUTH_PROVIDER_ERROR", "Supabase no devolvió los datos del autenticador TOTP.", 503);
+  }
+  return {
+    factor: {
+      id: result.id,
+      factorType: "totp",
+      friendlyName: label,
+      status: "unverified",
+      qrCode: result.totp.qr_code,
+      secret: result.totp.secret,
+      uri: typeof result.totp.uri === "string" ? result.totp.uri : null
+    }
+  };
+}
+
+export async function verifyMfaFactor(context, env, { factorId, code, purpose = "challenge" }) {
+  const identity = await requireUser(context, env);
+  const token = readAccessToken(context.req.raw);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(factorId || "")) {
+    throw new AuthError("MFA_FACTOR_INVALID", "El autenticador seleccionado no es válido.", 422);
+  }
+  if (!validateMfaCode(code)) {
+    throw new AuthError("MFA_CODE_INVALID", "Escribe los seis dígitos de tu app autenticadora.", 422);
+  }
+  if (!["challenge", "enroll"].includes(purpose)) {
+    throw new AuthError("MFA_PURPOSE_INVALID", "La finalidad de verificación no es válida.", 422);
+  }
+  const factors = await readMfaFactors(env, token);
+  const factor = factors.find(item => item.id === factorId);
+  if (!factor || (purpose === "challenge" && factor.status !== "verified") ||
+      (purpose === "enroll" && factor.status !== "unverified")) {
+    throw new AuthError("MFA_FACTOR_NOT_AVAILABLE", "El autenticador ya no está disponible para este paso.", 409);
+  }
+  if (purpose === "enroll" && factors.some(item => item.status === "verified") && identity.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_STEP_UP_REQUIRED", "Verifica tu autenticador actual antes de agregar otro.", 403);
+  }
+  const challenge = await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/challenge", {
+    method: "POST",
+    body: {}
+  });
+  if (typeof challenge.id !== "string") {
+    throw new AuthError("AUTH_PROVIDER_ERROR", "Supabase no generó un desafío de autenticación válido.", 503);
+  }
+  const verified = await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/verify", {
+    method: "POST",
+    body: { challenge_id: challenge.id, code: code.trim() }
+  });
+  const accessToken = verified.access_token || verified.session?.access_token;
+  const refreshToken = verified.refresh_token || verified.session?.refresh_token;
+  if (typeof accessToken !== "string" || typeof refreshToken !== "string") {
+    throw new AuthError("AUTH_PROVIDER_ERROR", "La verificación no devolvió una sesión renovada.", 503);
+  }
+  const upgradedIdentity = await verifyAccessToken(accessToken, env);
+  if (upgradedIdentity.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_UPGRADE_FAILED", "El proveedor no confirmó el nivel de autenticación AAL2.", 503);
+  }
+  const age = Math.min(ACCESS_MAX_AGE, Math.max(60, Number(verified.expires_in) || ACCESS_MAX_AGE));
+  appendCookie(context, ACCESS_COOKIE, accessToken, age);
+  appendCookie(context, REFRESH_COOKIE, refreshToken, REFRESH_MAX_AGE);
+  return { ok: true, assuranceLevel: "aal2", factorId };
+}
+
+export async function unenrollMfaFactor(context, env, factorId) {
+  const identity = await requireUser(context, env);
+  const token = readAccessToken(context.req.raw);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(factorId || "")) {
+    throw new AuthError("MFA_FACTOR_INVALID", "El autenticador seleccionado no es válido.", 422);
+  }
+  const factors = await readMfaFactors(env, token);
+  const factor = factors.find(item => item.id === factorId);
+  if (!factor) throw new AuthError("MFA_FACTOR_NOT_FOUND", "El autenticador no pertenece a esta cuenta.", 404);
+  const verifiedCount = factors.filter(item => item.status === "verified").length;
+  if (factor.status === "verified" && identity.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_STEP_UP_REQUIRED", "Verifica tu segundo factor antes de retirar un autenticador.", 403);
+  }
+  if (factor.status === "verified" && verifiedCount <= 1 && env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false") {
+    throw new AuthError("MFA_BACKUP_REQUIRED", "Registra y verifica un segundo autenticador antes de retirar el último factor.", 409);
+  }
+  await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId), { method: "DELETE" });
+  if (factor.status === "verified") {
+    // Discard the AAL2 cookie after changing the factor set; sign in again against the new factor state.
+    await logout(context, env, token, null);
+    return { ok: true, signedOut: true };
+  }
+  return { ok: true, signedOut: false };
 }
 
 async function authRequest(env, path, body, accessToken = null) {
