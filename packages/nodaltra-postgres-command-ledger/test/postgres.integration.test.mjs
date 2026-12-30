@@ -66,6 +66,28 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       anon_read:false,authenticated_insert:false,app_read:true,app_insert:true,
       app_update:false,app_delete:false,app_allocation_insert:true,app_allocation_update:false
     },'Agro cost ledger tables are private, tenant-scoped and append-only for runtime');
+    const agroInputPrivileges=await admin.query(`
+      SELECT
+        has_table_privilege('anon','public.nodaltra_agro_input_items','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_input_movements','INSERT') AS authenticated_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_items','SELECT') AS item_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_items','INSERT') AS item_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_items','UPDATE') AS item_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_items','DELETE') AS item_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_lots','INSERT') AS lot_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_lots','UPDATE') AS lot_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_movements','INSERT') AS movement_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_movements','UPDATE') AS movement_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_movements','DELETE') AS movement_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_lot_status_events','INSERT') AS status_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_input_lot_status_events','UPDATE') AS status_update
+    `);
+    assert.deepEqual(agroInputPrivileges.rows[0],{
+      anon_read:false,authenticated_insert:false,item_read:true,item_insert:true,item_update:true,item_delete:false,
+      lot_insert:true,lot_update:false,movement_insert:true,movement_update:false,movement_delete:false,
+      status_insert:true,status_update:false
+    },'Agro input catalogue has controlled updates while lots, movements and status events are append-only');
+
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
     const agroEventPrivileges = await admin.query(`
@@ -120,9 +142,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const assignmentRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations']]
+      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events']]
     );
-    assert.equal(assignmentRls.rowCount,7,'all assignment, security audit and Agro cost ledger tables exist');
+    assert.equal(assignmentRls.rowCount,11,'all assignment, security audit, cost ledger and Agro input inventory tables exist');
     for(const row of assignmentRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
@@ -255,7 +277,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -413,6 +435,20 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       code:'agro_cost_recorder',
       permissions:['agro.cost.capture','agro.cost.read']
     },'Agro cost recorder can read and capture but cannot allocate or reverse');
+
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a','66666666-6666-4666-8666-666666666666','agro_input_storekeeper','Almacenista de insumos Agro',true,6),('tenant-a','77777777-7777-4777-8777-777777777777','agro_input_controller','Controlador de almacén Agro',true,6)");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','66666666-6666-4666-8666-666666666666','agro.inventory.read'),('tenant-a','66666666-6666-4666-8666-666666666666','agro.inventory.receive'),('tenant-a','66666666-6666-4666-8666-666666666666','agro.inventory.issue'),('tenant-a','66666666-6666-4666-8666-666666666666','agro.cost.capture'),('tenant-a','77777777-7777-4777-8777-777777777777','agro.inventory.read'),('tenant-a','77777777-7777-4777-8777-777777777777','agro.inventory.item.manage'),('tenant-a','77777777-7777-4777-8777-777777777777','agro.inventory.adjust'),('tenant-a','77777777-7777-4777-8777-777777777777','agro.inventory.quarantine')");
+    const agroInputRoles=await admin.query(`
+      SELECT r.code,array_agg(p.permission_code ORDER BY p.permission_code) AS permissions
+      FROM public.nodaltra_roles r
+      LEFT JOIN public.nodaltra_role_permissions p ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id
+      WHERE r.tenant_id='tenant-a' AND r.code IN ('agro_input_storekeeper','agro_input_controller')
+      GROUP BY r.code ORDER BY r.code
+    `);
+    assert.deepEqual(agroInputRoles.rows,[
+      {code:'agro_input_controller',permissions:['agro.inventory.adjust','agro.inventory.item.manage','agro.inventory.quarantine','agro.inventory.read']},
+      {code:'agro_input_storekeeper',permissions:['agro.cost.capture','agro.inventory.issue','agro.inventory.read','agro.inventory.receive']}
+    ],'Agro input storekeeper and controller have distinct least-privilege permissions');
 
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
 
