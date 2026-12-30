@@ -24,8 +24,8 @@ test("procurement escapes supplier-provided text and hides write actions in read
   assert.doesNotMatch(html, /id="purchase-order-form"/);
 });
 
-test("procurement enables supplier and purchase order forms only for managers", () => {
-  const html = renderProcurementView({ suppliers: [], orders: [], canManage: true });
+test("procurement enables supplier and purchase order forms only for managers with an active supplier", () => {
+  const html = renderProcurementView({ suppliers: [{ supplierId: "supplier-1", displayName: "Proveedor", status: "active", paymentTermsDays: 0, defaultCurrency: "MXN" }], orders: [], canManage: true });
   assert.match(html, /id="supplier-form"/);
   assert.match(html, /id="purchase-order-form"/);
   assert.match(html, /La orden queda como borrador/);
