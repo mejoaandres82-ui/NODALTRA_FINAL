@@ -37,7 +37,7 @@ test("normalizes an explicit agricultural cost without losing currency, units or
 });
 
 test("rejects unknown fields, invalid currency, invalid amounts and future actual costs", () => {
-  assert.throws(() => normalizeAgroCostEntry({ ...entry, secretField: "not allowed" }), { code: "UNKNOWN_COST ENTRY_FIELD" });
+  assert.throws(() => normalizeAgroCostEntry({ ...entry, secretField: "not allowed" }), { code: "UNKNOWN_COST_ENTRY_FIELD" });
   assert.throws(() => normalizeAgroCostEntry({ ...entry, currency: "PESOS" }), { code: "INVALID_CURRENCY" });
   assert.throws(() => normalizeAgroCostEntry({ ...entry, amountMinor: 0 }), { code: "INVALID_AMOUNTMINOR" });
   assert.throws(() => normalizeAgroCostEntry({ ...entry, incurredAt: "2035-01-01T00:00:00Z" }), { code: "FUTURE_COST_DATE" });
@@ -78,4 +78,10 @@ test("canonical request hashes do not depend on JSON key order", () => {
   const b = { nested: { a: 1, b: 2 }, currency: "MXN", amountMinor: 100 };
   assert.equal(canonicalAgroCostJson(a), canonicalAgroCostJson(b));
   assert.equal(hashAgroCostRequest(a), hashAgroCostRequest(b));
+});
+
+test("allows future dates for budget/forecast but not for actual costs", () => {
+ const future = "2030-01-01T00:00:00Z";
+ assert.equal(normalizeAgroCostEntry({ ...entry, recordBasis: "budget", incurredAt: future }).recordBasis, "budget");
+ assert.throws(() => normalizeAgroCostEntry({ ...entry, recordBasis: "actual", incurredAt: future }), { code: "FUTURE_COST_DATE" });
 });
