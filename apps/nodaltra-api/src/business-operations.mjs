@@ -156,19 +156,24 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
       '<button class="button primary small" data-route-dispatch="' + esc(route.routeId) + '" type="button">Despachar</button>' : '') +
     '</article>'
   ).join("");
-  const stopRows = stops.map(stop =>
-    '<article class="ops-row"><div><strong>' + esc(stop.sequence) + '. ' + esc(stop.stopType) + ' · ' +
-    esc(stop.address?.address || stop.address?.city || "Ubicación") + '</strong><small>' +
-    esc(stop.address?.city || "") + ' · ' + esc(stop.contactName || "Sin contacto") + ' · ' +
-    dateLabel(stop.plannedArrival) + '</small></div><span class="status">' + esc(stop.status) + '</span>' +
-    (canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status) && stop.status === "pending" ?
-      '<button class="button secondary small" data-stop-status="arrived" data-route-id="' + esc(selectedRoute.routeId) +
-      '" data-stop-id="' + esc(stop.stopId) + '" type="button">Llegué</button>' : '') +
-    (canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status) && stop.status === "arrived" ?
-      '<button class="button primary small" data-stop-status="completed" data-route-id="' + esc(selectedRoute.routeId) +
-      '" data-stop-id="' + esc(stop.stopId) + '" type="button">Completar</button>' : '') +
-    '</article>'
-  ).join("");
+  const stopRows = stops.map(stop => {
+    const active = canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status);
+    const action = (status, label, primary = false) =>
+      '<button class="button ' + (primary ? "primary" : "secondary") + ' small" data-stop-status="' + status +
+      '" data-route-id="' + esc(selectedRoute.routeId) + '" data-stop-id="' + esc(stop.stopId) +
+      '" type="button">' + label + '</button>';
+    const actions = !active ? "" : [
+      ...(stop.status === "pending" ? [action("arrived", "Llegué"), action("failed", "Incidencia")] : []),
+      ...(stop.status === "pending" ? [action("skipped", "Omitir")] : []),
+      ...(stop.status === "arrived" ? [action("completed", "Completar", true), action("failed", "Incidencia")] : [])
+    ].join("");
+    return '<article class="ops-row"><div><strong>' + esc(stop.sequence) + '. ' + esc(stop.stopType) + ' · ' +
+      esc(stop.address?.address || stop.address?.city || "Ubicación") + '</strong><small>' +
+      esc(stop.address?.city || "") + ' · ' + esc(stop.contactName || "Sin contacto") + ' · ' +
+      dateLabel(stop.plannedArrival) + '</small>' +
+      (stop.notes ? '<small>Nota: ' + esc(stop.notes) + '</small>' : '') +
+      '</div><span class="status">' + esc(stop.status) + '</span>' + actions + '</article>';
+  }).join("");
   const carrierForm = canManage && canCarriers
     ? '<form id="carrier-form" class="device-form ops-form"><span class="eyebrow">TRANSPORTISTAS</span><h3>Registrar transportista</h3>' +
       '<div class="form-grid"><label>Nombre<input name="name" maxlength="180" required></label>' +
@@ -195,16 +200,20 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
       '<label>Contacto<input name="contactName" maxlength="180"></label><label>Teléfono<input name="contactPhone" maxlength="40"></label>' +
       '<label>Hora estimada<input name="plannedArrival" type="datetime-local"></label></div>' +
       '<button class="button primary" type="submit">Guardar parada →</button></form>' : "";
-  const shipmentRows = shipments.map(shipment =>
-    '<article class="ops-row"><div><strong>' + esc(shipment.recipientName) + '</strong><small>' +
-    esc(shipment.address?.city || "") + ' · ' + esc(shipment.trackingNumber || "Sin guía") + '</small><small>' +
-    esc(shipment.sourceType) + ' · ' + dateLabel(shipment.createdAt) + '</small></div><span class="status">' +
-    esc(shipmentStatus(shipment.status)) + '</span>' +
-    (canManage && shipment.status === "ready" ? '<button class="button secondary small" data-shipment-status="dispatched" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">Despachar</button>' : '') +
-    (canManage && shipment.status === "dispatched" ? '<button class="button secondary small" data-shipment-status="in_transit" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">En tránsito</button>' : '') +
-    (canManage && shipment.status === "in_transit" ? '<button class="button primary small" data-shipment-status="delivered" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">Entregado</button>' : '') +
-    '</article>'
-  ).join("");
+  const shipmentRows = shipments.map(shipment => {
+    const action = (status, label, primary = false) =>
+      '<button class="button ' + (primary ? "primary" : "secondary") + ' small" data-shipment-status="' + status +
+      '" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">' + label + '</button>';
+    let actions = "";
+    if (canManage && shipment.status === "ready") actions = action("dispatched", "Despachar") + action("cancelled", "Cancelar");
+    if (canManage && shipment.status === "dispatched") actions = action("in_transit", "En tránsito", true) + action("failed", "Incidencia") + action("returned", "Devolver");
+    if (canManage && shipment.status === "in_transit") actions = action("delivered", "Entregado", true) + action("failed", "Incidencia") + action("returned", "Devolver");
+    if (canManage && shipment.status === "failed") actions = action("returned", "Marcar devuelto") + action("cancelled", "Cerrar envío");
+    return '<article class="ops-row"><div><strong>' + esc(shipment.recipientName) + '</strong><small>' +
+      esc(shipment.address?.city || "") + ' · ' + esc(shipment.trackingNumber || "Sin guía") + '</small><small>' +
+      esc(shipment.sourceType) + ' · ' + dateLabel(shipment.createdAt) + '</small></div><span class="status">' +
+      esc(shipmentStatus(shipment.status)) + '</span>' + actions + '</article>';
+  }).join("");
   const shipmentForm = canManage && canRoutes
     ? '<form id="shipment-form" class="device-form ops-form"><span class="eyebrow">ENVÍO DIRECTO</span><h3>Registrar envío</h3><div class="form-grid">' +
       '<label>Destinatario<input name="recipientName" maxlength="180" required></label><label>Dirección<input name="address" maxlength="300" required></label>' +
