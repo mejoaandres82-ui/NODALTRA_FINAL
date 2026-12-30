@@ -7,9 +7,9 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 test("system role templates are versioned and least-privilege by default", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 5);
+  assert.equal(ROLE_TEMPLATE_VERSION, 6);
   const roles = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
-  assert.deepEqual([...roles.keys()].sort(), ["agro_cost_recorder", "auditor_readonly", "carrier_driver", "case_owner", "field_advisor", "logistics_dispatcher", "manager", "operator", "owner", "procurement_approver", "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"]);
+  assert.deepEqual([...roles.keys()].sort(), ["agro_cost_recorder", "agro_input_controller", "agro_input_storekeeper", "auditor_readonly", "carrier_driver", "case_owner", "field_advisor", "logistics_dispatcher", "manager", "operator", "owner", "procurement_approver", "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"]);
 
   assert.deepEqual([...roles.get("operator").permissions].sort(), ["operations.manage", "operations.read"]);
   assert.deepEqual([...roles.get("viewer").permissions], ["operations.read"]);
