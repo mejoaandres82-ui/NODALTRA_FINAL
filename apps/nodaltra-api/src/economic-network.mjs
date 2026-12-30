@@ -280,7 +280,7 @@ api.post("/purchase-orders", async context => {
       let item = null;
       if (line.supplierItemId) {
         const itemResult = await client.query(
-          "SELECT supplier_item_id,name,supplier_sku,purchase_unit,inventory_quantity_per_purchase_unit,unit_price_minor,currency,status FROM nodaltra_supplier_items WHERE tenant_id=$1 AND location_id=$2 AND supplier_id=$3 AND supplier_item_id=$4 AND status='active' FOR SHARE",
+          "SELECT supplier_item_id,name,supplier_sku,purchase_unit,inventory_quantity_per_purchase_unit,unit_price_minor,currency,status,agro_input_item_id,base_unit FROM nodaltra_supplier_items WHERE tenant_id=$1 AND location_id=$2 AND supplier_id=$3 AND supplier_item_id=$4 AND status='active' FOR SHARE",
           [auth.tenantId,auth.locationId,supplierId,validUuid(line.supplierItemId,"supplierItem")]
         );
         if (!itemResult.rowCount) inputError("SUPPLIER_ITEM_NOT_FOUND","Un artículo no pertenece al proveedor seleccionado o está inactivo.",404);
@@ -291,6 +291,7 @@ api.post("/purchase-orders", async context => {
       const name = item?.name || requiredString(line.name,"line name");
       const unit = item?.purchase_unit || requiredString(line.purchaseUnit,"purchaseUnit",40);
       const unitPrice = item ? Number(item.unit_price_minor) : integerMoney(line.unitPriceMinor,"unitPriceMinor");
+      if(line.agroInputItemId&&!item?.agro_input_item_id)inputError("AGRO_INPUT_SUPPLIER_ITEM_REQUIRED","Vincula primero el artículo Agro al SKU del proveedor.");
       const lineTotal = minorForQuantity(quantity,unitPrice);
       subtotal += lineTotal;
       if (!Number.isSafeInteger(subtotal)) inputError("AMOUNT_TOO_LARGE","El subtotal supera el límite seguro.");
@@ -300,6 +301,7 @@ api.post("/purchase-orders", async context => {
         name,quantity,unit,
         factor: item?.inventory_quantity_per_purchase_unit || decimal(line.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),
         ingredientId: line.inventoryIngredientId ? requiredString(line.inventoryIngredientId,"inventoryIngredientId",128) : null,
+        agroInputItemId:item?.agro_input_item_id||null,agroInputBaseUnit:item?.base_unit||null,
         unitPrice,lineTotal,notes: optionalString(line.notes,500)
       });
     }
@@ -318,9 +320,9 @@ api.post("/purchase-orders", async context => {
     for (let i=0;i<normalized.length;i++) {
       const line=normalized[i];
       await client.query(
-        "INSERT INTO nodaltra_purchase_order_lines(tenant_id,location_id,purchase_order_id,line_id,line_number,supplier_item_id,sku_snapshot,name_snapshot,quantity_ordered,purchase_unit,inventory_ingredient_id,inventory_quantity_per_purchase_unit,unit_price_minor,line_total_minor,notes) " +
-        "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
-        [auth.tenantId,auth.locationId,purchaseOrderId,randomUUID(),i+1,line.supplierItemId,line.sku,line.name,line.quantity,line.unit,line.ingredientId,line.factor,line.unitPrice,line.lineTotal,line.notes]
+        "INSERT INTO nodaltra_purchase_order_lines(tenant_id,location_id,purchase_order_id,line_id,line_number,supplier_item_id,sku_snapshot,name_snapshot,quantity_ordered,purchase_unit,inventory_ingredient_id,inventory_quantity_per_purchase_unit,unit_price_minor,line_total_minor,notes,agro_input_item_id,agro_input_quantity_per_purchase_unit,agro_input_base_unit_snapshot) " +
+        "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)",
+        [auth.tenantId,auth.locationId,purchaseOrderId,randomUUID(),i+1,line.supplierItemId,line.sku,line.name,line.quantity,line.unit,line.ingredientId,line.factor,line.unitPrice,line.lineTotal,line.notes,line.agroInputItemId,line.agroInputItemId?line.factor:null,line.agroInputBaseUnit]
       );
     }
     return { ...created.rows[0], replayed: false };
