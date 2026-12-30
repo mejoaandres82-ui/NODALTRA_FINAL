@@ -168,17 +168,17 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
   );
   let cost=null;
   if(costEntryId){
-   const costKey=keyFor("agro-input-cost",key,lot.inputLotId),costHash=hashAgroCostRequest({requestHash,movementId,amount,lotId:lot.inputLotId});
+   const costKey=keyFor("agro-input-cost",key,lot.inputLotId),costHash=hashAgroCostRequest({requestHash,movementId,amountMinor:amount.toString(),lotId:lot.inputLotId});
    await client.query(
     `INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,quantity,quantity_unit,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id)
     VALUES($1,$2,$3,'cost',$4,$5,'actual','consumed_input',$6,$7,$8,$9,$10,'agro_input_movement',$11,'consumption','declared','[]'::jsonb,$12,$13,$14)`,
     [tenantId,locationId,costEntryId,item.domain,COST_CODES[item.input_category],occurredAt,scaledText(part),item.base_unit,amount.toString(),lot.currency,movementId,costKey,costHash,userId]
    );
-   const allocationId=randomUUID(),allocationKey=keyFor("agro-input-allocation",key,lot.inputLotId),allocationHash=hashAgroCostRequest({costEntryId,targetType:target.type,targetId:target.id,amount});
+   const allocationId=randomUUID(),allocationKey=keyFor("agro-input-allocation",key,lot.inputLotId),allocationHash=hashAgroCostRequest({costEntryId,targetType:target.type,targetId:target.id,amountMinor:amount.toString()});
    await client.query(
     `INSERT INTO public.nodaltra_agro_cost_allocations(tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,allocated_amount_minor,allocation_method,formula_version,allocation_note,idempotency_key,request_sha256,actor_id)
     VALUES($1,$2,$3,$4,'allocation',$5,$6,$7,$8,$9,$10,$11,'direct',1,$12,$13,$14,$15)`,
-    [tenantId,locationId,allocationId,costEntryId,target.type,cols.production_unit_id,cols.production_cycle_id,cols.production_lot_id,cols.herd_batch_id,cols.animal_id,amount,note,allocationKey,allocationHash,userId]
+    [tenantId,locationId,allocationId,costEntryId,target.type,cols.production_unit_id,cols.production_cycle_id,cols.production_lot_id,cols.herd_batch_id,cols.animal_id,amount.toString(),note,allocationKey,allocationHash,userId]
    );
    cost={costEntryId,amountMinor:amount.toString()};
   }
