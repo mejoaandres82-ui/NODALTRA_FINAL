@@ -16,9 +16,9 @@ import {
   buildDecisionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/index.mjs";
 
-const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const TENANT = "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ACTOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const LOCATION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const LOCATION = "location-cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const LOT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const LEGAL_ENTITY = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
@@ -122,7 +122,10 @@ test("construye un contexto de lote reproducible y fail-closed", async () => {
   const repeat = await buildAgroLotDecisionContext(input);
   assert.equal(result.snapshotHash, repeat.snapshotHash);
   assert.equal(result.decisionId, repeat.decisionId);
-  assert.equal(result.context.tenantId, TENANT);
+  assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(result.context.tenantId, TENANT);
+  assert.equal(result.scope.tenantExternalId, TENANT);
+  assert.equal(result.scope.locationExternalId, LOCATION);
   assert.equal(result.context.actorId, ACTOR);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
   assert.equal(result.context.economicAssessment.status, "insufficient");
@@ -297,6 +300,20 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
   const fakeClient = {
     async query(sql, params) {
       calls.push({ sql, params });
+      if (sql.includes("FROM nodaltra_business_model_profiles")) {
+        assert.match(sql, /WHERE tenant_id=\$1/);
+        return { rows: [{
+          industryCode: "crop_producer",
+          organizationStructure: "single_location",
+          profileRevision: "3",
+          schemaVersion: 1,
+          profileJson: {
+            schemaVersion: 1, industryCode: "crop_producer",
+            organizationStructure: "single_location",
+            enabledModules: ["agro_production"], settings: {}
+          }
+        }] };
+      }
       if (sql.includes("FROM nodaltra_agro_lots l")) {
         assert.match(sql, /WHERE l\.tenant_id=\$1 AND l\.location_id=\$2 AND l\.production_lot_id=\$3::uuid/);
         return { rows: [{
@@ -318,12 +335,17 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
     permissions: ["operations.read"], lotId: LOT
   });
-  assert.equal(calls.length, 3);
-  for (const call of calls) {
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].params[0], TENANT);
+  for (const call of calls.slice(1)) {
     assert.equal(call.params[0], TENANT);
     assert.equal(call.params[1], LOCATION);
   }
-  assert.equal(result.context.tenantId, TENANT);
+  assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(result.scope.tenantExternalId, TENANT);
+  assert.equal(result.scope.locationExternalId, LOCATION);
+  assert.equal(result.organization.industryCode, "crop_producer");
+  assert.equal(result.participant.membershipId, null);
   assert.equal(result.operation.lotId, LOT);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
   await assert.rejects(
@@ -342,4 +364,25 @@ test("una contraparte no verificada o sin historial/garantía de pago no habilit
   assert.equal(result.recommendationReady, false);
   assert.ok(result.alternatives[0].warnings.some(warning => /confiabilidad de pago/i.test(warning)));
   assert.ok(result.missingInputs.includes("verified_counterparty_and_payment_reliability_evidence"));
+});
+
+test("tenant contract UUID is stable without replacing los IDs reales de NODALTRA", async () => {
+  const input = {
+    tenantId: "tenant-11111111-1111-4111-8111-111111111111",
+    locationId: "location-22222222-2222-4222-8222-222222222222",
+    actorId: ACTOR,
+    permissions: ["operations.read"],
+    retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: lotFixture()
+  };
+  const first = await buildAgroLotDecisionContext(input);
+  const second = await buildAgroLotDecisionContext(input);
+  assert.equal(first.context.tenantId, second.context.tenantId);
+  assert.equal(first.scope.tenantExternalId, input.tenantId);
+  assert.equal(first.scope.locationExternalId, input.locationId);
+  assert.notEqual(first.context.tenantId, input.tenantId);
+  await assert.rejects(
+    () => buildAgroLotDecisionContext({ ...input, tenantId: "tenant with spaces" }),
+    { code: "INVALID_SCOPE_ID" }
+  );
 });
