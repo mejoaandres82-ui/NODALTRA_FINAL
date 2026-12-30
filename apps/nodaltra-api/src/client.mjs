@@ -26,6 +26,26 @@ const AGRO_QUALITY_ATTRIBUTE_OPTIONS=Object.freeze({
 });
 const agroQualityOptionsMarkup=category=>(AGRO_QUALITY_ATTRIBUTE_OPTIONS[category]||[]).map(([code,label,unit])=>'<option value="'+esc(code)+'" data-unit="'+esc(unit)+'">'+esc(label)+' · '+esc(unit)+'</option>').join("");
 const agroQualityLabel=code=>Object.values(AGRO_QUALITY_ATTRIBUTE_OPTIONS).flat().find(item=>item[0]===code)?.[1]||code;
+const AGRO_COST_CODES_BY_DOMAIN=Object.freeze({
+ crop:[["seed","Semilla"],["fertilizer","Fertilizante"],["crop_protection","Protección fitosanitaria"],["labor","Mano de obra"],["family_labor","Trabajo familiar"],["water","Agua"],["energy","Energía"],["fuel","Combustible"],["machinery_rental","Renta de maquinaria"],["machinery_depreciation","Depreciación de maquinaria"],["land_rent","Renta de tierra"],["land_opportunity","Costo de oportunidad de tierra"],["harvesting","Cosecha"],["packaging","Empaque"],["sorting","Selección y clasificación"],["storage","Almacenamiento"],["cold_storage","Cadena de frío"],["transport","Transporte"],["commission","Comisión comercial"],["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],["administration","Administración"],["other","Otro"]],
+ livestock:[["feed","Alimentación"],["veterinary","Servicio veterinario"],["medicine","Medicamentos"],["breeding","Reproducción"],["labor","Mano de obra"],["family_labor","Trabajo familiar"],["water","Agua"],["energy","Energía"],["fuel","Combustible"],["machinery_rental","Renta de maquinaria"],["machinery_depreciation","Depreciación de maquinaria"],["land_rent","Renta de tierra"],["land_opportunity","Costo de oportunidad de tierra"],["packaging","Empaque"],["storage","Almacenamiento"],["transport","Transporte"],["commission","Comisión comercial"],["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],["administration","Administración"],["other","Otro"]],
+ shared:[["labor","Mano de obra"],["family_labor","Trabajo familiar"],["water","Agua"],["energy","Energía"],["fuel","Combustible"],["machinery_rental","Renta de maquinaria"],["machinery_depreciation","Depreciación de maquinaria"],["land_rent","Renta de tierra"],["land_opportunity","Costo de oportunidad de tierra"],["storage","Almacenamiento"],["cold_storage","Cadena de frío"],["transport","Transporte"],["commission","Comisión comercial"],["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],["administration","Administración"],["other","Otro"]],
+ postharvest:[["harvesting","Cosecha"],["packaging","Empaque"],["sorting","Selección y clasificación"],["storage","Almacenamiento"],["cold_storage","Cadena de frío"],["transport","Transporte"],["commission","Comisión comercial"],["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],["other","Otro"]]
+});
+const agroCostCodeOptionsMarkup=domain=>(AGRO_COST_CODES_BY_DOMAIN[domain]||[]).map(([code,label])=>'<option value="'+esc(code)+'">'+esc(label)+'</option>').join("");
+const agroCostCodeLabel=code=>Object.values(AGRO_COST_CODES_BY_DOMAIN).flat().find(item=>item[0]===code)?.[1]||code;
+const agroCostBasisLabel=value=>({actual:"Real",estimated:"Estimado",budget:"Presupuesto",forecast:"Pronóstico"}[value]||value);
+const agroCostDomainLabel=value=>({crop:"Agrícola",livestock:"Pecuario",shared:"Compartido",postharvest:"Poscosecha"}[value]||value);
+const agroCostRecognitionLabel=value=>({consumed_input:"Insumo consumido",service_received:"Servicio recibido",capital_service:"Servicio de capital",imputed_labor:"Trabajo propio/familiar",opportunity_cost:"Costo de oportunidad",financing_cost:"Costo financiero"}[value]||value);
+const agroCostTargetOptionsMarkup=(units,cycles,lots,herds)=>{
+ const groups=[
+  ["production_unit","Unidad productiva",units.map(x=>[x.productionUnitId,x.name])],
+  ["production_cycle","Ciclo productivo",cycles.map(x=>[x.productionCycleId,(x.productName||"Ciclo")+" · "+(x.cycleLabel||x.cycleType||"")])],
+  ["production_lot","Lote",lots.map(x=>[x.productionLotId,(x.lotCode||"Lote")+" · "+(x.productName||"")])],
+  ["herd_batch","Hato",herds.map(x=>[x.herdBatchId,(x.batchCode||"Hato")+" · "+(x.speciesName||"")])]
+ ];
+ return groups.map(([type,label,items])=>items.length?'<optgroup label="'+label+'">'+items.map(([id,name])=>'<option value="'+esc(type+'::'+id)+'">'+esc(name)+'</option>').join("")+'</optgroup>':"").join("");
+};
 const money=(n,c="MXN")=>new Intl.NumberFormat("es-MX",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(n||0)/100);
 const wholeMoney=n=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(Number(n||0));
 const periodDate=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(v)):"—";
