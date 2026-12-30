@@ -281,6 +281,7 @@ BEGIN
       'CREATE POLICY %I ON public.%I FOR SELECT USING (' ||
       'tenant_id=current_setting(''app.tenant_id'',true) AND location_id=current_setting(''app.location_id'',true) AND (' ||
       'membership_id IN (SELECT m.membership_id FROM public.nodaltra_memberships m WHERE m.tenant_id=current_setting(''app.tenant_id'',true) AND m.user_id::text=current_setting(''app.user_id'',true) AND m.status=''active'') ' ||
+      'AND status=''active'' AND starts_at<=now() AND (expires_at IS NULL OR expires_at>now()) ' ||
       'OR public.nodaltra_actor_has_permission(''security.assignments.manage'')))',
       table_name||'_read',table_name
     );
