@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifySensitiveRequest } from "../src/security-audit-policy.mjs";
+import { classifySensitiveRequest, requiresAal2ForSensitiveMutation } from "../src/security-audit-policy.mjs";
 
 test("audit coverage includes MFA, organization, catalog, membership, field and Agro endpoints", () => {
   const cases = [
@@ -38,6 +38,22 @@ test("audit classifier avoids duplicate events for modules with their own audit 
 test("audit metadata normalizes UUIDs and classifies only API paths", () => {
   const event = classifySensitiveRequest("GET","/api/catalog/items/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   assert.equal(event.endpoint,"/api/catalog/items/:id");
-  assert.equal(classifySensitiveRequest("GET","/api/catalog/items/public"),null);
+  assert.equal(classifySensitiveRequest("GET","/api/auth/me"),null);
   assert.equal(classifySensitiveRequest("GET","/healthz"),null);
+});
+
+test("AAL2 is required for high-risk administration and commercial mutations, but not ordinary reads or the MFA enrollment flow", () => {
+  for (const path of [
+    "/api/platform/business-model-profile",
+    "/api/catalog/items",
+    "/api/members/invitations",
+    "/api/economic/purchase-orders",
+    "/api/economic/payments",
+    "/api/agro/network/lots",
+    "/api/field/intakes"
+  ]) assert.equal(requiresAal2ForSensitiveMutation("POST",path),true,path);
+  assert.equal(requiresAal2ForSensitiveMutation("GET","/api/economic/purchase-orders"),false);
+  assert.equal(requiresAal2ForSensitiveMutation("POST","/api/auth/mfa/enroll"),false);
+  assert.equal(requiresAal2ForSensitiveMutation("POST","/api/members/invitations/accept"),false);
+  assert.equal(requiresAal2ForSensitiveMutation("POST","/api/agents/assist"),false);
 });
