@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -97,14 +97,14 @@ function renderShell(){
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
   {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[])]},
-  {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[])]},
+  {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"CADENA DE VALOR",items:[
-   ...(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read")?[["procurement","▤","Proveedores y compras"]]:[]),
-   ...((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read")?[["logistics","⇄","Logística y entregas"]]:[]),
+   ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Compras asignadas"]]:[]),
+   ...((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&(state.scope?.permissions?.includes("logistics.read")||state.scope?.permissions?.includes("logistics.assigned.read"))?[["logistics","⇄","Logística asignada"]]:[]),
    ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
   ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
-  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
+  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[])]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
@@ -113,9 +113,11 @@ function renderShell(){
  if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
- if(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read"))tabs.push(["procurement","Compras"]);
- if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read"))tabs.push(["logistics","Logística"]);
+ if(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read")))tabs.push(["procurement","Compras"]);
+ if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&(state.scope?.permissions?.includes("logistics.read")||state.scope?.permissions?.includes("logistics.assigned.read")))tabs.push(["logistics","Logística"]);
  if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
+ if(state.scope?.permissions?.includes("field.assigned.read"))tabs.push(["field-cases","Casos"]);
+ if(state.scope?.permissions?.includes("security.audit.read"))tabs.push(["security-audit","Auditoría"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -411,11 +413,16 @@ async function loadProducerQueueTab(page){
 
 
 async function loadProcurementTab(page){
- if(!state.enabledModules.includes("procurement")||!state.scope?.permissions?.includes("procurement.read")){
-  page.innerHTML=heading("ACCESO RESTRINGIDO","Abasto no habilitado","El perfil o los permisos de esta organización no incluyen compras.");
+ const canReadAll=state.scope?.permissions?.includes("procurement.read")===true;
+ const canReadAssigned=state.scope?.permissions?.includes("procurement.assigned.read")===true;
+ if(!state.enabledModules.includes("procurement")||(!canReadAll&&!canReadAssigned)){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Compras no habilitadas","Tu cuenta no tiene acceso a las órdenes de compra de esta organización.");
   return;
  }
- const [supplierData,orderData]=await Promise.all([api("/api/economic/suppliers"),api("/api/economic/purchase-orders")]);
+ const [supplierData,orderData]=await Promise.all([
+  canReadAll?api("/api/economic/suppliers"):Promise.resolve({suppliers:[]}),
+  api("/api/economic/purchase-orders")
+ ]);
  const orders=orderData.purchaseOrders||[];
  let selectedOrder=null;
  if(state.selectedPurchaseOrderId){
@@ -428,16 +435,18 @@ async function loadProcurementTab(page){
  const {renderProcurementView}=await import("./business-operations.mjs");
  page.innerHTML=renderProcurementView({
   suppliers:supplierData.suppliers||[],orders,selectedOrder,
-  canManage:state.scope.permissions.includes("procurement.manage")
+  canManage:canReadAll&&state.scope.permissions.includes("procurement.manage")
  });
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
 }
 
 async function loadLogisticsTab(page){
- const canCarriers=state.enabledModules.includes("carrier_network");
+ const canReadAll=state.scope?.permissions?.includes("logistics.read")===true;
+ const canReadAssigned=state.scope?.permissions?.includes("logistics.assigned.read")===true;
+ const canCarriers=state.enabledModules.includes("carrier_network")&&canReadAll;
  const canRoutes=state.enabledModules.includes("logistics_dispatch");
- if((!canCarriers&&!canRoutes)||!state.scope?.permissions?.includes("logistics.read")){
-  page.innerHTML=heading("ACCESO RESTRINGIDO","Logística no habilitada","El perfil o los permisos de esta organización no incluyen logística.");
+ if((!state.enabledModules.includes("carrier_network")&&!canRoutes)||(!canReadAll&&!canReadAssigned)){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Logística no habilitada","Tu cuenta no tiene acceso a rutas o envíos de esta organización.");
   return;
  }
  const [carrierData,routeData,shipmentData]=await Promise.all([
@@ -453,7 +462,7 @@ async function loadLogisticsTab(page){
  const {renderLogisticsView}=await import("./business-operations.mjs");
  page.innerHTML=renderLogisticsView({
   carriers:carrierData.carriers||[],routes,shipments:shipmentData.shipments||[],selectedRoute,stops,
-  canManage:state.scope.permissions.includes("logistics.manage"),canCarriers,canRoutes
+  canManage:canReadAll&&state.scope.permissions.includes("logistics.manage"),canCarriers,canRoutes
  });
  $("#updated-at").textContent="Logística · "+date(new Date().toISOString());
 }
@@ -502,6 +511,23 @@ async function loadAgroNetworkTab(page){
  $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
+async function loadAssignedCasesTab(page){
+ const data=await api("/api/problems/cases?limit=100");
+ const cases=data.cases||[];
+ let detail=null;
+ if(state.selectedProblemCaseId){
+  if(cases.some(item=>item.problemCaseId===state.selectedProblemCaseId)){
+   detail=await api("/api/problems/cases/"+encodeURIComponent(state.selectedProblemCaseId));
+  }else state.selectedProblemCaseId="";
+ }
+ const rows=cases.map(item=>'<tr><td><strong>'+esc(item.title)+'</strong><small>'+esc(item.problemCode)+' · '+esc(item.problemDomain)+'</small></td><td>'+esc(item.status)+'</td><td><span class="status '+(item.severity>=4?"cancelled":"received")+'">'+esc("Nivel "+item.severity)+'</span></td><td><button class="text-link" data-problem-case-open="'+esc(item.problemCaseId)+'">Abrir</button></td></tr>').join("");
+ const current=detail?.case||null;
+ const detailPanel=current?'<section class="panel"><header><div><span class="eyebrow">EXPEDIENTE ASIGNADO</span><h2>'+esc(current.title)+'</h2></div><span class="pill">'+esc(current.status)+'</span></header><p>'+esc(current.description)+'</p><div class="panel-list"><p class="muted">Código: '+esc(current.problemCode)+' · Dominio: '+esc(current.problemDomain)+' · Severidad: '+esc(current.severity)+'</p><p class="muted">Intervenciones: '+(detail.interventions||[]).length+' · Tareas: '+(detail.tasks||[]).length+' · Eventos: '+(detail.events||[]).length+'</p></div><div class="table-wrap"><table><thead><tr><th>Actividad</th><th>Estado</th><th>Fecha</th></tr></thead><tbody>'+((detail.events||[]).slice(0,20).map(event=>'<tr><td>'+esc(event.summary||event.eventType)+'</td><td>'+esc(event.outcome)+'</td><td>'+date(event.occurredAt)+'</td></tr>').join("")||'<tr><td colspan="3" class="empty">El expediente todavía no tiene eventos.</td></tr>')+'</tbody></table></div></section>':'';
+ page.innerHTML=heading("CAMPO / CALIDAD","Casos asignados","Solo se muestran expedientes asignados a tu membresía activa.")+
+  '<section class="panel"><header><div><span class="eyebrow">TU CARTERA</span><h2>Expedientes</h2></div><b>'+cases.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Problema</th><th>Estado</th><th>Severidad</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="4" class="empty">No tienes expedientes asignados vigentes.</td></tr>')+'</tbody></table></div></section>'+detailPanel;
+ $("#updated-at").textContent="Casos asignados · "+date(new Date().toISOString());
+}
+
 async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
@@ -511,7 +537,7 @@ async function loadTab(){
    page.innerHTML=heading("ACCESO RESTRINGIDO","Red B2B no disponible","Tu cuenta no tiene permiso para consultar la red B2B de esta organización.");
    return;
   }
-  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"){
+  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
    return;
   }
@@ -524,6 +550,8 @@ async function loadTab(){
    await loadProducerQueueTab(page);
    return;
   }
+  if(state.tab==="field-cases"){if(!state.scope?.permissions?.includes("field.assigned.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Casos no disponibles","Tu cuenta no tiene casos asignados.");return;}await loadAssignedCasesTab(page);return;}
+  if(state.tab==="security-audit"){if(!state.scope?.permissions?.includes("security.audit.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Auditoría no disponible","Tu cuenta no tiene permiso para consultar la auditoría.");return;}const data=await api("/api/security/audit-events?limit=100");const rows=(data.events||[]).map(e=>'<tr><td>'+date(e.occurredAt)+'</td><td><strong>'+esc(e.action)+'</strong><small>'+esc(e.resourceType)+' · '+esc(e.resourceId||e.assignmentId||"—")+'</small></td><td>'+esc(e.decision)+'</td><td>'+esc(e.actorMembershipId)+'</td></tr>').join("");page.innerHTML=heading("GOBERNANZA / SEGURIDAD","Auditoría de accesos","Registro inmutable de asignaciones y revocaciones. La vista está limitada a la organización y sucursal activas.")+'<section class="panel"><header><div><span class="eyebrow">EVENTOS RECIENTES</span><h2>Historial de seguridad</h2></div><b>'+(data.events||[]).length+'</b></header><div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Acción / recurso</th><th>Decisión</th><th>Membresía actora</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4" class="empty">Todavía no hay eventos de auditoría.</td></tr>')+'</tbody></table></div><p class="muted">Los eventos son de solo inserción para el runtime de NODALTRA; no contienen documentos completos, contraseñas ni tokens.</p></section>';$("#updated-at").textContent="Auditoría · "+date(new Date().toISOString());return;}
   if(state.tab==="procurement"){await loadProcurementTab(page);return;}
   if(state.tab==="logistics"){await loadLogisticsTab(page);return;}
   if(state.tab==="finance"){await loadFinanceTab(page);return;}
@@ -670,6 +698,31 @@ async function loadTab(){
    const canManageTenant=state.scope?.permissions?.includes("platform.organization.manage");
    const scopeOptions='<option value="location">Solo esta sucursal</option>'+(canManageTenant?'<option value="tenant">Toda la organización</option>':"");
    const roleOptions=roles.map(r=>'<option value="'+esc(r.roleId)+'">'+esc(r.name)+' · '+esc(r.code)+'</option>').join("");
+   const canManageAssignments=state.scope?.permissions?.includes("security.assignments.manage")===true;
+   const safeLoad=async(path,fallback)=>{try{return await api(path);}catch{return fallback;}};
+   const [assignmentData,poResourceData,shipmentResourceData,routeResourceData,caseResourceData]=canManageAssignments?await Promise.all([
+    safeLoad("/api/security/assignments",{assignments:[]}),
+    state.enabledModules.includes("procurement")?safeLoad("/api/economic/purchase-orders",{purchaseOrders:[]}):Promise.resolve({purchaseOrders:[]}),
+    state.enabledModules.includes("logistics_dispatch")?safeLoad("/api/economic/shipments",{shipments:[]}):Promise.resolve({shipments:[]}),
+    state.enabledModules.includes("logistics_dispatch")?safeLoad("/api/economic/routes",{routes:[]}):Promise.resolve({routes:[]}),
+    state.scope?.permissions?.includes("operations.read")?safeLoad("/api/problems/cases?limit=100",{cases:[]}):Promise.resolve({cases:[]})
+   ]):[{assignments:[]},{purchaseOrders:[]},{shipments:[]},{routes:[]},{cases:[]}];
+   const resources=[];
+   for(const item of poResourceData.purchaseOrders||[])resources.push({type:"purchase-order",id:item.purchaseOrderId,label:"OC "+(item.orderNumber||item.purchaseOrderId)});
+   for(const item of shipmentResourceData.shipments||[])resources.push({type:"shipment",id:item.shipmentId,label:"Envío "+(item.trackingNumber||item.shipmentId)});
+   for(const item of routeResourceData.routes||[])resources.push({type:"route",id:item.routeId,label:"Ruta "+(item.routeCode||item.routeId)});
+   for(const item of caseResourceData.cases||[])resources.push({type:"problem-case",id:item.problemCaseId,label:"Caso "+(item.problemCode||"")+" · "+(item.title||item.problemCaseId)});
+   const resourceOptions=resources.map(r=>'<option value="'+esc(r.type+'::'+r.id)+'">'+esc(r.label)+'</option>').join("");
+   const memberOptions=members.filter(m=>m.status==="active").map(m=>'<option value="'+esc(m.membership_id)+'">'+esc(m.display_name||m.email||m.membership_id)+' · '+esc(m.email||"")+'</option>').join("");
+   const resourceLabels=new Map(resources.map(r=>[r.type+"::"+r.id,r.label]));
+   const memberLabels=new Map(members.map(m=>[m.membership_id,m.display_name||m.email||m.membership_id]));
+   const assignmentRows=(assignmentData.assignments||[]).map(a=>{
+    const label=resourceLabels.get(a.resourceType+"::"+a.resourceId)||a.resourceType+" · "+a.resourceId;
+    const member=memberLabels.get(a.membershipId)||a.membershipId;
+    return '<tr><td>'+esc(label)+'</td><td><strong>'+esc(member)+'</strong><small>'+esc(a.workRole)+'</small></td><td>'+(a.expiresAt?date(a.expiresAt):"Sin vencimiento")+'</td><td><button class="text-link danger" data-revoke-assignment="'+esc(a.resourceType+"::"+a.assignmentId)+'">Revocar</button></td></tr>';
+   }).join("");
+   const assignmentPanel=canManageAssignments?
+    '<section class="panel"><header><div><span class="eyebrow">RBAC / REBAC</span><h2>Asignaciones por recurso</h2></div><b>'+(assignmentData.assignments||[]).length+'</b></header><p class="muted">Asigna pedidos, rutas, envíos y expedientes a miembros activos. El colaborador solo podrá leer los recursos vinculados a su membresía y mientras la asignación siga vigente.</p><form id="resource-assignment-form" class="device-form"><label>Recurso<select name="resourceRef" id="assignment-resource" required>'+(resourceOptions||'<option value="">No hay recursos disponibles en esta sucursal</option>')+'</select></label><label>Colaborador<select name="membershipId" required>'+(memberOptions||'<option value="">No hay miembros activos</option>')+'</select></label><label>Función<select name="workRole" id="assignment-work-role" required><option value="procurement_clerk">Auxiliar de compras</option><option value="procurement_approver">Aprobador de compras</option><option value="driver">Conductor</option><option value="dispatcher">Coordinador de despacho</option><option value="field_advisor">Técnico de campo</option><option value="quality_inspector">Inspector de calidad</option><option value="case_owner">Responsable del expediente</option><option value="observer">Observador</option></select></label><label>Vence (opcional)<input name="expiresAt" type="datetime-local"></label><button class="button primary" type="submit" '+(!resources.length||!memberOptions?"disabled":"")+' >Asignar recurso →</button></form><div class="table-wrap"><table><thead><tr><th>Recurso</th><th>Colaborador / función</th><th>Vigencia</th><th></th></tr></thead><tbody>'+(assignmentRows||'<tr><td colspan="4" class="empty">No hay asignaciones activas.</td></tr>')+'</tbody></table></div></section>':'';
    const memberRows=members.map(m=>'<tr><td><strong>'+esc(m.display_name||m.email||m.user_id)+'</strong><small>'+esc(m.email||"")+' · '+esc((m.roles||[]).join(", "))+'</small></td><td><span class="status '+(m.status==="active"?"ready":"cancelled")+'">'+(m.status==="active"?"Activo":"Suspendido")+'</span></td><td>'+(canManageTenant&&m.status==="active"&&m.user_id!==state.user.userId?'<button class="text-link danger" data-suspend-member="'+esc(m.membership_id)+'">Suspender</button>':"")+'</td></tr>').join("");
    const now=Date.now();
    const inviteRows=invitations.map(i=>{
@@ -682,7 +735,7 @@ async function loadTab(){
    page.innerHTML=heading("ACCESO Y COLABORACIÓN","Equipo","Invita usuarios con permisos limitados y alcance definido.")+
     '<section class="columns"><div class="panel"><header><div><span class="eyebrow">NUEVA INVITACIÓN</span><h2>Agregar colaborador</h2></div></header><form id="invitation-form" class="device-form"><label>Correo electrónico<input name="email" type="email" maxlength="254" placeholder="persona@negocio.com" required></label><label>Rol<select name="roleId" required>'+(roleOptions||'<option value="">No hay roles configurados</option>')+'</select></label><label>Alcance<select name="scopeType">'+scopeOptions+'</select></label><button class="button primary" type="submit" '+(!roles.length?"disabled":"")+' >Crear invitación →</button><p class="muted">La invitación dura 7 días, solo puede usarse una vez y exige iniciar sesión con el correo invitado confirmado.</p></form></div><div class="panel"><header><div><span class="eyebrow">COMPARTIR ENLACE</span><h2>Invitación generada</h2></div></header><div class="device-form">'+(state.inviteUrl?'<label>Enlace de un solo uso<input id="invite-url" readonly value="'+esc(state.inviteUrl)+'"></label><button class="button secondary" data-action="copy-invitation" type="button">Copiar enlace</button>':'<p class="empty">Todavía no has generado una invitación.</p>')+'</div></div></section>'+
     '<section class="panel"><header><div><span class="eyebrow">PERSONAL CON ACCESO</span><h2>Miembros</h2></div><b>'+members.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Cuenta / Roles</th><th>Estado</th><th></th></tr></thead><tbody>'+(memberRows||'<tr><td colspan="3" class="empty">Todavía no hay miembros.</td></tr>')+'</tbody></table></div><p class="muted">Suspender bloquea el acceso a toda la organización. Solo el propietario puede hacerlo; el último propietario activo está protegido.</p></section>'+
-    '<section class="panel"><header><div><span class="eyebrow">CONTROL DE ACCESO</span><h2>Invitaciones</h2></div><b>'+invitations.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Persona / Rol</th><th>Alcance</th><th>Estado</th><th>Vence</th><th></th></tr></thead><tbody>'+(inviteRows||'<tr><td colspan="5" class="empty">No hay invitaciones.</td></tr>')+'</tbody></table></div></section>';
+    '<section class="panel"><header><div><span class="eyebrow">CONTROL DE ACCESO</span><h2>Invitaciones</h2></div><b>'+invitations.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Persona / Rol</th><th>Alcance</th><th>Estado</th><th>Vence</th><th></th></tr></thead><tbody>'+(inviteRows||'<tr><td colspan="5" class="empty">No hay invitaciones.</td></tr>')+'</tbody></table></div></section>'+assignmentPanel;
   }else if(state.tab==="organization"){
    const data=await api("/api/platform/business-model-profile");
    state.businessModels=data.models||[];
@@ -1036,6 +1089,18 @@ root.addEventListener("submit",async event=>{
   try{await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});toast("Producto guardado.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
+ if(event.target.id==="resource-assignment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const [resourceType,resourceId]=String(values.resourceRef||"").split("::");
+  if(!resourceType||!resourceId){toast("Selecciona un recurso válido.",true);return;}
+  const body={resourceType,resourceId,membershipId:values.membershipId,workRole:values.workRole,expiresAt:values.expiresAt?new Date(values.expiresAt).toISOString():null};
+  try{
+   await api("/api/security/assignments",{method:"POST",body:JSON.stringify(body)});
+   toast("Asignación creada y registrada en auditoría.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  if(event.target.id==="invitation-form"){
   event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
   try{
@@ -1172,6 +1237,16 @@ root.addEventListener("submit",async event=>{
 
 root.addEventListener("click",async event=>{
 
+ const assignmentRevoke=event.target.closest("[data-revoke-assignment]");
+ if(assignmentRevoke){
+  if(!confirm("¿Revocar el acceso asignado a este recurso? La persona perderá acceso en su siguiente solicitud."))return;
+  const [resourceType,assignmentId]=assignmentRevoke.dataset.revokeAssignment.split("::");
+  try{await api("/api/security/assignments/"+encodeURIComponent(resourceType)+"/"+encodeURIComponent(assignmentId),{method:"DELETE"});toast("Asignación revocada y registrada en auditoría.");await loadTab();}
+  catch(error){toast(error.message,true);}
+  return;
+ }
+ const problemCaseOpen=event.target.closest("[data-problem-case-open]");
+ if(problemCaseOpen){state.selectedProblemCaseId=problemCaseOpen.dataset.problemCaseOpen;await loadTab();return;}
  const poOpen=event.target.closest("[data-po-open]");
  if(poOpen){state.selectedPurchaseOrderId=poOpen.dataset.poOpen;await loadTab();return;}
  const poTransition=event.target.closest("[data-po-transition]");
@@ -1392,6 +1467,19 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
+ if(event.target.id==="assignment-resource"){
+  const type=String(event.target.value||"").split("::")[0];
+  const roles={
+   "purchase-order":[["procurement_clerk","Auxiliar de compras"],["procurement_approver","Aprobador de compras"],["observer","Observador"]],
+   "shipment":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
+   "route":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
+   "problem-case":[["field_advisor","Técnico de campo"],["quality_inspector","Inspector de calidad"],["case_owner","Responsable del expediente"]]
+  }[type]||[];
+  const select=$("#assignment-work-role");
+  if(select){select.innerHTML=roles.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join("");}
+  return;
+ }
+
  if(event.target.id==="agro-municipality"){
   state.municipalityCode=event.target.value||"";
   await loadTab();
