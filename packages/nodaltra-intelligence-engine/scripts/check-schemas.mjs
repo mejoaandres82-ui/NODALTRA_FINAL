@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const requiredSchemas = [
-  "../schemas/agro-sale-economics-input.v1.schema.json"
+  "../schemas/agro-sale-economics-input.v1.schema.json",
+  "../schemas/specialist-result.v1.schema.json"
 ];
 
 for (const relativePath of requiredSchemas) {
