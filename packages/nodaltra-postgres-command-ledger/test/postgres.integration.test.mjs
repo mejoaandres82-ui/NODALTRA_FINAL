@@ -1631,7 +1631,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       });
       assert.equal(consumed.movements.length,1);
       agroConsumptionMovementId=consumed.movements[0].movementId;
-      assert.equal(consumed.movements[0].quantityDelta,'-10');
+      assert.equal(consumed.movements[0].quantityDelta,'-10.000000');
       assert.equal(consumed.movements[0].cost.amountMinor,'20000');
       const replay=await issueAgroInput(consumptionClient,{
         tenantId:'tenant-a',locationId:'location-a',userId:userA,inputItemId:agroInputItemId,
