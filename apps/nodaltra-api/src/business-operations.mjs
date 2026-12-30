@@ -19,8 +19,10 @@ const panel = (eyebrow, heading, count, body) =>
 const noRows = message => '<p class="empty">' + esc(message) + '</p>';
 const selectOptions = (items, valueKey, labelKey, placeholder) =>
   '<option value="">' + esc(placeholder) + '</option>' +
-  items.map(item => '<option value="' + esc(item[valueKey]) + '">' +
-    esc(item[labelKey]) + '</option>').join("");
+  items.map(item => {
+    const label = typeof labelKey === "function" ? labelKey(item) : item[labelKey];
+    return '<option value="' + esc(item[valueKey]) + '">' + esc(label) + '</option>';
+  }).join("");
 
 const purchaseStatus = status => ({
   draft: "Borrador", submitted: "En revisión", approved: "Aprobada",
@@ -260,7 +262,7 @@ export function renderFinanceView({ payments = [], reconciliations = [], canMana
       '<div class="form-grid"><label>Origen<select name="source"><option value="bank_statement">Estado de cuenta bancario</option><option value="cash_closure">Cierre de caja</option><option value="processor_report">Reporte de procesador</option><option value="manual">Otro</option></select></label>' +
       '<label>Folio de estado de cuenta<input name="statementReference" maxlength="180"></label>' +
       '<label>Importe del estado de cuenta (MXN)<input name="statementAmountMxn" type="number" min="0" step="0.01" required></label>' +
-      '<label>Pago a comparar<select name="paymentId">' + selectOptions(payments, "paymentId", item => "", "Selecciona pago") + '</select></label></div>' +
+      '<label>Pago a comparar<select name="paymentId">' + selectOptions(payments, "paymentId", item => (item.direction === "payable" ? "Por pagar" : "Por cobrar") + " · " + moneyLabel(item.amountMinor, item.currency) + " · " + paymentStatus(item.status), "Sin asociar pago") + '</select></label></div>' +
       '<button class="button primary" type="submit">Ejecutar comparación →</button>' +
       '<p class="muted">La comparación registra coincidencia, diferencia o línea sin asociar. No modifica movimientos bancarios.</p></form>'
     : "";
