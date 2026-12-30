@@ -647,10 +647,6 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
    if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave de idempotencia ya fue usada con otra reversión.",409);
    return{reversalEntryId:prior.rows[0].cost_entry_id,reversedAmountMinor:prior.rows[0].amount_minor,replayed:true};
   }
-  await c.query(
-   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
-   [a.tenantId,a.locationId,costEntryId]
-  );
   const original=await c.query(
    "SELECT * FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
    [a.tenantId,a.locationId,costEntryId]
