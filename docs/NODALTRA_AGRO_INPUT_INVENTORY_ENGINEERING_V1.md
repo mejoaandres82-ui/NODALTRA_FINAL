@@ -121,3 +121,52 @@ Una segunda llamada con la misma clave y mismo hash devuelve el resultado origin
 - Formulación nutricional, dosis agronómicas y recomendaciones de aplicación; son otro flujo de decisión y seguridad.
 - Conectividad de básculas/IoT, GPS de almacén, lotes compuestos/mezclas, transferencias entre sucursales y conversión entre monedas/unidades heterogéneas.
 - Ajustes automáticos por pérdidas, caducidad o inventario negativo; toda corrección debe ser explícita, autorizada y auditable.
+
+## 9. Implementación registrada en la rama
+
+La rama \`feat/agro-input-inventory-ledger-v1-20261230\` contiene el primer vertical end-to-end:
+
+- \`050_agro_input_inventory_ledger.sql\`, registrada después de 049 en \`MIGRATION_FILES\`: catálogo Agro, links a SKU de proveedor, snapshots de unidad/factor de compra, lotes internos, movimientos, estados de lote, RLS/FORCE RLS, ACL y triggers de origen/cantidad/costo/inmutabilidad.
+- \`agro-input-inventory.mjs\`: creación de artículos, lectura de existencias y movimientos, recepción por lote, consumo FIFO/FEFO, merma, ajuste, reversión y transición de estado. Cantidad con aritmética entera de millonésimas y dinero en unidades menores enteras.
+- \`economic-network.mjs\`: la línea de compra puede seleccionar un SKU del proveedor ya vinculado a un artículo Agro; congela artículo, unidad base y factor. La recepción aceptada genera lote interno y movimiento de recepción; la rechazada no genera stock. El costo productivo se origina solo al consumir un lote.
+- \`agro-network.mjs\`: endpoints autenticados para artículos, lotes, saldos, movimientos, consumo, ajustes, merma, reversión y estados.
+- \`role-templates.mjs\` versión 6: roles \`agro_input_storekeeper\` y \`agro_input_controller\`; owner/manager reciben permisos completos. Las tablas de eventos quedan append-only en el reconciliador ACL.
+- UI: pestaña **Insumos y almacén**, formularios guiados para artículos, lotes, consumo y ajustes; formulario de SKU de proveedor y campos de lote/fecha/inspección en recepción. El almacenista ve una entrada independiente **Recepciones de insumos** y solo órdenes emitidas con líneas Agro; no obtiene permisos para administrar proveedores, crear/aprobar compras ni ver líneas de inventario genérico.
+- Los perfiles nuevos \`crop_producer\`, \`livestock_producer\` y \`mixed_agro_producer\` incluyen \`procurement\` por defecto. No se ha reescrito el perfil JSON de organizaciones existentes. El modo de inventario genérico \`inventoryMode\` permanece en \`none\`; las recepciones Agro no escriben en \`nodaltra_inventory_movements\`.
+
+### Integridad adicional
+
+- El mismo movimiento \`consumption\` referencia exactamente un costo de origen y una asignación completa a un único destino productivo. Un movimiento no puede generar dos costos; la restricción de fuente del ledger 049 evita el doble reconocimiento.
+- La reversión de consumo crea un movimiento compensatorio y revierte la entrada/asignación de costo original; los hechos anteriores no se actualizan.
+- Un lote recibido, su línea de recepción y su snapshot de compra quedan inmutables después de crear el lote. El estado cambia mediante eventos append-only.
+- Los locks por lote serializan consumos concurrentes. PostgreSQL vuelve a comprobar saldo físico y valor, y no permite saldo negativo.
+- Los movimientos y lotes están limitados por tenant/sucursal. La tabla de stock no necesita guardar una segunda cifra mutable: cantidad y valor se derivan del kardex append-only.
+
+## 10. Validación automatizada registrada
+
+HEAD comprobado: \`3ce5fd63f2ccd9d8003ccd044fd621397dd1360f\`.
+
+- API tests: PASS.
+- Business model registry tests: PASS.
+- Worker build: PASS.
+- Asset budget: PASS.
+- Backup/restore shell checks: PASS.
+- PostgreSQL 17 ledger + identity/RLS integration: PASS.
+- Security guard: PASS.
+- En la integración PostgreSQL se crea proveedor/SKU/orden, se aprueba por otra identidad (maker-checker), se recibe cantidad aceptada y rechazada, se genera lote Agro, se comprueba que no se movió el inventario genérico, se consumen 10 kg y se registra costo/asignación, se valida idempotencia y payload conflictivo, se revierte, se prueban dos consumos simultáneos de 30 kg sobre un lote de 50 kg y se verifica inmutabilidad.
+- El backup cifrado y el despliegue/verificación del Worker productivo se omiten en esta rama. Ninguna migración 050 se ejecutó fuera de PostgreSQL efímero de CI.
+
+## 11. Límites operativos de la primera versión implementada
+
+1. La valoración de lote usa el importe de la línea de compra aceptada, antes de repartir impuestos, flete, seguros, derechos o costos de recepción. No es costo puesto en almacén completo ni costo fiscal/contable certificado.
+2. FIFO/FEFO gobierna la selección física de lotes; no declara por sí mismo que la fórmula contable de inventario de la empresa sea FIFO, promedio ponderado o identificación específica. Esa política debe confirmarse con su responsable contable antes de estados financieros.
+3. No hay conciliación automática con CFDI/SAT, pagos, notas de crédito ni discrepancias factura–pedido–recepción. El folio/certificado se registra como referencia declarada; no se valida frente a un tercero.
+4. Una recepción parcial crea lote con el volumen aceptado; el rechazo permanece en la recepción y no aumenta existencias. El proveedor puede reponer la parte rechazada con una nueva recepción.
+5. Los factores de conversión se capturan y congelan por SKU de proveedor. No hay conversión entre dimensiones (kg↔l, unidad↔kg) ni conversión FX implícita.
+6. La merma de almacén se conserva como salida de inventario separada; no se capitaliza al costo del cultivo/hato automáticamente.
+7. No hay transferencias entre sucursales, lotes mezclados/compuestos, salidas IoT, códigos de barras, sensores de temperatura, conteo cíclico asistido ni fórmulas de aplicación/dosis.
+8. Una fecha de caducidad se controla cuando el artículo la exige; el sistema excluye lotes vencidos y estados no disponibles del consumo, pero no interpreta etiquetas ni confirma autorizaciones de SENASICA.
+9. La habilitación nueva de \`procurement\` aplica a perfiles creados con las plantillas actualizadas; las organizaciones previas requieren revisar/activar el módulo conforme a su política, sin una migración automática de sus configuraciones.
+
+**Estado de integración:** PR #134 se abrirá como draft, apilada sobre la rama de PR #133. No se ejecutó migración en staging/producción; no hubo deploy, cambios de secrets, R2 ni activación de Workers AI.
+
