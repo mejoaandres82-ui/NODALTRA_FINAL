@@ -110,19 +110,22 @@ export function renderProcurementView({ suppliers = [], supplierItems = [], agro
       '<div class="ops-summary"><span>Total</span><strong>' + moneyLabel(selectedOrder.totalMinor, selectedOrder.currency) + '</strong></div>' +
       receiveForm + '</section>'
     : '<section class="panel ops-panel"><p class="empty">Abre una orden para revisar sus líneas, aprobarla, emitirla o registrar una recepción parcial.</p></section>';
+  const supplierOptionsMarkup=suppliers.filter(item=>item.status==="active").map(item=>
+    '<option value="'+esc(item.supplierId)+'" data-currency="'+esc(item.defaultCurrency||"MXN")+'">'+esc(item.displayName)+'</option>'
+  ).join("");
   const supplierItemOptions=supplierItems.filter(item=>item.status==="active").map(item=>
     '<option value="'+esc(item.supplierItemId)+'" data-supplier-id="'+esc(item.supplierId)+'">'+esc(item.supplierName)+' · '+esc(item.name)+' · '+esc(item.baseUnit)+'/'+esc(item.purchaseUnit)+' · '+moneyLabel(item.unitPriceMinor,item.currency)+'</option>'
   ).join("");
   const createOrder = canCreateOrder && suppliers.some(item => item.status === "active")
     ? '<form id="purchase-order-form" class="device-form ops-form"><span class="eyebrow">NUEVA ORDEN</span><h3>Crear orden de compra</h3>' +
-      '<div class="form-grid"><label>Proveedor<select name="supplierId" id="purchase-order-supplier" required>' +
-      selectOptions(suppliers.filter(item => item.status === "active"), "supplierId", "displayName", "Selecciona proveedor") +
-      '</select></label><label>Fecha esperada<input name="expectedAt" type="date"></label>' +
+      '<div class="form-grid"><label>Proveedor<select name="supplierId" id="purchase-order-supplier" required><option value="">Selecciona proveedor</option>'+supplierOptionsMarkup+'</select></label>' +
+      '<label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label>' +
+      '<label>Fecha esperada<input name="expectedAt" type="date"></label>' +
       '<label>SKU del proveedor (opcional)<select name="supplierItemId" id="purchase-order-supplier-item"><option value="">Artículo manual / sin vínculo</option>'+supplierItemOptions+'</select></label>' +
       '<label>Artículo / insumo manual<input name="lineName" maxlength="180" placeholder="Ej. Semilla certificada"></label>' +
       '<label>Cantidad de compra<input name="quantity" inputmode="decimal" placeholder="100" required></label>' +
       '<label>Unidad de compra manual<input name="purchaseUnit" maxlength="40" placeholder="kg, saco, caja..."></label>' +
-      '<label>Precio unitario manual (MXN)<input name="unitPriceMxn" type="number" min="0" step="0.01" placeholder="250.00"></label>' +
+      '<label>Precio unitario manual (moneda seleccionada)<input name="unitPriceMxn" type="number" min="0" step="0.01" placeholder="250.00"></label>' +
       '<label>Impuesto (MXN)<input name="taxMxn" type="number" min="0" step="0.01" value="0"></label></div>' +
       '<label>Notas<input name="notes" maxlength="2000" placeholder="Condiciones, entrega, especificaciones"></label>' +
       '<button class="button primary" type="submit">Guardar borrador →</button>' +
@@ -130,12 +133,13 @@ export function renderProcurementView({ suppliers = [], supplierItems = [], agro
     : '<p class="empty">No tienes proveedores activos o permiso de captura de órdenes en esta sucursal.</p>';
   const createAgroSupplierItem=canManageAgroLinks&&suppliers.some(item=>item.status==="active")&&agroInputItems.some(item=>item.status==="active")
     ? '<form id="agro-supplier-item-form" class="device-form ops-form"><span class="eyebrow">CATÁLOGO DE ABASTO AGRO</span><h3>Vincular SKU de proveedor a un insumo</h3>' +
-      '<div class="form-grid"><label>Proveedor<select name="supplierId" required>'+selectOptions(suppliers.filter(item=>item.status==="active"),"supplierId","displayName","Selecciona proveedor")+'</select></label>' +
+      '<div class="form-grid"><label>Proveedor<select name="supplierId" id="agro-supplier-item-supplier" required><option value="">Selecciona proveedor</option>'+supplierOptionsMarkup+'</select></label>' +
+      '<label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label>' +
       '<label>Insumo Agro<select name="agroInputItemId" required>'+agroInputItems.filter(item=>item.status==="active").map(item=>'<option value="'+esc(item.inputItemId)+'" data-input-name="'+esc(item.name)+'" data-base-unit="'+esc(item.baseUnit)+'">'+esc(item.name)+' · '+esc(item.inputCategory)+' · '+esc(item.baseUnit)+'</option>').join("")+'</select></label>' +
       '<label>SKU del proveedor<input name="supplierSku" maxlength="80" placeholder="Código en catálogo del proveedor"></label>' +
       '<label>Unidad de compra<input name="purchaseUnit" maxlength="40" placeholder="saco, paca, caja..." required></label>' +
       '<label>Unidades base por unidad de compra<input name="inventoryQuantityPerPurchaseUnit" inputmode="decimal" value="1" required></label>' +
-      '<label>Precio por unidad de compra (MXN)<input name="unitPriceMxn" type="number" min="0" step="0.01" required></label>' +
+      '<label>Precio por unidad de compra<input name="unitPriceMxn" type="number" min="0" step="0.01" required></label>' +
       '<label>Pedido mínimo<input name="minimumOrderQuantity" inputmode="decimal" value="1" required></label>' +
       '<label>Plazo de entrega (días)<input name="leadTimeDays" type="number" min="0" max="365" value="0"></label>' +
       '</div><p class="muted">La unidad base se toma del catálogo Agro y no se puede cambiar en el SKU. El factor de conversión queda congelado en cada orden de compra.</p>' +
