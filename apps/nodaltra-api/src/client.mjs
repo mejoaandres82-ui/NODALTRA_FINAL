@@ -270,7 +270,7 @@ function renderAgroNetwork({units=[],cycles=[],lots=[],offers=[],demands=[],herd
  }).join("");
  const fulfillmentCards=fulfillments.map(item=>{
   const actions=[];
-  if(item.status==="ready")actions.push(["dispatched","Registrar despacho"],["cancelled","Cancelar"]);
+  if(item.status==="ready")actions.push(["dispatched","Registrar despacho"]);
   if(item.status==="dispatched")actions.push(["in_transit","Marcar en tránsito"],["failed","Reportar incidencia"],["returned","Devolver"]);
   if(item.status==="in_transit")actions.push(["delivered","Confirmar entrega"],["failed","Reportar incidencia"],["returned","Devolver"]);
   if(item.status==="failed")actions.push(["returned","Marcar devuelto"],["cancelled","Cerrar envío"]);
