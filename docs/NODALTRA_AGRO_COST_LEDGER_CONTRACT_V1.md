@@ -384,17 +384,30 @@ La rama `feat/agro-cost-ledger-contract-v1-20261230` contiene:
 - `apps/nodaltra-api/src/agro-network.mjs`: endpoints `GET /costs`, `GET /costs/summary`, `POST /costs`, `POST /costs/:costEntryId/allocations` y `POST /costs/:costEntryId/reversals`.
 - `apps/nodaltra-api/src/role-templates.mjs`: plantilla v5; `agro_cost_recorder` solo consulta y captura, no asigna ni revierte.
 - `apps/nodaltra-api/src/client.mjs`: captura y consulta dentro del workspace Agro; el rol de costos dispone de una pestaña aislada y los gerentes autorizados pueden asignar, consultar acumulados por destino y revertir con motivo.
-- Pruebas unitarias y de integración PostgreSQL 17 para RLS, permisos, idempotencia, duplicidad de origen, límites de asignación, reversión e inmutabilidad.
+- Pruebas unitarias y de integración PostgreSQL 17 para RLS, permisos, idempotencia, duplicidad de origen, límites de asignación, reversión e inmutabilidad; incluye una carrera concurrente que prueba que dos asignaciones simultáneas no pueden superar el costo fuente.
+- API y triggers usan advisory locks transaccionales por clave de idempotencia y costo fuente; el runtime conserva las tablas de costos en su catálogo append-only y no recibe UPDATE/DELETE.
 
 ### Limitaciones expresas de v1
 
-1. La captura es manual para insumos/servicios. Aún no hay un adaptador automático que convierta cada movimiento `order_consumption` de inventario en costo asignable a un ciclo/lote; la recepción `receipt` no se reconoce como costo productivo.
+1. La captura de insumos/servicios Agro aún no cuenta con un almacén Agro de existencias y lotes de insumos conectado al ledger. El adapter `feed_record` sirve únicamente para consumos declarados como no inventariados; no representa control de stock ni prueba por sí solo que el insumo no proceda de inventario.
 2. La importación de un registro de alimentación como costo directo exige una confirmación explícita de que no se controla en inventario. Esa confirmación es una declaración del usuario, no una detección automática del movimiento.
 3. No existe todavía una conciliación automática de compras, facturas, pagos, cantidades aceptadas, deducciones y liquidaciones netas B2B.
 4. La consulta por destino muestra asignaciones netas por concepto, moneda y base; todavía no calcula las vistas completas de costo de caja, operativo y económico, ni costo unitario comercializable.
 5. No se convierte moneda ni unidades comerciales heterogéneas. No se recomienda un precio neto hasta integrar output producido, calidad, cantidad aceptada, cobro liquidado y deducciones.
 6. La evidencia conserva referencias tipadas; el sistema no autentica facturas, laboratorios o certificados de forma externa. La captura no puede marcar una evidencia como `verified`.
 7. Los cálculos de costo por litro, docena, kilogramo o tonelada requieren primero producción real medida, mermas y unidad equivalente; no se infieren del tamaño del hato o de una meta planeada.
+
+## 15. Frontera entre inventario heredado e inventario Agro
+
+La inspección de las migraciones evita conectar modelos semánticamente incompatibles:
+
+- \`010_inventory_ledger.sql\` crea \`nodaltra_inventory_items\`, balances, recetas de producto y \`nodaltra_inventory_movements\`. Sus unidades base son \`g/ml/unit\` y el consumo nace de recetas al aceptar órdenes de producto (\`order_consumption\`). Es un flujo de inventario genérico de recetas/órdenes, no un modelo especializado para semillas, fertilizantes, fitosanitarios, forraje, medicamentos veterinarios o cosechas.
+- \`027_agro_producer_buyer_network.sql\` ya contiene unidades productivas, ciclos, lotes Agro, cantidad disponible/reservada, merma, calidad, trazabilidad y reservas B2B. Ese lote es el inventario comercial de producto obtenido; no debe duplicarse con otro saldo de cosecha.
+- \`037_agro_livestock_operations.sql\` contiene hato, animales, eventos sanitarios, pesajes, reproducción, movimientos y registros de alimentación. El registro de alimentación conserva costo/moneda y una referencia opcional de lote, pero no es un kardex por lote de insumo ni garantiza una salida de stock.
+
+**Decisión de ingeniería:** no conectar \`nodaltra_inventory_movements\` automáticamente con \`nodaltra_agro_cost_entries\` ni reutilizar las recetas de producto como consumos agropecuarios. La siguiente pieza debe ser un ledger independiente de insumos Agro, con artículos categorizados por uso agrícola/pecuario, lotes de recepción, unidad base declarada por artículo, cantidad disponible, caducidad cuando aplique, proveedor/documento de origen y movimientos append-only. Su consumo deberá crear el costo en la misma transacción y usar una referencia única \`inventory_movement\` como origen para impedir doble reconocimiento. Para evitar falsa precisión, cada consumo debe declarar destino (ciclo, lote, hato/animal o unidad productiva), cantidad, lote de proveedor, moneda y base de valoración. El detalle de método de valoración y la integración con compras/recepciones se especificará tras investigar y probar su aplicabilidad.
+
+**Límites del presente PR:** no crea ese almacén Agro, no altera el inventario genérico ni cambia el saldo disponible de \`nodaltra_agro_lots\`. El registro \`feed_record\` de costo directo sigue siendo una ruta de excepción para consumos declarados como no inventariados.
 
 **Estado operativo:** PR #133 continúa abierta y apilada sobre #132. La migración 049 no se ha ejecutado en ninguna base de datos productiva ni de staging. No se ha desplegado Worker ni modificado secretos/variables.
 
