@@ -156,19 +156,24 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
       '<button class="button primary small" data-route-dispatch="' + esc(route.routeId) + '" type="button">Despachar</button>' : '') +
     '</article>'
   ).join("");
-  const stopRows = stops.map(stop =>
-    '<article class="ops-row"><div><strong>' + esc(stop.sequence) + '. ' + esc(stop.stopType) + ' · ' +
-    esc(stop.address?.address || stop.address?.city || "Ubicación") + '</strong><small>' +
-    esc(stop.address?.city || "") + ' · ' + esc(stop.contactName || "Sin contacto") + ' · ' +
-    dateLabel(stop.plannedArrival) + '</small></div><span class="status">' + esc(stop.status) + '</span>' +
-    (canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status) && stop.status === "pending" ?
-      '<button class="button secondary small" data-stop-status="arrived" data-route-id="' + esc(selectedRoute.routeId) +
-      '" data-stop-id="' + esc(stop.stopId) + '" type="button">Llegué</button>' : '') +
-    (canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status) && stop.status === "arrived" ?
-      '<button class="button primary small" data-stop-status="completed" data-route-id="' + esc(selectedRoute.routeId) +
-      '" data-stop-id="' + esc(stop.stopId) + '" type="button">Completar</button>' : '') +
-    '</article>'
-  ).join("");
+  const stopRows = stops.map(stop => {
+    const active = canManage && ["dispatched", "in_progress"].includes(selectedRoute?.status);
+    const action = (status, label, primary = false) =>
+      '<button class="button ' + (primary ? "primary" : "secondary") + ' small" data-stop-status="' + status +
+      '" data-route-id="' + esc(selectedRoute.routeId) + '" data-stop-id="' + esc(stop.stopId) +
+      '" type="button">' + label + '</button>';
+    const actions = !active ? "" : [
+      ...(stop.status === "pending" ? [action("arrived", "Llegué"), action("failed", "Incidencia")] : []),
+      ...(stop.status === "pending" ? [action("skipped", "Omitir")] : []),
+      ...(stop.status === "arrived" ? [action("completed", "Completar", true), action("failed", "Incidencia")] : [])
+    ].join("");
+    return '<article class="ops-row"><div><strong>' + esc(stop.sequence) + '. ' + esc(stop.stopType) + ' · ' +
+      esc(stop.address?.address || stop.address?.city || "Ubicación") + '</strong><small>' +
+      esc(stop.address?.city || "") + ' · ' + esc(stop.contactName || "Sin contacto") + ' · ' +
+      dateLabel(stop.plannedArrival) + '</small>' +
+      (stop.notes ? '<small>Nota: ' + esc(stop.notes) + '</small>' : '') +
+      '</div><span class="status">' + esc(stop.status) + '</span>' + actions + '</article>';
+  }).join("");
   const carrierForm = canManage && canCarriers
     ? '<form id="carrier-form" class="device-form ops-form"><span class="eyebrow">TRANSPORTISTAS</span><h3>Registrar transportista</h3>' +
       '<div class="form-grid"><label>Nombre<input name="name" maxlength="180" required></label>' +
@@ -195,16 +200,20 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
       '<label>Contacto<input name="contactName" maxlength="180"></label><label>Teléfono<input name="contactPhone" maxlength="40"></label>' +
       '<label>Hora estimada<input name="plannedArrival" type="datetime-local"></label></div>' +
       '<button class="button primary" type="submit">Guardar parada →</button></form>' : "";
-  const shipmentRows = shipments.map(shipment =>
-    '<article class="ops-row"><div><strong>' + esc(shipment.recipientName) + '</strong><small>' +
-    esc(shipment.address?.city || "") + ' · ' + esc(shipment.trackingNumber || "Sin guía") + '</small><small>' +
-    esc(shipment.sourceType) + ' · ' + dateLabel(shipment.createdAt) + '</small></div><span class="status">' +
-    esc(shipmentStatus(shipment.status)) + '</span>' +
-    (canManage && shipment.status === "ready" ? '<button class="button secondary small" data-shipment-status="dispatched" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">Despachar</button>' : '') +
-    (canManage && shipment.status === "dispatched" ? '<button class="button secondary small" data-shipment-status="in_transit" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">En tránsito</button>' : '') +
-    (canManage && shipment.status === "in_transit" ? '<button class="button primary small" data-shipment-status="delivered" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">Entregado</button>' : '') +
-    '</article>'
-  ).join("");
+  const shipmentRows = shipments.map(shipment => {
+    const action = (status, label, primary = false) =>
+      '<button class="button ' + (primary ? "primary" : "secondary") + ' small" data-shipment-status="' + status +
+      '" data-shipment-id="' + esc(shipment.shipmentId) + '" type="button">' + label + '</button>';
+    let actions = "";
+    if (canManage && shipment.status === "ready") actions = action("dispatched", "Despachar") + (shipment.sourceType === "b2b_order" ? "" : action("cancelled", "Cancelar"));
+    if (canManage && shipment.status === "dispatched") actions = action("in_transit", "En tránsito", true) + action("failed", "Incidencia") + action("returned", "Devolver");
+    if (canManage && shipment.status === "in_transit") actions = action("delivered", "Entregado", true) + action("failed", "Incidencia") + action("returned", "Devolver");
+    if (canManage && shipment.status === "failed") actions = action("returned", "Marcar devuelto") + action("cancelled", "Cerrar envío");
+    return '<article class="ops-row"><div><strong>' + esc(shipment.recipientName) + '</strong><small>' +
+      esc(shipment.address?.city || "") + ' · ' + esc(shipment.trackingNumber || "Sin guía") + '</small><small>' +
+      esc(shipment.sourceType) + ' · ' + dateLabel(shipment.createdAt) + '</small></div><span class="status">' +
+      esc(shipmentStatus(shipment.status)) + '</span>' + actions + '</article>';
+  }).join("");
   const shipmentForm = canManage && canRoutes
     ? '<form id="shipment-form" class="device-form ops-form"><span class="eyebrow">ENVÍO DIRECTO</span><h3>Registrar envío</h3><div class="form-grid">' +
       '<label>Destinatario<input name="recipientName" maxlength="180" required></label><label>Dirección<input name="address" maxlength="300" required></label>' +
@@ -232,7 +241,10 @@ export function renderLogisticsView({ carriers = [], routes = [], shipments = []
     '<p class="ops-footnote">La planificación es manual. No hay contratación automática de transportistas ni optimización geoespacial sin una integración externa.</p>';
 }
 
-export function renderFinanceView({ payments = [], reconciliations = [], canManage = false }) {
+export function renderFinanceView({
+  payments = [], reconciliations = [], purchaseOrders = [], marketplaceOrders = [],
+  currentTenantId = "", canManage = false
+}) {
   const rows = payments.map(payment =>
     '<article class="ops-row"><div><strong>' + esc(payment.direction === "payable" ? "Por pagar" : "Por cobrar") +
     ' · ' + moneyLabel(payment.amountMinor, payment.currency) + '</strong><small>' +
@@ -247,15 +259,41 @@ export function renderFinanceView({ payments = [], reconciliations = [], canMana
       '<button class="button secondary small" data-payment-status="reversed" data-payment-id="' + esc(payment.paymentId) + '" type="button">Reversar</button>' : '') +
     '</article>'
   ).join("");
+  const paymentSourceOptions = [
+    ...purchaseOrders.filter(order => ["approved", "ordered", "partially_received", "received"].includes(order.status)).map(order => ({
+      value: "purchase_order:" + order.purchaseOrderId,
+      direction: "payable",
+      label: "Compra · " + order.orderNumber + " · " + (order.supplierName || "Proveedor") +
+        " · " + moneyLabel(order.totalMinor, order.currency) + " · " + purchaseStatus(order.status)
+    })),
+    ...marketplaceOrders.filter(order => ["accepted", "processing", "ready", "dispatched", "delivered", "completed"].includes(order.status)).map(order => {
+      const isBuyer = order.buyerTenantId === currentTenantId;
+      const item = order.item || {};
+      return {
+        value: "b2b_order:" + order.orderId,
+        direction: isBuyer ? "payable" : "receivable",
+        label: (isBuyer ? "Compra B2B · " : "Venta B2B · ") +
+          (item.title || item.productName || order.orderId) + " · " +
+          moneyLabel(order.totalMinor, order.currency) + " · " + order.status
+      };
+    })
+  ];
+  const paymentSourceSelect = '<label>Vincular a una operación<select name="sourceRef" id="payment-source">' +
+    '<option value="" data-direction="">Registro manual / sin orden</option>' +
+    paymentSourceOptions.map(source =>
+      '<option value="' + esc(source.value) + '" data-direction="' + source.direction + '">' +
+      esc(source.label) + '</option>'
+    ).join("") + '</select></label>';
   const paymentForm = canManage
     ? '<form id="payment-form" class="device-form ops-form"><span class="eyebrow">REGISTRO CONTABLE</span><h3>Registrar pago o cuenta pendiente</h3>' +
-      '<div class="form-grid"><label>Tipo<select name="direction"><option value="payable">Por pagar</option><option value="receivable">Por cobrar</option></select></label>' +
+      paymentSourceSelect +
+      '<div class="form-grid"><label>Tipo<select name="direction" id="payment-direction"><option value="payable">Por pagar</option><option value="receivable">Por cobrar</option></select></label>' +
       '<label>Importe (MXN)<input name="amountMxn" type="number" min="0.01" step="0.01" required></label>' +
       '<label>Método<select name="method"><option value="bank_transfer">Transferencia</option><option value="cash">Efectivo</option><option value="card_terminal">Terminal</option><option value="external_processor">Procesador externo</option><option value="other">Otro</option></select></label>' +
       '<label>Referencia externa<input name="externalReference" maxlength="180"></label></div>' +
       '<label>Notas<input name="notes" maxlength="1000"></label>' +
       '<button class="button primary" type="submit">Guardar registro pendiente →</button>' +
-      '<p class="muted">Esto registra el estado en NODALTRA. No transfiere dinero, no cobra tarjetas ni dispersa fondos.</p></form>'
+      '<p class="muted">Al vincular una compra o venta B2B, NODALTRA determina automáticamente si corresponde a pagar o cobrar según tu rol. Esto registra el movimiento; no transfiere dinero, no cobra tarjetas ni dispersa fondos.</p></form>'
     : '<p class="empty">Tu cuenta tiene permiso de consulta, pero no de registrar pagos.</p>';
   const reconciliationForm = canManage
     ? '<form id="reconciliation-form" class="device-form ops-form"><span class="eyebrow">CONCILIACIÓN MANUAL</span><h3>Comparar movimiento con estado de cuenta</h3>' +
