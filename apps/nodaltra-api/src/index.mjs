@@ -137,6 +137,7 @@ app.use("*", async (context, next) => {
     }
 
     if (requiresAal2ForSensitiveMutation(method, path)) {
+      requireOrigin(context, context.env || {});
       const identity = await requireUser(context, context.env || {});
       assertHighRiskAal2(identity, context.env || {});
     }
