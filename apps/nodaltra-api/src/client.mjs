@@ -18,6 +18,7 @@ const wholeMoney=n=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MX
 const periodDate=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(v)):"—";
 const date=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(v)):"—";
 const statusLabel=v=>({received:"Recibido",accepted:"Aceptado",queued:"En cola",preparing:"Preparando",ready:"Listo",served:"Entregado",cancelled:"Cancelado"}[v]||v);
+const canReadAgroNetwork=()=>state.enabledModules.includes("agro_marketplace")&&state.scope?.permissions?.includes("b2b.read")===true;
 const toast=(msg,error=false)=>{toastNode.textContent=msg;toastNode.classList.toggle("is-error",error);toastNode.classList.add("is-visible");clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>toastNode.classList.remove("is-visible"),3300);};
 
 async function api(path,options={},retry=true){
@@ -95,7 +96,7 @@ function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(state.enabledModules.includes("agro_marketplace")?[["agro-network","◆","Red de productores"]]:[])]},
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[])]},
   {label:"CADENA DE VALOR",items:[
    ...(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read")?[["procurement","▤","Proveedores y compras"]]:[]),
@@ -109,7 +110,7 @@ function renderShell(){
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
  const tabs=[["overview","Inicio"]];
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
- if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
+ if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
  if(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read"))tabs.push(["procurement","Compras"]);
@@ -483,7 +484,7 @@ async function loadFinanceTab(page){
 }
 
 async function loadAgroNetworkTab(page){
- const canProduce=state.enabledModules.includes("agro_production"),canBuy=state.enabledModules.includes("agro_marketplace"),canDispatch=state.enabledModules.includes("logistics_dispatch");
+ const canProduce=state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("operations.read")===true,canBuy=canReadAgroNetwork(),canDispatch=state.enabledModules.includes("logistics_dispatch")&&state.scope?.permissions?.includes("logistics.read")===true;
  const [u,y,l,o,d,h,fulfillments,orders,shipments]=await Promise.all([
   canProduce?api("/api/agro/network/production-units"):Promise.resolve({productionUnits:[]}),
   canProduce?api("/api/agro/network/cycles"):Promise.resolve({cycles:[]}),
@@ -505,6 +506,11 @@ async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
  try{
+  if(state.tab==="agro-network"&&!canReadAgroNetwork()){
+   state.tab="overview";
+   page.innerHTML=heading("ACCESO RESTRINGIDO","Red B2B no disponible","Tu cuenta no tiene permiso para consultar la red B2B de esta organización.");
+   return;
+  }
   if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
    return;
@@ -654,7 +660,7 @@ async function loadTab(){
      '<section class="panel"><header><div><span class="eyebrow">METODOLOGÍA</span><h2>Cómo interpretar estos datos</h2></div></header><div class="panel-list"><p class="muted">Carne en canal, peso vivo, leche, huevo, miel e inventario tienen unidades y periodos diferentes. El INPC mide precios al consumidor; el INPP mide precios al productor; ninguno equivale automáticamente al precio medio rural de un productor concreto.</p><p class="muted">Corte de producción más reciente: '+esc(data.asOf?.latestProductionPeriod||"—")+'. Corte de indicadores: '+esc(data.asOf?.latestPriceIndicatorPeriod||"—")+'. '+esc(ingestionLabel)+'.</p></div></section>';
     $("#updated-at").textContent="SIAP / INEGI · Corte "+(data.asOf?.latestProductionPeriod||"—");
 }else if(state.tab==="agro-network"){
-   if(!state.enabledModules.includes("agro_marketplace")){
+   if(!canReadAgroNetwork()){
     page.innerHTML=heading("MÓDULO NO DISPONIBLE","Red de mercado","El perfil no tiene habilitado el mercado agroalimentario.");return;
    }
    await loadAgroNetworkTab(page);
