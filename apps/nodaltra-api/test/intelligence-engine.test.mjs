@@ -386,3 +386,27 @@ test("tenant contract UUID is stable without replacing los IDs reales de NODALTR
     { code: "INVALID_SCOPE_ID" }
   );
 });
+
+test("M26 positivo exige regla aprobada y fuente oficial verificada vinculada", () => {
+  const missingEvidence = validateM26OperationAssessment({
+    status: "ALLOW", operationDate: "2026-07-01", rulesetVersion: "m26-test/1",
+    ruleRefs: [{ ruleId: "sale_rule", version: 1, status: "approved", sourceIds: ["official-source-1"] }],
+    sources: [], missingFacts: [], conditionsOutstanding: [], professionalReviewRequired: false
+  }, "2026-07-01");
+  assert.equal(missingEvidence.status, "UNKNOWN");
+  assert.equal(missingEvidence.authorizationGranted, false);
+
+  const verified = validateM26OperationAssessment({
+    status: "ALLOW", operationDate: "2026-07-01", rulesetVersion: "m26-test/1",
+    ruleRefs: [{ ruleId: "sale_rule", version: 1, status: "approved", sourceIds: ["official-source-1"] }],
+    sources: [{
+      sourceId: "official-source-1",
+      canonicalUrl: "https://www.dof.gob.mx/nota_detalle.php",
+      sha256: "ef".repeat(32),
+      sourceStatus: "verified", freshness: "fresh"
+    }],
+    missingFacts: [], conditionsOutstanding: [], professionalReviewRequired: false
+  }, "2026-07-01");
+  assert.equal(verified.status, "ALLOW");
+  assert.equal(verified.authorizationGranted, false);
+});
