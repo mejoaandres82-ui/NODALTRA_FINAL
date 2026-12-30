@@ -9,7 +9,7 @@ Dependency-free domain engine for governed agricultural and livestock decision s
 - Calculate lot-sale economics using BigInt, integer minor-currency units and fixed-point quantities.
 - Keep buyer offers, published references, seller asking prices, contracted prices and realized prices distinct.
 - Reject non-comparable price observations and incomplete cost ledgers as recommendation inputs.
-- Define bounded contracts and routing metadata for 15 domain specialists.
+- Define bounded contracts and routing metadata for 15 domain specialists; issue task envelopes and validate results against scoped fact/evidence references, exact tools and L0/L1 action ceilings.
 - Guard service-candidate lifecycle transitions with evidence and approval conditions.
 - Measure prediction errors on supplied holdout samples without training or mutating models.
 - Define explicit request/response boundaries for a future M26 operation evaluator and the existing M25 create-case contract.
