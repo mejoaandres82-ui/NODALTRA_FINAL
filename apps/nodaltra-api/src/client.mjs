@@ -1656,6 +1656,20 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
+ if(event.target.id==="agro-cost-domain"){
+  const select=$("#agro-cost-code");
+  if(select)select.innerHTML=agroCostCodeOptionsMarkup(event.target.value);
+  return;
+ }
+ if(event.target.matches(".agro-cost-allocation-method")){
+  const form=event.target.closest(".agro-cost-allocation-form");
+  const usesDriver=event.target.value!=="direct";
+  for(const name of ["driverValue","driverUnit"]){
+   const input=form?.elements?.[name];
+   if(input){input.disabled=!usesDriver;input.required=usesDriver;if(!usesDriver)input.value="";}
+  }
+  return;
+ }
  if(event.target.id==="agro-demand-category"){
   const form=event.target.closest("#agro-demand-form"),options=agroQualityOptionsMarkup(event.target.value);
   if(form)for(let index=0;index<3;index++){const select=form.querySelector('select[name="qualityCode'+index+'"]');if(select)select.innerHTML='<option value="">Sin requisito adicional</option>'+options;}
