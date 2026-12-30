@@ -1299,7 +1299,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           await livestockClient.query("ROLLBACK TO SAVEPOINT agro_cost_overallocation");
           await livestockClient.query("RELEASE SAVEPOINT agro_cost_overallocation");
           await livestockClient.query(
-            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,reversal_of_entry_id,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'reversal','livestock','feed','actual','consumed_input',now(),120000,'MXN','reversal',$2,'reversal','documented','[]'::jsonb,$2,'integration:cost:reversal:001',$3,$4)",
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,reversal_of_entry_id,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,'reversal','livestock','feed','actual','consumed_input',now(),120000,'MXN','reversal',$2::text,'reversal','documented','[]'::jsonb,$2::uuid,'integration:cost:reversal:001',$3,$4)",
             [costReversalId,costEntryId,'d'.repeat(64),userA]
           );
           await livestockClient.query(
