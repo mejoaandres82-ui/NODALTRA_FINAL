@@ -85,3 +85,10 @@ test("allows future dates for budget/forecast but not for actual costs", () => {
  assert.equal(normalizeAgroCostEntry({ ...entry, recordBasis: "budget", incurredAt: future }).recordBasis, "budget");
  assert.throws(() => normalizeAgroCostEntry({ ...entry, recordBasis: "actual", incurredAt: future }), { code: "FUTURE_COST_DATE" });
 });
+
+test("evidence only accepts typed references and rejects arbitrary secret-like payloads", () => {
+  assert.throws(() => normalizeAgroCostEntry({
+    ...entry,
+    evidence: [{ type: "invoice", reference: "F-001", password: "never store" }]
+  }), { code: "UNKNOWN_EVIDENCE_FIELD" });
+});
