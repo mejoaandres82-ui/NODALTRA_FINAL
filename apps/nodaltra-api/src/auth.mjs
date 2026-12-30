@@ -104,11 +104,13 @@ export async function mfaProviderRequest(env, accessToken, path, { method = "GET
   if (typeof accessToken !== "string" || accessToken.length < 40 || accessToken.length > 8192) {
     throw new AuthError("AUTHENTICATION_REQUIRED", "Inicia sesión para administrar la autenticación multifactor.", 401);
   }
-  const allowedPath = path === "/user" || path === "/factors" ||
-    path === "/factors/recovery-codes" || path === "/factors/recovery-codes/verify" ||
-    path === "/factors/recovery-codes/regenerate" ||
-    /^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:challenge|verify))?$/i.test(path);
-  if (!allowedPath || path.includes("..") || path.includes("?")) {
+  const factorId = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+  const expectedMethod = path === "/user" ? "GET"
+    : path === "/factors" ? "POST"
+    : new RegExp("^/factors/" + factorId + "/(?:challenge|verify)$","i").test(path) ? "POST"
+    : new RegExp("^/factors/" + factorId + "$","i").test(path) ? "DELETE"
+    : null;
+  if (!expectedMethod || method !== expectedMethod || path.includes("..") || path.includes("?")) {
     throw new AuthError("MFA_REQUEST_INVALID", "La operación MFA solicitada no es válida.", 400);
   }
   let response;
