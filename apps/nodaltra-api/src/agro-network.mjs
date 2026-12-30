@@ -747,17 +747,19 @@ api.get("/inputs/lots",async ctx=>{
 
 api.get("/inputs/targets",async ctx=>{
  const result=await scoped(ctx,"agro.inventory.issue","agro_production",async(c,a)=>{
-  const [units,cycles,lots,herds]=await Promise.all([
+  const [units,cycles,lots,herds,animals]=await Promise.all([
    c.query("SELECT production_unit_id AS id,name AS label FROM public.nodaltra_agro_production_units WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY name",[a.tenantId,a.locationId]),
-   c.query("SELECT production_cycle_id AS id,coalesce(product_name,cycle_type) AS label FROM public.nodaltra_agro_production_cycles WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY starts_on DESC",[a.tenantId,a.locationId]),
-   c.query("SELECT production_lot_id AS id,lot_code||' · '||product_name AS label FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY created_at DESC",[a.tenantId,a.locationId]),
-   c.query("SELECT herd_batch_id AS id,batch_code||' · '||species_name AS label FROM public.nodaltra_agro_herd_batches WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY started_on DESC",[a.tenantId,a.locationId])
+   c.query("SELECT production_cycle_id AS id,coalesce(product_name,cycle_type) AS label FROM public.nodaltra_agro_production_cycles WHERE tenant_id=$1 AND location_id=$2 AND status IN ('planned','active') ORDER BY starts_on DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT production_lot_id AS id,lot_code||' · '||product_name AS label FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND status IN ('available','partially_reserved') ORDER BY created_at DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT herd_batch_id AS id,batch_code||' · '||species_name AS label FROM public.nodaltra_agro_herd_batches WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY started_on DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT a.animal_id AS id,a.animal_code||' · '||coalesce(h.batch_code,'') AS label FROM public.nodaltra_agro_animals a JOIN public.nodaltra_agro_herd_batches h ON h.tenant_id=a.tenant_id AND h.location_id=a.location_id AND h.herd_batch_id=a.herd_batch_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.status='active' AND h.status='active' ORDER BY a.animal_code LIMIT 1000",[a.tenantId,a.locationId])
   ]);
   return{targets:[
    ...units.rows.map(x=>({...x,targetType:"production_unit"})),
    ...cycles.rows.map(x=>({...x,targetType:"production_cycle"})),
    ...lots.rows.map(x=>({...x,targetType:"production_lot"})),
-   ...herds.rows.map(x=>({...x,targetType:"herd_batch"}))
+   ...herds.rows.map(x=>({...x,targetType:"herd_batch"})),
+   ...animals.rows.map(x=>({...x,targetType:"animal"}))
   ]};
  });
  return ctx.json({ok:true,...result});
