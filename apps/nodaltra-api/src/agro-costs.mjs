@@ -19,7 +19,8 @@ const RECOGNITION = new Set([
   "opportunity_cost","financing_cost"
 ]);
 const SOURCES = new Set(["manual","external_document","feed_record"]);
-const EVIDENCE = new Set(["declared","documented","verified","disputed"]);
+const EVIDENCE = new Set(["declared","documented","disputed"]);
+const EVIDENCE_TYPES = new Set(["invoice","receipt","work_log","measurement","photo_reference","laboratory_report","certificate","feed_record","reversal_reason","other"]);
 const UNITS = new Set([
   "kg","g","mg","t","l","ml","m3","ha","m2","h","day","animal_day",
   "kWh","unit","piece","sack","bale","box","head","liter","other"
@@ -93,6 +94,7 @@ export function normalizeAgroCostEvidence(value,max=8192) {
     const unknown=Object.keys(item).filter(key=>!allowed.has(key));
     if(unknown.length)throw fail("UNKNOWN_EVIDENCE_FIELD","La evidencia contiene campos no permitidos: "+unknown.join(", ")+".");
     const type=text(item.type,"evidenceType",40);
+    if(!EVIDENCE_TYPES.has(type))throw fail("INVALID_EVIDENCE_TYPE","El tipo de evidencia no está en el catálogo v1.");
     const reference=item.reference==null?null:text(item.reference,"evidenceReference",240);
     const sha256=item.sha256==null?null:text(item.sha256,"evidenceSha256",64);
     if(sha256!==null&&!/^[a-f0-9]{64}$/i.test(sha256))throw fail("INVALID_EVIDENCE_HASH","sha256 de evidencia no es válido.");
@@ -141,6 +143,8 @@ export function normalizeAgroCostEntry(input) {
   if(servicePeriodStart&&servicePeriodEnd&&servicePeriodEnd<servicePeriodStart)throw fail("INVALID_COST_SERVICE_PERIOD","El fin del periodo no puede ser anterior al inicio.");
   if(value.recordBasis==="actual"&&new Date(incurredAt).getTime()>Date.now()+300000)throw fail("INVALID_ACTUAL_COST_DATE","La fecha de un costo real no puede ser futura.");
   if(value.sourceType==="feed_record"&&(value.domain!=="livestock"||value.costCode!=="feed"||value.recognitionBasis!=="consumed_input"||value.sourceComponent!=="direct_uninventoried"))throw fail("INVALID_FEED_COST_MAPPING","feed_record requiere dominio livestock, código feed, consumo y confirmación directa fuera de inventario.");
+  const evidence=normalizeAgroCostEvidence(value.evidence);
+  if((value.evidenceStatus??"declared")==="documented"&&evidence.length===0)throw fail("DOCUMENTED_EVIDENCE_REQUIRED","Un costo marcado como documentado requiere al menos una referencia de evidencia.");
   return Object.freeze({
     domain:value.domain,
     costCode:value.costCode,
@@ -157,7 +161,7 @@ export function normalizeAgroCostEntry(input) {
     sourceId:text(value.sourceId,"sourceId",180),
     sourceComponent:text(value.sourceComponent??"primary","sourceComponent",80),
     evidenceStatus:value.evidenceStatus??"declared",
-    evidence:normalizeAgroCostEvidence(value.evidence),
+    evidence,
     idempotencyKey:idempotencyKey(value.idempotencyKey)
   });
 }
