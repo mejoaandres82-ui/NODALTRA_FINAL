@@ -50,6 +50,10 @@ function positiveInteger(value, field) {
   if (!Number.isInteger(value) || value < 1) fail("INVALID_INTEGER", field + " debe ser un entero positivo.");
   return value;
 }
+function booleanValue(value, field) {
+  if (typeof value !== "boolean") fail("INVALID_BOOLEAN", field + " debe ser booleano explícito.");
+  return value;
+}
 function date(value, field, optional = false) {
   if (optional && (value === undefined || value === null)) return null;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) fail("INVALID_DATE", field + " debe usar YYYY-MM-DD.");
@@ -89,8 +93,8 @@ function validateVariable(item, index) {
     validRange,
     missingDataPolicy: oneOf(item.missingDataPolicy, MISSING_POLICIES, field + ".missingDataPolicy"),
     criticality: oneOf(item.criticality, new Set(["critical","high","medium","low"]), field + ".criticality"),
-    economicRelevance: item.economicRelevance === true,
-    regulatoryRelevance: item.regulatoryRelevance === true
+    economicRelevance: booleanValue(item.economicRelevance, field + ".economicRelevance"),
+    regulatoryRelevance: booleanValue(item.regulatoryRelevance, field + ".regulatoryRelevance")
   };
 }
 
@@ -131,7 +135,7 @@ export function validateServiceIntelligenceProfile(input) {
       countryCodes,
       stateCodes: stringArray(input.jurisdictionScope.stateCodes ?? [], "stateCodes", null, 0, 100),
       municipalityCodes: stringArray(input.jurisdictionScope.municipalityCodes ?? [], "municipalityCodes", null, 0, 500),
-      crossBorder: input.jurisdictionScope.crossBorder === true
+      crossBorder: booleanValue(input.jurisdictionScope.crossBorder, "jurisdictionScope.crossBorder")
     },
     legalRuleRefs: ruleRefs,
     knowledgeSourceRefs: stringArray(input.knowledgeSourceRefs, "knowledgeSourceRefs", null, 0, 200),
@@ -205,6 +209,7 @@ export function validateAgentDecisionContext(input) {
     object(fact, field);
     exactKeys(fact, ["key","value","unit","classification","sourceIds","observedAt"], field);
     const refs = stringArray(fact.sourceIds, field + ".sourceIds", null, 1, 30);
+    if (!(typeof fact.value === "string" || typeof fact.value === "boolean" || (typeof fact.value === "number" && Number.isFinite(fact.value)))) fail("INVALID_FACT_VALUE", field + ".value debe ser escalar: texto, número finito o booleano.");
     for (const ref of refs) if (!sourceIds.has(ref)) fail("UNKNOWN_FACT_SOURCE", field + " referencia una fuente inexistente: " + ref);
     return { key: code(fact.key, field + ".key"), value: fact.value, unit: fact.unit == null ? null : text(fact.unit, field + ".unit", 64), classification: oneOf(fact.classification, VARIABLE_CLASSIFICATIONS, field + ".classification"), sourceIds: refs, observedAt: dateTime(fact.observedAt, field + ".observedAt") };
   });
@@ -224,7 +229,7 @@ export function validateAgentDecisionContext(input) {
     missingFacts: stringArray(input.legalAssessment.missingFacts, "legalAssessment.missingFacts", null, 0, 100),
     blockingIssues: stringArray(input.legalAssessment.blockingIssues, "legalAssessment.blockingIssues", null, 0, 100),
     conditionsOutstanding: stringArray(input.legalAssessment.conditionsOutstanding, "legalAssessment.conditionsOutstanding", null, 0, 100),
-    professionalReviewRequired: input.legalAssessment.professionalReviewRequired === true
+    professionalReviewRequired: booleanValue(input.legalAssessment.professionalReviewRequired, "legalAssessment.professionalReviewRequired")
   };
   object(input.economicAssessment, "economicAssessment");
   exactKeys(input.economicAssessment, ["status","currencyCode","calculationVersion","scenarios","missingInputs","assumptions"], "economicAssessment");
@@ -278,11 +283,14 @@ export function evaluateDecisionGate(input) {
   if (legal.status === "REVIEW_REQUIRED" || legal.professionalReviewRequired) reasons.push("La evaluación requiere revisión profesional o humana.");
   if (legal.missingFacts.length) reasons.push("Faltan hechos jurídicamente relevantes: " + legal.missingFacts.join(", "));
   if (legal.conditionsOutstanding.length) reasons.push("Hay condiciones pendientes: " + legal.conditionsOutstanding.join(", "));
+  const unusableRules = legal.ruleRefs.filter(rule => !["active","not_applicable"].includes(rule.status));
+  if (unusableRules.length) reasons.push("Hay reglas jurídicas no activas, no verificadas o rechazadas: " + unusableRules.map(rule => rule.ruleId).join(", "));
+  if ((legal.status === "ALLOW" || legal.status === "ALLOW_WITH_CONDITIONS") && legal.ruleRefs.length === 0) reasons.push("No hay referencias versionadas de reglas que sustenten el resultado jurídico.");
   const legalSourceIds = new Set(legal.ruleRefs.flatMap(rule => rule.sourceIds));
   for (const source of context.sources) {
     const isLegal = legalSourceIds.has(source.sourceId) || source.authorityTier === "A1_PRIMARY_LEGAL";
     if (!isLegal) continue;
-    if (source.sourceStatus !== "verified" || ["stale","unavailable","not_covered"].includes(source.freshness)) reasons.push("La fuente jurídica " + source.sourceId + " no está verificada o está desactualizada.");
+    if (source.sourceStatus !== "verified" || source.freshness !== "fresh") reasons.push("La fuente jurídica " + source.sourceId + " no está verificada o no cumple la política de frescura.");
     if (source.effectiveFrom && context.service.operationDate < source.effectiveFrom) reasons.push("La fuente " + source.sourceId + " aún no estaba vigente en la fecha de operación.");
     if (source.effectiveTo && context.service.operationDate > source.effectiveTo) reasons.push("La fuente " + source.sourceId + " ya no estaba vigente en la fecha de operación.");
   }
@@ -295,14 +303,14 @@ export function evaluateDecisionGate(input) {
   const rejected = context.requiredApprovals.filter(item => item.status === "rejected");
   if (pending.length) reasons.push("Existen aprobaciones humanas pendientes.");
   if (rejected.length) reasons.push("Una aprobación requerida fue rechazada.");
-  const sourceProblem = reasons.some(item => item.includes("fuente jurídica") || item.includes("vigente"));
+  if (rejected.length) return { status: "blocked", canRecommend: false, canPrepare: false, canExecute: false, reasons, requiredHumanRoles: [] };
+  const sourceProblem = reasons.some(item => item.includes("fuente jurídica") || item.includes("vigente") || item.includes("reglas jurídicas") || item.includes("referencias versionadas"));
   if (legal.status === "UNKNOWN" || legal.status === "REVIEW_REQUIRED" || legal.professionalReviewRequired || legal.missingFacts.length || sourceProblem) {
     return { status: "review_required", canRecommend: false, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   }
   if (legal.conditionsOutstanding.length || economic.status === "partial" || economic.status === "insufficient" || (economic.status === "complete" && economic.scenarios.length === 0)) {
     return { status: "needs_information", canRecommend: false, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   }
-  if (rejected.length) return { status: "blocked", canRecommend: false, canPrepare: false, canExecute: false, reasons, requiredHumanRoles: [] };
   if (pending.length) return { status: "awaiting_human_approval", canRecommend: true, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: pending.map(item => item.role) };
   if (legal.status === "ALLOW" || legal.status === "ALLOW_WITH_CONDITIONS") {
     return { status: "ready_for_human_decision", canRecommend: true, canPrepare: true, canExecute: false, reasons, requiredHumanRoles: [] };
