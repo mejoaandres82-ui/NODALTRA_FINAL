@@ -10,8 +10,8 @@ export function requiresAal2ForSensitiveMutation(method, path) {
   if (/^\/api\/economic\/(purchase-orders|payments|marketplace\/orders)\b/.test(route)) return true;
   if (/^\/api\/economic\/routes\/[^/]+\/dispatch$/.test(route)) return true;
   if (/^\/api\/economic\/shipments\/[^/]+\/status$/.test(route)) return true;
-  if (/^\/api\/agro\/network\/(offers|demand|matches|fulfillments)(\/|$)/.test(route)) return true;
-  if (/^\/api\/agro\/network\/herds\/[^/]+\/(health|feed|weights|reproduction|movements)(\/|$)/.test(route)) return true;
+  if (route.startsWith("/api/agro/network/") || route.startsWith("/api/field/")) return true;
+  if (route.startsWith("/api/agents/") && route !== "/api/agents/assist") return true;
   return false;
 }
 
