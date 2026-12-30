@@ -206,11 +206,19 @@ api.post("/suppliers/:supplierId/items", async context => {
   const body = record(await readJson(context, 8 * 1024));
   const supplierItem = await authorized(context, "procurement.manage", "procurement", async (client, auth) => {
     const supplierId = validUuid(context.req.param("supplierId"),"supplier");
+    const agroInputItemId=body.agroInputItemId?validUuid(body.agroInputItemId,"agroInputItem"):null;
+    const baseUnit=requiredString(body.baseUnit,"baseUnit",10);
+    if(!["g","kg","ml","l","unit","box","case"].includes(baseUnit))inputError("INVALID_BASE_UNIT","La unidad del proveedor no es válida.");
+    if(agroInputItemId){
+      const inputItem=await client.query("SELECT base_unit,status FROM public.nodaltra_agro_input_items WHERE tenant_id=$1 AND location_id=$2 AND input_item_id=$3",[auth.tenantId,auth.locationId,agroInputItemId]);
+      if(!inputItem.rowCount||inputItem.rows[0].status!=="active")inputError("AGRO_INPUT_ITEM_NOT_FOUND","El insumo Agro no existe o está inactivo.",404);
+      if(inputItem.rows[0].base_unit!==baseUnit)inputError("AGRO_INPUT_UNIT_MISMATCH","La unidad base del SKU debe coincidir exactamente con la del insumo Agro.");
+    }
     const result = await client.query(
       "INSERT INTO nodaltra_supplier_items(tenant_id,location_id,supplier_item_id,supplier_id,supplier_sku,name,description,base_unit,purchase_unit,inventory_quantity_per_purchase_unit,unit_price_minor,currency,minimum_order_quantity,lead_time_days,status,agro_input_item_id) " +
       "SELECT $1,$2,$3,s.supplier_id,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'active',$15 FROM nodaltra_supplier_accounts s " +
       "WHERE s.tenant_id=$1 AND s.location_id=$2 AND s.supplier_id=$4 AND s.status='active' RETURNING supplier_item_id AS \"supplierItemId\",name,unit_price_minor AS \"unitPriceMinor\",currency,status",
-      [auth.tenantId,auth.locationId,randomUUID(),supplierId,optionalString(body.supplierSku,80),requiredString(body.name,"name"),optionalString(body.description,1200)||"",(() => { const unit=requiredString(body.baseUnit,"baseUnit",10); if(!["g","kg","ml","l","unit","box","case"].includes(unit)) inputError("INVALID_BASE_UNIT","La unidad base no es válida."); return unit; })(),requiredString(body.purchaseUnit,"purchaseUnit",40),decimal(body.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),integerMoney(body.unitPriceMinor,"unitPriceMinor"),currency(body.currency),decimal(body.minimumOrderQuantity ?? "1","minimumOrderQuantity"),Number.isSafeInteger(body.leadTimeDays)?Math.max(0,Math.min(365,body.leadTimeDays)):0,body.agroInputItemId?validUuid(body.agroInputItemId,"agroInputItem"):null]
+      [auth.tenantId,auth.locationId,randomUUID(),supplierId,optionalString(body.supplierSku,80),requiredString(body.name,"name"),optionalString(body.description,1200)||"",baseUnit,requiredString(body.purchaseUnit,"purchaseUnit",40),decimal(body.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),integerMoney(body.unitPriceMinor,"unitPriceMinor"),currency(body.currency),decimal(body.minimumOrderQuantity ?? "1","minimumOrderQuantity"),Number.isSafeInteger(body.leadTimeDays)?Math.max(0,Math.min(365,body.leadTimeDays)):0,agroInputItemId]
     );
     if (!result.rowCount) inputError("SUPPLIER_NOT_FOUND","El proveedor no existe o no está activo.",404);
     return result.rows[0];
@@ -295,12 +303,14 @@ api.post("/purchase-orders", async context => {
       const lineTotal = minorForQuantity(quantity,unitPrice);
       subtotal += lineTotal;
       if (!Number.isSafeInteger(subtotal)) inputError("AMOUNT_TOO_LARGE","El subtotal supera el límite seguro.");
+      const ingredientId=line.inventoryIngredientId ? requiredString(line.inventoryIngredientId,"inventoryIngredientId",128) : null;
+      if(item?.agro_input_item_id&&ingredientId)inputError("MIXED_INVENTORY_VERTICALS","Una línea de compra no puede afectar inventario genérico e inventario Agro.",409);
       normalized.push({
         supplierItemId: item?.supplier_item_id || null,
         sku: item?.supplier_sku || optionalString(line.sku,80),
         name,quantity,unit,
         factor: item?.inventory_quantity_per_purchase_unit || decimal(line.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),
-        ingredientId: line.inventoryIngredientId ? requiredString(line.inventoryIngredientId,"inventoryIngredientId",128) : null,
+        ingredientId,
         agroInputItemId:item?.agro_input_item_id||null,agroInputBaseUnit:item?.base_unit||null,
         unitPrice,lineTotal,notes: optionalString(line.notes,500)
       });
