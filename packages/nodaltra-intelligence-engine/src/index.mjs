@@ -248,6 +248,9 @@ const COST_EVIDENCE = new Set(["documented", "declared", "disputed"]);
 const ALLOCATIONS = new Set(["direct", "allocated", "unallocated"]);
 const PRICE_SOURCE_STATUS = new Set(["verified", "pending_review", "rejected", "unavailable"]);
 const PRICE_FRESHNESS = new Set(["fresh", "aging", "stale", "unavailable"]);
+const COUNTERPARTY_STATUS = new Set(["verified", "unverified", "unknown"]);
+const PAYMENT_RELIABILITY = new Set(["verified_history", "guarantee_or_collateral", "reported_only", "unknown"]);
+const COMMERCIAL_STATUS = new Set(["open", "contracted", "invoiced", "collected", "expired", "withdrawn"]);
 
 function addMinor(left, right) { return left + right; }
 function toSafeMinor(value) {
@@ -329,6 +332,9 @@ export function calculateAgroSaleEconomics(input) {
     const sourceStatus = oneOf(price.sourceStatus, PRICE_SOURCE_STATUS, "price.sourceStatus");
     const freshness = oneOf(price.freshness, PRICE_FRESHNESS, "price.freshness");
     const evidenceStatus = oneOf(price.evidenceStatus, COST_EVIDENCE, "price.evidenceStatus");
+    const counterpartyStatus = oneOf(price.counterpartyStatus, COUNTERPARTY_STATUS, "price.counterpartyStatus");
+    const paymentReliability = oneOf(price.paymentReliability, PAYMENT_RELIABILITY, "price.paymentReliability");
+    const commercialStatus = oneOf(price.commercialStatus, COMMERCIAL_STATUS, "price.commercialStatus");
     const feeBps = integer(item.commissionBps ?? 0, "commissionBps");
     const lossBps = integer(item.expectedLossBps ?? 0, "expectedLossBps");
     const storageMinor = amountMinor(item.storageCostMinor ?? "0", "storageCostMinor");
@@ -358,17 +364,29 @@ export function calculateAgroSaleEconomics(input) {
     const breakEvenNumerator = (totalCost + sellingCosts) * QUANTITY_SCALE * BPS;
     const breakEvenDenominator = netQuantityMicros * (BPS - BigInt(feeBps));
     const breakEvenPrice = breakEvenDenominator > 0n ? divCeil(breakEvenNumerator, breakEvenDenominator) : null;
+    const statusMatchesBasis = {
+      buyer_offer: commercialStatus === "open",
+      contracted: ["contracted", "invoiced", "collected"].includes(commercialStatus),
+      invoiced: ["invoiced", "collected"].includes(commercialStatus),
+      collected: commercialStatus === "collected"
+    }[price.basis] === true;
+    const counterpartyReliable = counterpartyStatus === "verified"
+      && ["verified_history", "guarantee_or_collateral"].includes(paymentReliability);
     const priceIsFirm = ["buyer_offer", "contracted", "invoiced", "collected"].includes(price.basis)
-      && sourceStatus === "verified" && freshness === "fresh" && evidenceStatus === "documented";
+      && sourceStatus === "verified" && freshness === "fresh" && evidenceStatus === "documented"
+      && counterpartyReliable && statusMatchesBasis;
     const warnings = [];
     if (!["buyer_offer", "contracted", "invoiced", "collected"].includes(price.basis)) warnings.push("La base del precio no es una oferta firme ni un precio contratado/realizado.");
     if (sourceStatus !== "verified" || freshness !== "fresh" || evidenceStatus !== "documented") warnings.push("La fuente o evidencia de precio no cumple verificación/frescura/documentación para considerarse firme.");
+    if (!counterpartyReliable) warnings.push("La contraparte o su confiabilidad de pago no tiene evidencia suficiente.");
+    if (!statusMatchesBasis) warnings.push("El estado comercial no coincide con la base de precio declarada.");
     if (lossBps > 0) warnings.push("La merma esperada es un supuesto de entrada; requiere evidencia y no representa una medición.");
     if (!comparable) warnings.push("No comparable: " + mismatches.join(", "));
     return {
       alternativeId, label: text(item.label, "alternative.label", 160),
       alternativeType: text(item.alternativeType, "alternative.alternativeType", 40),
-      priceBasis: price.basis, sourceRef, sourceSha256, sourceStatus, freshness, evidenceStatus, observedAt, comparable, mismatches,
+      priceBasis: price.basis, sourceRef, sourceSha256, sourceStatus, freshness, evidenceStatus,
+      counterpartyStatus, paymentReliability, commercialStatus, observedAt, comparable, mismatches,
       grossRevenueMinor: toSafeMinor(grossMinor), commissionMinor: toSafeMinor(commissionMinor),
       storageCostMinor: toSafeMinor(storageMinor), logisticsCostMinor: toSafeMinor(logisticsMinor),
       financingCostMinor: toSafeMinor(financingMinor), otherCostMinor: toSafeMinor(otherMinor),
@@ -386,7 +404,10 @@ export function calculateAgroSaleEconomics(input) {
   if (unallocatedCostCount > 0) missingInputs.push("allocation_driver_for_overhead");
   if (alternatives.length === 0) missingInputs.push("price_alternative_with_source_reference");
   if (evaluated.some(item => !item.comparable)) missingInputs.push("equivalent_product_presentation_quality_unit_and_geography");
-  if (evaluated.some(item => !item._firm)) missingInputs.push("fresh_verified_documented_firm_buyer_offer_or_realized_price");
+  if (evaluated.some(item => !item._firm)) {
+    missingInputs.push("fresh_verified_documented_firm_buyer_offer_or_realized_price");
+    missingInputs.push("verified_counterparty_and_payment_reliability_evidence");
+  }
   const allCostsDocumented = costs.length > 0 && documentedCosts > 0n && declaredCosts === 0n && excludedCostCount === 0;
   const allPricesComparableAndFirm = evaluated.length > 0 && evaluated.every(item => item._comparable && item._firm);
   const status = !documentedCosts && !declaredCosts || !evaluated.length
