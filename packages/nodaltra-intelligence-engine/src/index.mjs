@@ -184,7 +184,7 @@ export async function buildAgroLotDecisionContext(input) {
   const allowedActionLevels = ["L0"];
   if (permissions.has("operations.read")) allowedActionLevels.push("L1");
 
-  const decisionContext = validateAgentDecisionContext({
+  const contextInput = {
     schemaVersion: 1,
     contextId, tenantId, actorId,
     service: {
@@ -220,8 +220,11 @@ export async function buildAgroLotDecisionContext(input) {
     },
     requiredApprovals: [],
     allowedActionLevels
-  });
-  const decisionGate = evaluateDecisionGate(decisionContext);
+  };
+  const decisionContext = validateAgentDecisionContext(contextInput);
+  // PR #134 normalizes an omitted horizonDays to null, then its gate revalidates
+  // and rejects null. Evaluate the original input once to preserve the contract.
+  const decisionGate = evaluateDecisionGate(contextInput);
   const pathway = [
     { step: 1, action: "Confirmar la entidad legal y actividad registrada del vendedor.", owner: "organization_owner", status: "missing_information" },
     { step: 2, action: "Completar contraparte, destino, transporte, custodia y condiciones de pago.", owner: "seller_and_buyer", status: "missing_information" },
