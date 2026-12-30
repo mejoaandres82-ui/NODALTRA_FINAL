@@ -92,7 +92,10 @@ function economicFixture(overrides = {}) {
         sourceSha256: "cd".repeat(32),
         sourceStatus: "verified",
         freshness: "fresh",
-        evidenceStatus: "documented"
+        evidenceStatus: "documented",
+        counterpartyStatus: "verified",
+        paymentReliability: "verified_history",
+        commercialStatus: "open"
       },
       commissionBps: 500,
       expectedLossBps: 0,
@@ -330,4 +333,13 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     }),
     { code: "LOT_LOCATOR_REQUIRED" }
   );
+});
+
+test("una contraparte no verificada o sin historial/garantía de pago no habilita recomendación", () => {
+  const input = economicFixture();
+  input.alternatives[0].price.paymentReliability = "unknown";
+  const result = calculateAgroSaleEconomics(input);
+  assert.equal(result.recommendationReady, false);
+  assert.ok(result.alternatives[0].warnings.some(warning => /confiabilidad de pago/i.test(warning)));
+  assert.ok(result.missingInputs.includes("verified_counterparty_and_payment_reliability_evidence"));
 });
