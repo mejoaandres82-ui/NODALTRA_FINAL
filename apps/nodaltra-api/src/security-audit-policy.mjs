@@ -1,5 +1,20 @@
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/ig;
 
+export function requiresAal2ForSensitiveMutation(method, path) {
+  const verb = String(method || "GET").toUpperCase();
+  const route = String(path || "");
+  if (!["POST","PUT","PATCH","DELETE"].includes(verb)) return false;
+  if (route.startsWith("/api/auth/mfa/")) return false;
+  if (route === "/api/members/invitations/accept") return false;
+  if (/^\/api\/(platform|catalog|members|devices)\//.test(route)) return true;
+  if (/^\/api\/economic\/(purchase-orders|payments|marketplace\/orders)\b/.test(route)) return true;
+  if (/^\/api\/economic\/routes\/[^/]+\/dispatch$/.test(route)) return true;
+  if (/^\/api\/economic\/shipments\/[^/]+\/status$/.test(route)) return true;
+  if (/^\/api\/agro\/network\/(offers|demand|matches|fulfillments)(\/|$)/.test(route)) return true;
+  if (/^\/api\/agro\/network\/herds\/[^/]+\/(health|feed|weights|reproduction|movements)(\/|$)/.test(route)) return true;
+  return false;
+}
+
 export function classifySensitiveRequest(method, path) {
   const verb = String(method || "GET").toUpperCase();
   const route = String(path || "");
