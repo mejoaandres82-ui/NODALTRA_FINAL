@@ -7,6 +7,7 @@ import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
 import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
+import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -715,6 +716,73 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
   }
   return{...inserted.rows[0],reversedAllocations,replayed:false};
  });
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+
+api.get("/inputs",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const items=await listAgroInputItems(c,{tenantId:a.tenantId,locationId:a.locationId});
+  return{items};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/inputs",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,8*1024));
+ const item=await scoped(ctx,"agro.inventory.item.manage","agro_production",async(c,a,u)=>
+  createAgroInputItem(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,input:body})
+ );
+ return ctx.json({ok:true,item},201);
+});
+
+api.get("/inputs/:inputItemId/lots",async ctx=>{
+ const inputItemId=id(ctx.req.param("inputItemId"),"inputItemId");
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const lots=await listAgroInputLots(c,{tenantId:a.tenantId,locationId:a.locationId,inputItemId,includeEmpty:ctx.req.query("includeEmpty")==="true"});
+  return{lots};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/inputs/:inputItemId/consumptions",async ctx=>{
+ origin(ctx);
+ const inputItemId=id(ctx.req.param("inputItemId"),"inputItemId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.issue","agro_production",async(c,a,u)=>
+  issueAgroInput(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputItemId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/waste",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  recordAgroInputWaste(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/adjustments",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  recordAgroInputAdjustment(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/status",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.quarantine","agro_production",async(c,a,u)=>
+  changeAgroInputLotStatus(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
  return ctx.json({ok:true,...result},result.replayed?200:201);
 });
 
