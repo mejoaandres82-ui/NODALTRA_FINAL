@@ -85,6 +85,23 @@ async function sha256Hex(value) {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
+function scopeIdentifier(value, field) {
+  if (typeof value !== "string" || value.length < 1 || value.length > 128
+    || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(value)) {
+    fail("INVALID_SCOPE_ID", field + " no tiene el formato de identificador de scope de NODALTRA.");
+  }
+  return value;
+}
+async function contractTenantUuid(tenantRef) {
+  // NODALTRA tenants are opaque text IDs (for example tenant-<uuid>), while
+  // PR #134's version-1 context contract requires UUID. Derive a stable,
+  // domain-separated pseudonymous contract UUID; never use it for SQL auth.
+  const hex = (await sha256Hex("nodaltra:agent-context:tenant:v1:" + tenantRef)).slice(0, 32).split("");
+  hex[12] = "5";
+  hex[16] = (parseInt(hex[16], 16) & 0x3 | 0x8).toString(16);
+  const value = hex.join("");
+  return value.slice(0, 8) + "-" + value.slice(8, 12) + "-" + value.slice(12, 16) + "-" + value.slice(16, 20) + "-" + value.slice(20);
+}
 function normalizeTemporal(value) {
   if (value instanceof Date) return value.toISOString();
   return value == null ? null : String(value);
@@ -112,9 +129,12 @@ function addFact(facts, key, value, unit, classification, sourceId, observedAt) 
  */
 export async function buildAgroLotDecisionContext(input) {
   record(input, "input");
-  const tenantId = uuid(input.tenantId, "tenantId");
+  const tenantRef = scopeIdentifier(input.tenantId, "tenantId");
   const actorId = uuid(input.actorId, "actorId");
-  const locationId = uuid(input.locationId, "locationId");
+  const locationRef = scopeIdentifier(input.locationId, "locationId");
+  const tenantId = await contractTenantUuid(tenantRef);
+  const organization = record(input.organization || {}, "organization");
+  const participant = record(input.participant || {}, "participant");
   const lot = record(input.lot, "lot");
   uuid(lot.productionLotId, "lot.productionLotId");
   const retrievedAt = dateTime(input.retrievedAt || new Date().toISOString(), "retrievedAt");
@@ -123,7 +143,18 @@ export async function buildAgroLotDecisionContext(input) {
   const traceability = record(input.traceability || {}, "traceability");
   const stateCode = typeof lot.stateCode === "string" && /^MX-[A-Z]{3}$/.test(lot.stateCode) ? lot.stateCode : "MX-UNK";
   const snapshot = {
-    tenantId, actorId, locationId, operationDate,
+    tenantRef, tenantContractId: tenantId, actorId, locationRef, operationDate,
+    organization: {
+      tenantName: organization.tenantName || null,
+      industryCode: organization.industryCode || null,
+      organizationStructure: organization.organizationStructure || null,
+      profileRevision: organization.profileRevision || null,
+      enabledModules: Array.isArray(organization.enabledModules) ? [...organization.enabledModules].sort() : []
+    },
+    participant: {
+      membershipId: participant.membershipId || null,
+      permissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : []
+    },
     lot: {
       productionLotId: lot.productionLotId, lotCode: lot.lotCode, productCode: lot.productCode,
       productName: lot.productName, productCategory: lot.productCategory, speciesName: lot.speciesName,
@@ -141,7 +172,22 @@ export async function buildAgroLotDecisionContext(input) {
   const snapshotHash = await sha256Hex(snapshot);
   const contextId = "ctx_" + snapshotHash.slice(0, 32);
   const sourceId = "agro_lot_snapshot";
+  const scopeSourceId = "authenticated_scope";
+  const scopeSnapshotHash = await sha256Hex({
+    tenantRef, locationRef, actorId, membershipId: participant.membershipId || null,
+    permissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : []
+  });
   const facts = [];
+  addFact(facts, "tenant.external_id", tenantRef, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "location.external_id", locationRef, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "participant.membership_id", participant.membershipId, null, "observed", scopeSourceId, retrievedAt);
+  addFact(facts, "organization.name", organization.tenantName, null, "declared", scopeSourceId, retrievedAt);
+  addFact(facts, "organization.industry_code", organization.industryCode, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "organization.structure", organization.organizationStructure, null, "declared", sourceId, retrievedAt);
+  addFact(facts, "organization.profile_revision", organization.profileRevision, null, "observed", sourceId, retrievedAt);
+  for (const permission of (Array.isArray(input.permissions) ? input.permissions : [])) {
+    addFact(facts, "participant.permission_" + String(permission).replace(/[^a-zA-Z0-9]/g, "_"), true, null, "observed", scopeSourceId, retrievedAt);
+  }
   addFact(facts, "lot.code", lot.lotCode, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.product_name", lot.productName, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.product_category", lot.productCategory, null, "declared", sourceId, retrievedAt);
@@ -198,13 +244,22 @@ export async function buildAgroLotDecisionContext(input) {
       unit: lot.currency || "MXN"
     },
     facts,
-    sources: [{
-      sourceId, authority: "NODALTRA operational Agro lot ledger",
-      authorityTier: "D_OPERATIONAL",
-      canonicalUrl: "https://nodaltra.internal/sources/agro-lot-ledger/v1",
-      sha256: snapshotHash, sourceStatus: "verified", freshness: "fresh",
-      publishedAt: null, effectiveFrom: null, effectiveTo: null, retrievedAt
-    }],
+    sources: [
+      {
+        sourceId: scopeSourceId, authority: "NODALTRA authenticated session and authorized tenant/location membership",
+        authorityTier: "D_OPERATIONAL",
+        canonicalUrl: "https://nodaltra.internal/sources/authenticated-scope/v1",
+        sha256: scopeSnapshotHash, sourceStatus: "verified", freshness: "fresh",
+        publishedAt: null, effectiveFrom: null, effectiveTo: null, retrievedAt
+      },
+      {
+        sourceId, authority: "NODALTRA operational Agro lot ledger",
+        authorityTier: "D_OPERATIONAL",
+        canonicalUrl: "https://nodaltra.internal/sources/agro-lot-ledger/v1",
+        sha256: snapshotHash, sourceStatus: "verified", freshness: "fresh",
+        publishedAt: null, effectiveFrom: null, effectiveTo: null, retrievedAt
+      }
+    ],
     legalAssessment: {
       status: "UNKNOWN", evaluatedAt: retrievedAt,
       rulesetVersion: "m26-operation-adapter-not-configured/v1",
@@ -235,6 +290,17 @@ export async function buildAgroLotDecisionContext(input) {
   ];
   return {
     decisionId: contextId, status: decisionGate.status, context: decisionContext,
+    scope: {
+      tenantExternalId: tenantRef, locationExternalId: locationRef,
+      tenantContextUuid: tenantId, membershipId: participant.membershipId || null
+    },
+    organization: {
+      name: organization.tenantName || null,
+      industryCode: organization.industryCode || null,
+      organizationStructure: organization.organizationStructure || null,
+      enabledModules: Array.isArray(organization.enabledModules) ? [...organization.enabledModules].sort() : []
+    },
+    participant: { membershipId: participant.membershipId || null, authorizedPermissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : [] },
     snapshotHash, decisionGate, pathway,
     operation: {
       type: "agro_lot_sale", lotId: lot.productionLotId, lotCode: lot.lotCode || null,
