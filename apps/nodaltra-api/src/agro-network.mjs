@@ -531,6 +531,14 @@ api.post("/costs",async ctx=>{
    if(feedSource.rowCount)fail("FEED_SOURCE_MUST_USE_ADAPTER","Este origen corresponde a un registro de alimentación; usa el adaptador feed_record con confirmación de no inventario.");
   }
   const requestHash=hashAgroCostRequest(normalized);
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_source:' || $1 || ':' || $2 || ':' || $3 || ':' || $4 || ':' || $5,0))",
+   [a.tenantId,a.locationId,normalized.sourceType,normalized.sourceId,normalized.sourceComponent]
+  );
   const prior=await c.query(
    "SELECT cost_entry_id,request_sha256 FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
    [a.tenantId,a.locationId,normalized.idempotencyKey]
@@ -569,6 +577,14 @@ api.post("/costs/:costEntryId/allocations",async ctx=>{
  const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
  const saved=await scoped(ctx,"agro.cost.allocate","agro_production",async(c,a,u)=>{
   const normalized=normalizeAgroCostAllocation(body),requestHash=hashAgroCostRequest({costEntryId,allocation:normalized});
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
+   [a.tenantId,a.locationId,costEntryId]
+  );
   const prior=await c.query(
    "SELECT allocation_id,request_sha256 FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
    [a.tenantId,a.locationId,normalized.idempotencyKey]
@@ -577,10 +593,6 @@ api.post("/costs/:costEntryId/allocations",async ctx=>{
    if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave de idempotencia ya fue usada con otra asignación.",409);
    return{allocationId:prior.rows[0].allocation_id,replayed:true};
   }
-  await c.query(
-   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
-   [a.tenantId,a.locationId,costEntryId]
-  );
   const entry=await c.query(
    "SELECT entry_type FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
    [a.tenantId,a.locationId,costEntryId]
@@ -619,6 +631,14 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
  const normalizedRequest={costEntryId,idempotencyKey,reason,evidence};
  const requestHash=hashAgroCostRequest(normalizedRequest);
  const result=await scoped(ctx,"agro.cost.reverse","agro_production",async(c,a,u)=>{
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_idempotency:' || $1 || ':' || $2 || ':' || $3,0))",
+   [a.tenantId,a.locationId,idempotencyKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:' || $1 || ':' || $2 || ':' || $3::text,0))",
+   [a.tenantId,a.locationId,costEntryId]
+  );
   const prior=await c.query(
    "SELECT cost_entry_id,request_sha256,amount_minor::text FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
    [a.tenantId,a.locationId,idempotencyKey]
