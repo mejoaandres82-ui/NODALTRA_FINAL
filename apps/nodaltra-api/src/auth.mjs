@@ -84,7 +84,7 @@ export function assertHighRiskAal2(identity, env = {}) {
 
 
 export function normalizeMfaFactors(value) {
-  const source = Array.isArray(value) ? value : Array.isArray(value?.factors) ? value.factors : [];
+  const source = Array.isArray(value) ? value : Array.isArray(value?.factors) ? value.factors : Array.isArray(value?.all) ? value.all : [];
   return source.filter(factor => factor && typeof factor.id === "string" && factor.factor_type === "totp")
     .map(factor => ({
       id: factor.id,
@@ -104,7 +104,11 @@ export async function mfaProviderRequest(env, accessToken, path, { method = "GET
   if (typeof accessToken !== "string" || accessToken.length < 40 || accessToken.length > 8192) {
     throw new AuthError("AUTHENTICATION_REQUIRED", "Inicia sesión para administrar la autenticación multifactor.", 401);
   }
-  if (!path.startsWith("/factors") || path.includes("..") || path.includes("?")) {
+  const allowedPath = path === "/user" || path === "/factors" ||
+    path === "/factors/recovery-codes" || path === "/factors/recovery-codes/verify" ||
+    path === "/factors/recovery-codes/regenerate" ||
+    /^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/(?:challenge|verify))?$/i.test(path);
+  if (!allowedPath || path.includes("..") || path.includes("?")) {
     throw new AuthError("MFA_REQUEST_INVALID", "La operación MFA solicitada no es válida.", 400);
   }
   let response;
@@ -139,7 +143,9 @@ export async function mfaProviderRequest(env, accessToken, path, { method = "GET
 }
 
 export async function readMfaFactors(env, accessToken) {
-  const response = await mfaProviderRequest(env, accessToken, "/factors");
+  // GoTrue exposes the authenticated user's factors through GET /user;
+  // supabase-js listFactors() derives its all/totp collections from user.factors.
+  const response = await mfaProviderRequest(env, accessToken, "/user");
   return normalizeMfaFactors(response);
 }
 
@@ -258,7 +264,7 @@ export async function unenrollMfaFactor(context, env, factorId) {
   if (factor.status === "verified" && identity.assuranceLevel !== "aal2") {
     throw new AuthError("MFA_STEP_UP_REQUIRED", "Verifica tu segundo factor antes de retirar un autenticador.", 403);
   }
-  if (factor.status === "verified" && verifiedCount <= 1 && env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "true") {
+  if (factor.status === "verified" && verifiedCount <= 1 && env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "false") {
     throw new AuthError("MFA_BACKUP_REQUIRED", "Registra y verifica un segundo autenticador antes de retirar el último factor.", 409);
   }
   await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId), { method: "DELETE" });
