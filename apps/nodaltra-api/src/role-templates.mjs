@@ -18,7 +18,8 @@ const MANAGER_PERMISSIONS = Object.freeze([
   "procurement.read", "procurement.manage", "logistics.read", "logistics.manage",
   "finance.read", "finance.manage", "b2b.read", "b2b.manage",
   "security.assignments.manage", "security.audit.read",
-  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read"
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
+  "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse"
 ]);
 
 export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
