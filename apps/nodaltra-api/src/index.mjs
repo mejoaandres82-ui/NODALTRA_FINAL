@@ -326,6 +326,9 @@ app.post("/api/agents/assist", async context => {
           tenantId: authorization.tenantId,
           locationId: authorization.locationId,
           actorId: user.userId,
+          membershipId: authorization.membershipId,
+          tenantName: authorization.tenantName,
+          locationName: authorization.locationName,
           permissions: authorization.permissions,
           lotId,
           lotCode
