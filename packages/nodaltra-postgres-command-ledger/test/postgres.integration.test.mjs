@@ -363,129 +363,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.assignments.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','security.audit.read'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
 
-    const assignedUser='12121212-1212-4121-8121-121212121212';
-    const assignedMembership='13131313-1313-4131-8131-131313131313';
-    const assignedRole='14141414-1414-4141-8141-141414141414';
-    const assignedBinding='15151515-1515-4151-8151-151515151515';
-    const assignmentId='16161616-1616-4161-8161-161616161616';
-    await admin.query(
-      "INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a',$1,$2,'field@example.com','Field advisor')",
-      [assignedMembership,assignedUser]
-    );
-    await admin.query(
-      "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a',$1,'field_advisor','Técnico de campo',true,3)",
-      [assignedRole]
-    );
-    await admin.query(
-      "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'field.assigned.read')",
-      [assignedRole]
-    );
-    await admin.query(
-      "INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'location','location-a')",
-      [assignedBinding,assignedMembership,assignedRole]
-    );
 
-    const assignmentClient=await app.connect();
-    let auditEventId=null;
-    try{
-      await assignmentClient.query("BEGIN");
-      await assignmentClient.query(
-        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
-        [userA]
-      );
-      const targetPermission=await assignmentClient.query(
-        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'field.assigned.read') AS allowed",
-        [assignedMembership]
-      );
-      assert.equal(targetPermission.rows[0].allowed,true,"the assigned membership has the field.assigned.read permission");
-      const wrongPermission=await assignmentClient.query(
-        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'procurement.assigned.read') AS allowed",
-        [assignedMembership]
-      );
-      assert.equal(wrongPermission.rows[0].allowed,false,"field staff do not inherit procurement assignment access");
-
-      await assignmentClient.query(
-        "INSERT INTO public.nodaltra_problem_case_assignments(tenant_id,location_id,assignment_id,problem_case_id,membership_id,work_role,assigned_by_membership_id) VALUES ('tenant-a','location-a',$1,$2,$3,'field_advisor','11111111-1111-4111-8111-111111111111')",
-        [assignmentId,problemCaseA,assignedMembership]
-      );
-      const audit=await assignmentClient.query(
-        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id,metadata) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.created','problem-case',$2,$3,$4,$5::jsonb) RETURNING event_id",
-        [userA,problemCaseA,assignmentId,assignedMembership,JSON.stringify({workRole:"field_advisor"})]
-      );
-      auditEventId=audit.rows[0].event_id;
-      await assignmentClient.query("COMMIT");
-    }catch(error){
-      try{await assignmentClient.query("ROLLBACK");}catch{}
-      throw error;
-    }finally{assignmentClient.release();}
-
-    const assignedReader=await app.connect();
-    try{
-      await assignedReader.query("BEGIN");
-      await assignedReader.query(
-        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
-        [assignedUser]
-      );
-      assert.equal((await assignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,1,"assigned member can see their own current assignment");
-      await assignedReader.query("COMMIT");
-    }catch(error){try{await assignedReader.query("ROLLBACK");}catch{}throw error;}
-    finally{assignedReader.release();}
-
-    const unassignedReader=await app.connect();
-    try{
-      await unassignedReader.query("BEGIN");
-      await unassignedReader.query(
-        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
-        [userB]
-      );
-      assert.equal((await unassignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"an unassigned identity cannot enumerate the assignment");
-      await unassignedReader.query("COMMIT");
-    }catch(error){try{await unassignedReader.query("ROLLBACK");}catch{}throw error;}
-    finally{unassignedReader.release();}
-
-    const auditRls=await admin.query(
-      "SELECT c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','SELECT') AS app_read,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','INSERT') AS app_insert,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','UPDATE') AS app_update,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','DELETE') AS app_delete,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','TRUNCATE') AS app_truncate FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='nodaltra_security_audit_events'"
-    );
-    assert.deepEqual(auditRls.rows[0],{relrowsecurity:true,relforcerowsecurity:true,app_read:true,app_insert:true,app_update:false,app_delete:false,app_truncate:false});
-    await assert.rejects(
-      () => admin.query("UPDATE public.nodaltra_security_audit_events SET action='tampered' WHERE event_id=$1",[auditEventId]),
-      error=>error.code==='55000'
-    );
-    await assert.rejects(
-      () => admin.query("DELETE FROM public.nodaltra_security_audit_events WHERE event_id=$1",[auditEventId]),
-      error=>error.code==='55000'
-    );
-
-    const revokeClient=await app.connect();
-    try{
-      await revokeClient.query("BEGIN");
-      await revokeClient.query(
-        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
-        [userA]
-      );
-      await revokeClient.query(
-        "UPDATE public.nodaltra_problem_case_assignments SET status='revoked',revoked_at=now(),revoked_by_membership_id='11111111-1111-4111-8111-111111111111' WHERE tenant_id='tenant-a' AND location_id='location-a' AND assignment_id=$1",
-        [assignmentId]
-      );
-      await revokeClient.query(
-        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.revoked','problem-case',$2,$3,$4)",
-        [userA,problemCaseA,assignmentId,assignedMembership]
-      );
-      await revokeClient.query("COMMIT");
-    }catch(error){try{await revokeClient.query("ROLLBACK");}catch{}throw error;}
-    finally{revokeClient.release();}
-
-    const afterRevocation=await app.connect();
-    try{
-      await afterRevocation.query("BEGIN");
-      await afterRevocation.query(
-        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
-        [assignedUser]
-      );
-      assert.equal((await afterRevocation.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"revoked assignment is immediately invisible on the next request");
-      await afterRevocation.query("COMMIT");
-    }catch(error){try{await afterRevocation.query("ROLLBACK");}catch{}throw error;}
-    finally{afterRevocation.release();}
 
         const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
     const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
@@ -800,6 +678,130 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await memberAdmin.query('COMMIT');
     } catch(error) { await memberAdmin.query('ROLLBACK'); throw error; }
     finally { memberAdmin.release(); }
+
+    const assignedUser='12121212-1212-4121-8121-121212121212';
+    const assignedMembership='13131313-1313-4131-8131-131313131313';
+    const assignedRole='14141414-1414-4141-8141-141414141414';
+    const assignedBinding='15151515-1515-4151-8151-151515151515';
+    const assignmentId='16161616-1616-4161-8161-161616161616';
+    await admin.query(
+      "INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a',$1,$2,'field@example.com','Field advisor')",
+      [assignedMembership,assignedUser]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES ('tenant-a',$1,'field_advisor','Técnico de campo',true,3)",
+      [assignedRole]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'field.assigned.read')",
+      [assignedRole]
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'location','location-a')",
+      [assignedBinding,assignedMembership,assignedRole]
+    );
+
+    const assignmentClient=await app.connect();
+    let auditEventId=null;
+    try{
+      await assignmentClient.query("BEGIN");
+      await assignmentClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      const targetPermission=await assignmentClient.query(
+        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'field.assigned.read') AS allowed",
+        [assignedMembership]
+      );
+      assert.equal(targetPermission.rows[0].allowed,true,"the assigned membership has the field.assigned.read permission");
+      const wrongPermission=await assignmentClient.query(
+        "SELECT public.nodaltra_membership_has_permission('tenant-a','location-a',$1,'procurement.assigned.read') AS allowed",
+        [assignedMembership]
+      );
+      assert.equal(wrongPermission.rows[0].allowed,false,"field staff do not inherit procurement assignment access");
+
+      await assignmentClient.query(
+        "INSERT INTO public.nodaltra_problem_case_assignments(tenant_id,location_id,assignment_id,problem_case_id,membership_id,work_role,assigned_by_membership_id) VALUES ('tenant-a','location-a',$1,$2,$3,'field_advisor','11111111-1111-4111-8111-111111111111')",
+        [assignmentId,problemCaseA,assignedMembership]
+      );
+      const audit=await assignmentClient.query(
+        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id,metadata) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.created','problem-case',$2,$3,$4,$5::jsonb) RETURNING event_id",
+        [userA,problemCaseA,assignmentId,assignedMembership,JSON.stringify({workRole:"field_advisor"})]
+      );
+      auditEventId=audit.rows[0].event_id;
+      await assignmentClient.query("COMMIT");
+    }catch(error){
+      try{await assignmentClient.query("ROLLBACK");}catch{}
+      throw error;
+    }finally{assignmentClient.release();}
+
+    const assignedReader=await app.connect();
+    try{
+      await assignedReader.query("BEGIN");
+      await assignedReader.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [assignedUser]
+      );
+      assert.equal((await assignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,1,"assigned member can see their own current assignment");
+      await assignedReader.query("COMMIT");
+    }catch(error){try{await assignedReader.query("ROLLBACK");}catch{}throw error;}
+    finally{assignedReader.release();}
+
+    const unassignedReader=await app.connect();
+    try{
+      await unassignedReader.query("BEGIN");
+      await unassignedReader.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userB]
+      );
+      assert.equal((await unassignedReader.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"an unassigned identity cannot enumerate the assignment");
+      await unassignedReader.query("COMMIT");
+    }catch(error){try{await unassignedReader.query("ROLLBACK");}catch{}throw error;}
+    finally{unassignedReader.release();}
+
+    const auditRls=await admin.query(
+      "SELECT c.relrowsecurity,c.relforcerowsecurity,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','SELECT') AS app_read,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','INSERT') AS app_insert,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','UPDATE') AS app_update,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','DELETE') AS app_delete,has_table_privilege('nodaltra_app','public.nodaltra_security_audit_events','TRUNCATE') AS app_truncate FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='nodaltra_security_audit_events'"
+    );
+    assert.deepEqual(auditRls.rows[0],{relrowsecurity:true,relforcerowsecurity:true,app_read:true,app_insert:true,app_update:false,app_delete:false,app_truncate:false});
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_security_audit_events SET action='tampered' WHERE event_id=$1",[auditEventId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("DELETE FROM public.nodaltra_security_audit_events WHERE event_id=$1",[auditEventId]),
+      error=>error.code==='55000'
+    );
+
+    const revokeClient=await app.connect();
+    try{
+      await revokeClient.query("BEGIN");
+      await revokeClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await revokeClient.query(
+        "UPDATE public.nodaltra_problem_case_assignments SET status='revoked',revoked_at=now(),revoked_by_membership_id='11111111-1111-4111-8111-111111111111' WHERE tenant_id='tenant-a' AND location_id='location-a' AND assignment_id=$1",
+        [assignmentId]
+      );
+      await revokeClient.query(
+        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.revoked','problem-case',$2,$3,$4)",
+        [userA,problemCaseA,assignmentId,assignedMembership]
+      );
+      await revokeClient.query("COMMIT");
+    }catch(error){try{await revokeClient.query("ROLLBACK");}catch{}throw error;}
+    finally{revokeClient.release();}
+
+    const afterRevocation=await app.connect();
+    try{
+      await afterRevocation.query("BEGIN");
+      await afterRevocation.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [assignedUser]
+      );
+      assert.equal((await afterRevocation.query("SELECT assignment_id FROM public.nodaltra_problem_case_assignments WHERE assignment_id=$1",[assignmentId])).rowCount,0,"revoked assignment is immediately invisible on the next request");
+      await afterRevocation.query("COMMIT");
+    }catch(error){try{await afterRevocation.query("ROLLBACK");}catch{}throw error;}
+    finally{afterRevocation.release();}
     const invitationVerify = await app.connect();
     try {
       await invitationVerify.query('BEGIN');
