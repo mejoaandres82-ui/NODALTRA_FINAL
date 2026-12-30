@@ -5,6 +5,8 @@ export function requiresAal2ForSensitiveMutation(method, path) {
   const route = String(path || "");
   if (!["POST","PUT","PATCH","DELETE"].includes(verb)) return false;
   if (route.startsWith("/api/auth/mfa/")) return false;
+  // The historic restaurant/public QR catalogue routes are explicitly disabled.
+  if (route === "/api/catalog/public-access" || route.startsWith("/api/catalog/public-access/") || route === "/api/catalog/import-menu") return false;
   if (route === "/api/members/invitations/accept") return false;
   if (/^\/api\/(platform|catalog|members|devices)\//.test(route)) return true;
   if (/^\/api\/economic\/(purchase-orders|payments|marketplace\/orders)\b/.test(route)) return true;
