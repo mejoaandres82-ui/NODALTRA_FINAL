@@ -78,8 +78,7 @@ export async function resolveAgroLotDecisionContext(client, {
     permissions: Array.isArray(permissions) ? permissions : [],
     lot,
     quality: qualityResult.rows?.[0] || { count: 0 },
-    traceability: traceabilityResult.rows?.[0] || { count: 0 },
-    operationDate: new Date().toISOString().slice(0, 10)
+    traceability: traceabilityResult.rows?.[0] || { count: 0 }
   });
 }
 
