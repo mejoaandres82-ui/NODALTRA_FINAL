@@ -13,6 +13,18 @@ const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const AGRO_QUALITY_ATTRIBUTE_OPTIONS=Object.freeze({
+ crop:[["moisture_pct","Humedad","%"],["foreign_matter_pct","Materia extraña","%"],["defective_grain_pct","Grano defectuoso","%"],["grain_test_weight_kg_hl","Peso hectolítrico","kg/hL"],["diameter_mm","Diámetro","mm"],["soluble_solids_brix","Sólidos solubles","°Bx"],["surface_defect_pct","Defectos superficiales","%"]],
+ livestock:[["live_weight_kg","Peso vivo","kg"],["age_months","Edad","months"],["body_condition_score_1_5","Condición corporal","score_1_5"]],
+ dairy:[["fat_pct","Grasa","%"],["protein_pct","Proteína","%"],["somatic_cell_count_ml","Células somáticas","cells/mL"],["temperature_c","Temperatura","°C"]],
+ eggs:[["egg_weight_g","Peso por huevo","g"],["shell_integrity_pct","Integridad de cascarón","%"]],
+ honey:[["moisture_pct","Humedad","%"],["hydroxymethylfurfural_mg_kg","HMF","mg/kg"],["diastase_schade","Diastasa","Schade"]],
+ aquaculture:[["live_weight_g","Peso vivo","g"],["total_length_cm","Longitud total","cm"]],
+ processed:[["net_weight_g","Peso neto","g"],["moisture_pct","Humedad","%"],["foreign_matter_pct","Materia extraña","%"]],
+ inputs:[["active_ingredient_pct","Ingrediente activo","%"],["particle_size_mm","Tamaño de partícula","mm"]],
+ feed:[["moisture_pct","Humedad","%"],["crude_protein_pct","Proteína cruda","%"],["crude_fiber_pct","Fibra cruda","%"]]
+});
+const agroQualityOptionsMarkup=category=>(AGRO_QUALITY_ATTRIBUTE_OPTIONS[category]||[]).map(([code,label,unit])=>'<option value="'+esc(code)+'" data-unit="'+esc(unit)+'">'+esc(label)+' · '+esc(unit)+'</option>').join("");
 const money=(n,c="MXN")=>new Intl.NumberFormat("es-MX",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(n||0)/100);
 const wholeMoney=n=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(Number(n||0));
 const periodDate=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(v)):"—";
