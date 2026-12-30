@@ -393,6 +393,10 @@ BEGIN
 END;
 $function$;
 
+CREATE TRIGGER nodaltra_agro_input_lots_no_update
+BEFORE UPDATE OR DELETE ON public.nodaltra_agro_input_lots
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_mutation();
+
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_status_guard_insert()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -583,6 +587,80 @@ FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_mutation();
 CREATE TRIGGER nodaltra_agro_input_status_no_update
 BEFORE UPDATE OR DELETE ON public.nodaltra_agro_input_lot_status_events
 FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_mutation();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF TG_TABLE_NAME='nodaltra_goods_receipt_lines' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=OLD.tenant_id AND location_id=OLD.location_id
+         AND receipt_id=OLD.receipt_id AND receipt_line_id=OLD.receipt_line_id
+    ) THEN
+      RAISE EXCEPTION 'Agro-linked goods receipt line is immutable after input lot creation'
+        USING ERRCODE='55000';
+    END IF;
+  ELSIF TG_TABLE_NAME='nodaltra_goods_receipts' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=OLD.tenant_id AND location_id=OLD.location_id
+         AND receipt_id=OLD.receipt_id
+    ) THEN
+      RAISE EXCEPTION 'Agro-linked goods receipt is immutable after input lot creation'
+        USING ERRCODE='55000';
+    END IF;
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_goods_receipt_lines_immutable_after_lot
+BEFORE UPDATE OR DELETE ON public.nodaltra_goods_receipt_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation();
+
+CREATE TRIGGER nodaltra_agro_goods_receipts_immutable_after_lot
+BEFORE UPDATE OR DELETE ON public.nodaltra_goods_receipts
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.nodaltra_agro_input_lots
+     WHERE tenant_id=OLD.tenant_id AND location_id=OLD.location_id
+       AND purchase_order_id=OLD.purchase_order_id
+       AND purchase_order_line_id=OLD.line_id
+  ) AND (
+    NEW.agro_input_item_id IS DISTINCT FROM OLD.agro_input_item_id
+    OR NEW.agro_input_quantity_per_purchase_unit IS DISTINCT FROM OLD.agro_input_quantity_per_purchase_unit
+    OR NEW.agro_input_base_unit_snapshot IS DISTINCT FROM OLD.agro_input_base_unit_snapshot
+    OR NEW.supplier_item_id IS DISTINCT FROM OLD.supplier_item_id
+    OR NEW.quantity_ordered IS DISTINCT FROM OLD.quantity_ordered
+    OR NEW.purchase_unit IS DISTINCT FROM OLD.purchase_unit
+    OR NEW.unit_price_minor IS DISTINCT FROM OLD.unit_price_minor
+    OR NEW.line_total_minor IS DISTINCT FROM OLD.line_total_minor
+    OR NEW.inventory_ingredient_id IS DISTINCT FROM OLD.inventory_ingredient_id
+    OR NEW.inventory_quantity_per_purchase_unit IS DISTINCT FROM OLD.inventory_quantity_per_purchase_unit
+  ) THEN
+    RAISE EXCEPTION 'Agro purchase order line snapshot is immutable after input lot creation'
+      USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_purchase_line_guard_after_receipt
+BEFORE UPDATE ON public.nodaltra_purchase_order_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt();
 
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_supplier_item_guard()
 RETURNS trigger
@@ -871,6 +949,9 @@ REVOKE ALL ON FUNCTION public.nodaltra_agro_input_status_guard_insert() FROM PUB
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated;
+
 REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_input_source() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_verify_input_allocation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
