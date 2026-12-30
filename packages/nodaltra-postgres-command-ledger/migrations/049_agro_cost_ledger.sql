@@ -388,7 +388,7 @@ CREATE POLICY nodaltra_agro_cost_allocations_scope
   );
 
 REVOKE ALL PRIVILEGES ON TABLE public.nodaltra_agro_cost_entries,public.nodaltra_agro_cost_allocations
-  FROM PUBLIC,anon,authenticated;
+  FROM PUBLIC,anon,authenticated,nodaltra_app;
 GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_cost_entries,public.nodaltra_agro_cost_allocations
   TO nodaltra_app;
 
