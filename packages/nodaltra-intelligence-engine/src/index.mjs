@@ -567,7 +567,6 @@ export function routeSpecialists({ intent, maxSpecialists = 4, availableSpeciali
     note: "El catálogo define contratos y permisos; no afirma que existan runtimes LLM independientes para cada especialista."
   };
 }
-}
 
 /**
  * Creates a scoped task envelope for one specialist. Permission names are
