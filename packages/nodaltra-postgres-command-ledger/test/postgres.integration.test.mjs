@@ -152,10 +152,30 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind='v'
         AND c.relname=ANY($1)
-    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings']]);
-    assert.equal(publicViews.rowCount,3,'all public projections exist');
+    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings','nodaltra_agro_public_quality_evidence']]);
+    assert.equal(publicViews.rowCount,4,'all public projections exist including quality evidence');
     for (const view of publicViews.rows) {
       assert.ok(view.options.includes('security_invoker=true'), view.relname + ' must use security_invoker');
+    }
+    const qualityProjection = await admin.query(`
+      SELECT p.prosecdef, array_to_string(p.proconfig, ',') AS config,
+             has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+             has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='nodaltra_agro_public_quality_evidence_read'
+    `);
+    assert.equal(qualityProjection.rowCount,1,'quality projection function exists');
+    assert.equal(qualityProjection.rows[0].prosecdef,true,'quality projection uses a narrow SECURITY DEFINER');
+    assert.match(qualityProjection.rows[0].config||"",/search_path=pg_catalog, public/,'quality projection pins search_path');
+    assert.equal(qualityProjection.rows[0].anon_execute,true);
+    assert.equal(qualityProjection.rows[0].authenticated_execute,true);
+    const qualityProjectionColumns = await admin.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_quality_evidence'"
+    );
+    const exposedQualityColumns = qualityProjectionColumns.rows.map(row=>row.column_name);
+    for (const privateColumn of ['tenant_id','location_id','production_lot_id','seller_tenant_id','seller_location_id','notes','evidence']) {
+      assert.equal(exposedQualityColumns.includes(privateColumn),false,'public quality projection must not expose '+privateColumn);
     }
     assert.ok(Number((await app.query("SELECT count(*) FROM nodaltra_agro_ref_sources")).rows[0].count) > 0);
     await admin.query("GRANT nodaltra_agro_ingest TO postgres WITH SET TRUE");
@@ -177,6 +197,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await anonClient.query("BEGIN");
       await anonClient.query("SET LOCAL ROLE anon");
       assert.ok(Number((await anonClient.query("SELECT count(*) FROM nodaltra_agro_ref_sources")).rows[0].count) > 0);
+      assert.ok(Number((await anonClient.query("SELECT count(*) FROM public.nodaltra_agro_public_quality_evidence")).rows[0].count) >= 0);
       await anonClient.query("ROLLBACK");
     } catch (error) {
       try { await anonClient.query("ROLLBACK"); } catch {}
