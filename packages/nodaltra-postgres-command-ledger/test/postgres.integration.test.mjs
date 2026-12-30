@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MIGRATION_FILES } from '../src/postgres-runtime.mjs';
-import { createAgroInputLotFromReceipt, issueAgroInput, reverseAgroInputConsumption, listAgroInputLots } from '../../../apps/nodaltra-api/src/agro-input-inventory.mjs';
+import { createAgroInputLotFromReceipt, issueAgroInput, reverseAgroInputConsumption, listAgroInputLots, changeAgroInputLotStatus } from '../../../apps/nodaltra-api/src/agro-input-inventory.mjs';
 const databaseUrl = process.env.NODALTRA_TEST_DATABASE_URL;
 
 test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain events', { skip: !databaseUrl }, async () => {
@@ -1766,6 +1766,31 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       [agroInputLotId]
     );
     assert.deepEqual(finalAgroInputBalance.rows[0],{quantity:'50.000000',value:'100000'});
+    const statusEventClient=await app.connect();
+    let statusEventId;
+    try {
+      await statusEventClient.query("BEGIN");
+      await statusEventClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      const statusEvent=await changeAgroInputLotStatus(statusEventClient,{
+        tenantId:'tenant-a',locationId:'location-a',userId:userA,inputLotId:agroInputLotId,
+        input:{status:'quarantined',reason:'Cierre de prueba de inmutabilidad',idempotencyKey:'integration:agro-input:status:quarantine:001'}
+      });
+      statusEventId=statusEvent.statusEventId;
+      assert.equal(statusEvent.status,'quarantined');
+      await statusEventClient.query("COMMIT");
+    } catch(error) {
+      try { await statusEventClient.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      statusEventClient.release();
+    }
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_agro_input_lot_status_events SET status='blocked' WHERE tenant_id='tenant-a' AND location_id='location-a' AND status_event_id=$1",[statusEventId]),
+      error=>error.code==='55000'
+    );
     await assert.rejects(
       () => admin.query("UPDATE public.nodaltra_agro_input_movements SET quantity_delta=0 WHERE tenant_id='tenant-a' AND location_id='location-a' AND movement_id=$1",[agroConsumptionMovementId]),
       error=>error.code==='55000'
@@ -1776,10 +1801,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     );
     await assert.rejects(
       () => admin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND source_type='agro_input_movement' AND source_id=$1",[agroConsumptionMovementId]),
-      error=>error.code==='55000'
-    );
-    await assert.rejects(
-      () => admin.query("UPDATE public.nodaltra_agro_input_lot_status_events SET status='blocked' WHERE tenant_id='tenant-a' AND location_id='location-a' AND input_lot_id=$1",[agroInputLotId]),
       error=>error.code==='55000'
     );
 
