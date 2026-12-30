@@ -1402,13 +1402,15 @@ root.addEventListener("submit",async event=>{
   if(!Number.isFinite(occurred.getTime())){toast("Indica la fecha y hora efectiva del costo.",true);return;}
   if(values.recordBasis==="actual"&&occurred.getTime()>Date.now()+300000){toast("Un costo real no puede tener fecha futura. Usa presupuesto o pronóstico si todavía no ocurre.",true);return;}
   const evidence=values.evidenceRef?[{type:values.evidenceType,reference:values.evidenceRef,method:values.evidenceMethod||undefined}]:[];
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();
+  form.elements.idempotencyKey.value=idempotencyKey;
   const body={
    domain:values.domain,costCode:values.costCode,recordBasis:values.recordBasis,recognitionBasis:values.recognitionBasis,
    incurredAt:occurred.toISOString(),quantity:quantity||null,quantityUnit:unit||null,
    amountMinor:Math.round(amount*100),currency:"MXN",sourceType:"manual",
    sourceId:"manual-"+crypto.randomUUID(),sourceComponent:"primary",
    evidenceStatus:evidence.length?"documented":"declared",evidence,
-   idempotencyKey:values.idempotencyKey||crypto.randomUUID()
+   idempotencyKey
   };
   try{
    const result=await api("/api/agro/network/costs",{method:"POST",body:JSON.stringify(body)});
@@ -1425,12 +1427,14 @@ root.addEventListener("submit",async event=>{
   const amount=Number(values.allocatedMxn),method=values.allocationMethod||"direct";
   if(!targetType||!targetId){toast("Selecciona un destino productivo válido.",true);return;}
   if(!Number.isFinite(amount)||amount<=0||amount*100>Number.MAX_SAFE_INTEGER){toast("El importe de asignación debe ser positivo y válido.",true);return;}
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();
+  form.elements.idempotencyKey.value=idempotencyKey;
   const body={
    targetType,targetId,allocatedAmountMinor:String(Math.round(amount*100)),allocationMethod:method,
    driverValue:method==="direct"?null:values.driverValue,
    driverUnit:method==="direct"?null:values.driverUnit,
    allocationNote:values.allocationNote||null,
-   idempotencyKey:values.idempotencyKey||crypto.randomUUID()
+   idempotencyKey
   };
   try{
    const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/allocations",{method:"POST",body:JSON.stringify(body)});
@@ -1442,9 +1446,11 @@ root.addEventListener("submit",async event=>{
   event.preventDefault();
   const form=event.target,values=Object.fromEntries(new FormData(form).entries()),costEntryId=form.dataset.costEntryId;
   if(!confirm("Se registrará una reversión append-only del costo y de sus asignaciones vigentes. ¿Continuar?"))return;
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();
+  form.elements.idempotencyKey.value=idempotencyKey;
   try{
    const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/reversals",{
-    method:"POST",body:JSON.stringify({reason:values.reason,idempotencyKey:values.idempotencyKey||crypto.randomUUID(),evidence:[]})
+    method:"POST",body:JSON.stringify({reason:values.reason,idempotencyKey,evidence:[]})
    });
    toast(result.replayed?"La reversión ya estaba registrada.":"Costo revertido con historial y motivo.");
    await loadTab();
