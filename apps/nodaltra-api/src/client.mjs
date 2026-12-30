@@ -1079,12 +1079,28 @@ root.addEventListener("submit",async event=>{
   event.preventDefault();
   const form=event.target,values=new FormData(form),ids=values.getAll("purchaseOrderLineId");
   const accepted=values.getAll("acceptedQuantity"),rejected=values.getAll("rejectedQuantity"),reasons=values.getAll("rejectionReason");
-  const lines=ids.map((purchaseOrderLineId,index)=>({
-   purchaseOrderLineId,
-   acceptedQuantity:String(accepted[index]||"0").trim(),
-   rejectedQuantity:String(rejected[index]||"0").trim(),
-   rejectionReason:String(reasons[index]||"").trim()||null
-  }));
+  const agroItemIds=values.getAll("agroInputItemId"),supplierLots=values.getAll("supplierLotCode");
+  const manufactured=values.getAll("manufacturedOn"),expires=values.getAll("expiresOn");
+  const storageAreas=values.getAll("storageArea"),inspection=values.getAll("inspectionStatus"),certificates=values.getAll("certificateReference");
+  const lines=ids.map((purchaseOrderLineId,index)=>{
+   const line={
+    purchaseOrderLineId,
+    acceptedQuantity:String(accepted[index]||"0").trim(),
+    rejectedQuantity:String(rejected[index]||"0").trim(),
+    rejectionReason:String(reasons[index]||"").trim()||null
+   };
+   if(agroItemIds[index]){
+    Object.assign(line,{
+     supplierLotCode:String(supplierLots[index]||"").trim()||null,
+     manufacturedOn:String(manufactured[index]||"").trim()||null,
+     expiresOn:String(expires[index]||"").trim()||null,
+     storageArea:String(storageAreas[index]||"").trim()||null,
+     inspectionStatus:String(inspection[index]||"accepted"),
+     certificateReference:String(certificates[index]||"").trim()||null
+    });
+   }
+   return line;
+  });
   try{
    const result=await api("/api/economic/purchase-orders/"+encodeURIComponent(form.dataset.poId)+"/receive",{
     method:"POST",body:JSON.stringify({idempotencyKey:crypto.randomUUID(),reference:values.get("reference")||null,lines})
