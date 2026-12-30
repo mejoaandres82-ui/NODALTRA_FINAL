@@ -126,7 +126,7 @@ export function normalizeAgroCostEntry(input) {
   const servicePeriodEnd=value.servicePeriodEnd?isoDate(value.servicePeriodEnd,"servicePeriodEnd").slice(0,10):null;
   if(servicePeriodStart&&servicePeriodEnd&&servicePeriodEnd<servicePeriodStart)throw fail("INVALID_COST_SERVICE_PERIOD","El fin del periodo no puede ser anterior al inicio.");
   if(value.recordBasis==="actual"&&new Date(incurredAt).getTime()>Date.now()+300000)throw fail("INVALID_ACTUAL_COST_DATE","La fecha de un costo real no puede ser futura.");
-  if(value.sourceType==="feed_record"&&(value.domain!=="livestock"||value.costCode!=="feed"||value.recognitionBasis!=="consumed_input"))throw fail("INVALID_FEED_COST_MAPPING","feed_record solo puede originar costo feed/livestock/consumed_input.");
+  if(value.sourceType==="feed_record"&&(value.domain!=="livestock"||value.costCode!=="feed"||value.recognitionBasis!=="consumed_input"||value.sourceComponent!=="direct_uninventoried"))throw fail("INVALID_FEED_COST_MAPPING","feed_record requiere dominio livestock, código feed, consumo y confirmación directa fuera de inventario.");
   return Object.freeze({
     domain:value.domain,
     costCode:value.costCode,
