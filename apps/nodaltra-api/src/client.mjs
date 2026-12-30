@@ -53,6 +53,7 @@ const date=v=>v?new Intl.DateTimeFormat("es-MX",{day:"2-digit",month:"short",hou
 const statusLabel=v=>({received:"Recibido",accepted:"Aceptado",queued:"En cola",preparing:"Preparando",ready:"Listo",served:"Entregado",cancelled:"Cancelado"}[v]||v);
 const canReadAgroNetwork=()=>state.enabledModules.includes("agro_marketplace")&&state.scope?.permissions?.includes("b2b.read")===true;
 const canReadAgroCosts=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.cost.read")===true;
+const canReadAgroInputs=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.inventory.read")===true;
 const toast=(msg,error=false)=>{toastNode.textContent=msg;toastNode.classList.toggle("is-error",error);toastNode.classList.add("is-visible");clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>toastNode.classList.remove("is-visible"),3300);};
 
 async function api(path,options={},retry=true){
@@ -173,7 +174,7 @@ function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[])]},
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"CADENA DE VALOR",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Compras asignadas"]]:[]),
@@ -189,6 +190,7 @@ function renderShell(){
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
  if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
  if(canReadAgroCosts())tabs.push(["agro-costs","Costos"]);
+ if(canReadAgroInputs())tabs.push(["agro-inputs","Insumos"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
  if(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read")))tabs.push(["procurement","Compras"]);
@@ -408,6 +410,44 @@ function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
   '<section class="stats">'+stat("Registros",costEntries.length,"Fuentes de costo en esta sucursal","▧")+stat("Reales",costEntries.filter(x=>x.recordBasis==="actual"&&x.entryType!=="reversal").length,"Consumos o servicios incurridos","●")+stat("Estimados",costEntries.filter(x=>x.recordBasis==="estimated"&&x.entryType!=="reversal").length,"No son costo real verificado","◇")+stat("Reversiones",costEntries.filter(x=>x.entryType==="reversal").length,"Correcciones append-only","↶")+'</section>'+
   capture+
   '<section class="panel"><header><div><span class="eyebrow">LEDGER POR ORGANIZACIÓN / SUCURSAL</span><h2>Registro de costos</h2><p class="muted">Cada fila conserva fecha, concepto, unidad, base y referencia de origen. La asignación a ciclo/lote/hato corresponde a roles autorizados.</p></div><b>'+costEntries.length+'</b></header><div class="panel-list">'+(rows||'<p class="empty">Todavía no hay costos registrados en esta sucursal.</p>')+'</div></section>';
+}
+
+
+const agroInputCategoryOptions=Object.freeze([
+ ["seed","Semillas"],["fertilizer","Fertilizantes"],["crop_protection","Protección fitosanitaria"],
+ ["feed","Alimento animal"],["veterinary_medicine","Medicamentos veterinarios"],
+ ["veterinary_supply","Suministros veterinarios"],["packaging","Empaque"],["substrate","Sustratos"],
+ ["fuel","Combustible"],["other","Otros insumos"]
+]);
+const agroInputCategoryLabel=value=>agroInputCategoryOptions.find(x=>x[0]===value)?.[1]||value;
+function renderAgroInputsWorkspace({items=[],lots=[],targets=[],canManage=false,canIssue=false,canAdjust=false,canQuarantine=false}={}){
+ const itemOptions=items.filter(x=>x.status==="active").map(x=>'<option value="'+esc(x.inputItemId)+'">'+esc(x.name)+' · '+esc(agroInputCategoryLabel(x.inputCategory))+' ('+esc(x.baseUnit)+')</option>').join("");
+ const targetOptions=targets.map(x=>'<option value="'+esc(x.targetType+"::"+x.id)+'">'+esc(x.targetType.replaceAll("_"," "))+' · '+esc(x.label)+'</option>').join("");
+ const cards=lots.map(lot=>{
+  const status=({available:"Disponible",quarantined:"En cuarentena",blocked:"Bloqueado",recalled:"Retirado",disposed:"Dispuesto"})[lot.status]||lot.status;
+  const waste=canAdjust?'<form class="device-form agro-input-waste-form" data-input-lot-id="'+esc(lot.inputLotId)+'"><label>Merma / desperdicio<input name="quantity" type="number" min="0.000001" step="0.000001" max="'+esc(lot.quantityAvailable)+'" required></label><label>Motivo<input name="reason" maxlength="500" required placeholder="Caducidad, derrame, deterioro…"></label><input type="hidden" name="idempotencyKey" value=""><button class="button secondary" type="submit">Registrar pérdida</button></form>':"";
+  const adjust=canAdjust?'<form class="device-form agro-input-adjust-form" data-input-lot-id="'+esc(lot.inputLotId)+'"><div class="form-grid"><label>Tipo<select name="direction"><option value="in">Entrada de ajuste</option><option value="out">Salida de ajuste</option></select></label><label>Cantidad<input name="quantity" type="number" min="0.000001" step="0.000001" required></label></div><label>Valor del ajuste de entrada (unidades menores; solo entrada)<input name="valueMinor" type="number" min="0" step="1" placeholder="Importe documentado"></label><label>Motivo<input name="reason" maxlength="500" required></label><input type="hidden" name="idempotencyKey" value=""><button class="button secondary" type="submit">Registrar ajuste</button></form>':"";
+  const statusForm=canQuarantine?'<form class="device-form agro-input-status-form" data-input-lot-id="'+esc(lot.inputLotId)+'"><div class="form-grid"><label>Nuevo estado<select name="status"><option value="quarantined">Cuarentena</option><option value="blocked">Bloqueado</option><option value="recalled">Retirado / recall</option><option value="disposed">Dispuesto</option><option value="available">Liberar a disponible</option></select></label><label>Motivo<input name="reason" maxlength="500" required></label></div><div class="form-grid"><label>Tipo de evidencia<select name="evidenceType"><option value="">Sin documento adjunto</option><option value="invoice">Factura</option><option value="receipt">Recepción</option><option value="laboratory_report">Análisis de laboratorio</option><option value="certificate">Certificado</option><option value="photo_reference">Referencia fotográfica</option><option value="other">Otro</option></select></label><label>Referencia de evidencia<input name="evidenceReference" maxlength="240"></label></div><input type="hidden" name="idempotencyKey" value=""><button class="button secondary" type="submit">Actualizar estado</button></form>':"";
+  return '<article class="list-card agro-input-lot-card"><div><strong>'+esc(lot.lotCode)+' · '+esc(lot.supplierLotCode||"Sin lote proveedor")+'</strong><small>'+esc(lot.itemName||items.find(x=>x.inputItemId===lot.inputItemId)?.name||"Insumo")+' · '+esc(lot.baseUnit)+' · '+esc(status)+'</small><small>Disponible: '+esc(lot.quantityAvailable)+' · Valor remanente: '+money(lot.valueAvailableMinor,lot.currency)+' · Caduca: '+date(lot.expiresOn)+'</small><small>Recibido: '+date(lot.receivedAt)+' · Área: '+esc(lot.storageArea||"No indicada")+'</small></div><div class="panel-list">'+waste+adjust+statusForm+'</div></article>';
+ }).join("");
+ const createForm=canManage?'<section class="panel"><header><div><span class="eyebrow">CATÁLOGO DE INSUMOS</span><h2>Registrar artículo</h2><p class="muted">Unidad base fija por artículo. No se convierten dimensiones distintas.</p></div></header><form id="agro-input-item-form" class="device-form"><div class="form-grid"><label>Código<input name="itemCode" maxlength="80" required placeholder="FERT-NPK-001"></label><label>Nombre<input name="name" maxlength="180" required></label></div><div class="form-grid"><label>Dominio<select name="domain"><option value="crop">Agrícola</option><option value="livestock">Pecuario</option><option value="shared">Compartido</option></select></label><label>Tipo<select name="inputCategory">'+agroInputCategoryOptions.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join("")+'</select></label></div><div class="form-grid"><label>Unidad base<select name="baseUnit"><option value="kg">Kilogramo</option><option value="g">Gramo</option><option value="l">Litro</option><option value="ml">Mililitro</option><option value="unit">Unidad</option></select></label><label>Selección de salida<select name="issuePolicy"><option value="fifo">FIFO · primero en entrar</option><option value="fefo">FEFO · vence primero</option></select></label></div><div class="form-grid"><label>¿Requiere lote de proveedor?<select name="requiresSupplierBatch"><option value="true">Sí</option><option value="false">No</option></select></label><label>¿Requiere caducidad?<select name="expiryRequired"><option value="false">No</option><option value="true">Sí</option></select></label></div><div class="form-grid"><label>Almacenamiento<select name="storageClass"><option value="ambient">Ambiente</option><option value="dry">Seco</option><option value="cool">Fresco</option><option value="cold">Refrigerado</option><option value="frozen">Congelado</option><option value="hazardous">Peligroso</option><option value="segregated">Segregado</option><option value="other">Otro</option></select></label><label>Ingrediente activo (opcional)<input name="activeIngredient" maxlength="180"></label></div><label>Formulación / grado / variedad (opcional)<input name="formulation" maxlength="120"></label><label>Referencia de registro (declarada)<input name="productRegistrationReference" maxlength="120" placeholder="No se autentica automáticamente"></label><button class="button primary" type="submit">Crear artículo →</button></form></section>':"";
+ const consume=canIssue?'<section class="panel"><header><div><span class="eyebrow">CONSUMO PRODUCTIVO</span><h2>Aplicar insumo a producción</h2><p class="muted">Selecciona destino y cantidad. FIFO/FEFO se aplica al saldo elegible; el consumo genera costo y asignación en la misma operación.</p></div></header><form id="agro-input-consume-form" class="device-form"><div class="form-grid"><label>Insumo<select name="inputItemId" required>'+itemOptions+'</select></label><label>Cantidad en unidad base<input name="quantity" type="number" min="0.000001" step="0.000001" required></label></div><div class="form-grid"><label>Destino productivo<select name="target" required>'+targetOptions+'</select></label><label>Lote específico (opcional)<select name="inputLotId"><option value="">Automático según FIFO/FEFO</option>'+lots.filter(x=>Number(x.quantityAvailable)>0&&x.status==="available").map(x=>'<option value="'+esc(x.inputLotId)+'">'+esc(x.lotCode)+' · '+esc(x.quantityAvailable)+' '+esc(x.baseUnit)+'</option>').join("")+'</select></label></div><label>Nota / actividad<input name="note" maxlength="500" placeholder="Aplicación, parcela, corral o actividad"></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Registrar consumo →</button></form></section>':"";
+ return heading("AGRO / INVENTARIO","Insumos y almacén","Lotes de proveedor, existencias, caducidad, consumo y trazabilidad sin mezclar el inventario genérico de recetas.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
+  '<section class="stats">'+stat("Artículos",items.length,"Catálogo de insumos Agro","▦")+stat("Lotes",lots.length,"Recepciones trazables","▧")+stat("Disponibles",lots.filter(x=>x.status==="available"&&Number(x.quantityAvailable)>0).length,"Lotes utilizables","●")+stat("Bloqueados",lots.filter(x=>x.status!=="available").length,"Cuarentena, recall o bloqueo","◇")+'</section>'+
+  createForm+consume+
+  '<section class="panel"><header><div><span class="eyebrow">EXISTENCIAS POR LOTE</span><h2>Almacén de insumos</h2><p class="muted">Las recepciones aceptadas crean lotes desde Compras. Los lotes vencidos o bloqueados no se pueden consumir.</p></div><b>'+lots.length+'</b></header><div class="panel-list">'+(cards||'<p class="empty">Sin lotes registrados. Vincula un SKU de proveedor con un artículo Agro y realiza una recepción.</p>')+'</div></section>';
+}
+async function loadAgroInputsTab(page){
+ if(!canReadAgroInputs()){page.innerHTML=heading("ACCESO RESTRINGIDO","Insumos y almacén","Tu membresía no tiene permiso para consultar este almacén.");return;}
+ const permissions=new Set(state.scope?.permissions||[]);
+ const [items,lotData,targets]=await Promise.all([
+  api("/api/agro/network/inputs"),
+  api("/api/agro/network/inputs/lots"),
+  permissions.has("agro.inventory.issue")?api("/api/agro/network/inputs/targets"):Promise.resolve({targets:[]})
+ ]);
+ const lots=lotData.lots||[];
+ page.innerHTML=renderAgroInputsWorkspace({items:items.items||[],lots,targets:targets.targets||[],canManage:permissions.has("agro.inventory.item.manage"),canIssue:permissions.has("agro.inventory.issue"),canAdjust:permissions.has("agro.inventory.adjust"),canQuarantine:permissions.has("agro.inventory.quarantine")});
+ $("#updated-at").textContent="Inventario Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
 function renderAgroEconomicPage(data){
@@ -818,6 +858,11 @@ async function loadTab(){
     page.innerHTML=heading("ACCESO RESTRINGIDO","Costos productivos","Tu membresía no tiene permiso para consultar este ledger.");return;
    }
    await loadAgroCostsTab(page);
+  }else if(state.tab==="agro-inputs"){
+   if(!canReadAgroInputs()){
+    page.innerHTML=heading("ACCESO RESTRINGIDO","Insumos y almacén","Tu membresía no tiene permiso para consultar el inventario Agro.");return;
+   }
+   await loadAgroInputsTab(page);
   }else if(state.tab==="agro-network"){
    if(!canReadAgroNetwork()){
     page.innerHTML=heading("MÓDULO NO DISPONIBLE","Red de mercado","El perfil no tiene habilitado el mercado agroalimentario.");return;
