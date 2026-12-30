@@ -288,6 +288,7 @@ DECLARE
   receipt_row public.nodaltra_goods_receipt_lines%ROWTYPE;
   receipt_doc public.nodaltra_goods_receipts%ROWTYPE;
   po_supplier uuid;
+  po_currency char(3);
   item_row public.nodaltra_agro_input_items%ROWTYPE;
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
@@ -308,7 +309,7 @@ BEGIN
     RAISE EXCEPTION 'Agro input lot must match its purchase order line and frozen unit conversion' USING ERRCODE='23514';
   END IF;
 
-  SELECT p.supplier_id INTO po_supplier
+  SELECT p.supplier_id,p.currency INTO po_supplier,po_currency
     FROM public.nodaltra_purchase_orders p
    WHERE p.tenant_id=NEW.tenant_id
      AND p.location_id=NEW.location_id
@@ -331,7 +332,12 @@ BEGIN
      OR NEW.acquisition_value_minor<>round(receipt_row.accepted_quantity*receipt_row.unit_cost_minor)::bigint
      OR NEW.supplier_lot_code IS DISTINCT FROM receipt_row.supplier_lot_code
      OR NEW.expires_on IS DISTINCT FROM receipt_row.expires_on
-     OR NEW.manufactured_on IS DISTINCT FROM receipt_row.manufactured_on THEN
+     OR NEW.manufactured_on IS DISTINCT FROM receipt_row.manufactured_on
+     OR NEW.storage_area IS DISTINCT FROM receipt_row.storage_area
+     OR NEW.certificate_reference IS DISTINCT FROM receipt_row.certificate_reference
+     OR receipt_row.inspection_status='rejected'
+     OR po_currency IS DISTINCT FROM NEW.currency
+     OR NEW.initial_status<>CASE WHEN receipt_row.inspection_status='quarantined' THEN 'quarantined' ELSE 'available' END THEN
     RAISE EXCEPTION 'Agro input lot quantity, value and supplier lot must match accepted receipt line' USING ERRCODE='23514';
   END IF;
 
@@ -351,6 +357,9 @@ BEGIN
      AND input_item_id=NEW.input_item_id;
   IF NOT FOUND OR item_row.status<>'active' OR item_row.base_unit<>NEW.base_unit THEN
     RAISE EXCEPTION 'Agro input lot item is inactive or base unit mismatched' USING ERRCODE='23514';
+  END IF;
+  IF receipt_row.inspection_status NOT IN ('accepted','quarantined') THEN
+    RAISE EXCEPTION 'Only accepted or quarantined receipts can create an Agro input lot' USING ERRCODE='23514';
   END IF;
   IF item_row.requires_supplier_batch AND NEW.supplier_lot_code IS NULL THEN
     RAISE EXCEPTION 'Supplier batch code is required for this input item' USING ERRCODE='23514';
