@@ -42,10 +42,10 @@ test("MFA provider requests use only the user's access token and publishable key
     const result = await mfaProviderRequest(
       { SUPABASE_URL: "https://project.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" },
       "x".repeat(80),
-      "/factors"
+      "/user"
     );
     assert.deepEqual(result, { factors: [] });
-    assert.equal(request.url, "https://project.supabase.co/auth/v1/factors");
+    assert.equal(request.url, "https://project.supabase.co/auth/v1/user");
     assert.equal(request.method, "GET");
     assert.equal(request.headers.get("apikey"), "sb_publishable_test");
     assert.equal(request.headers.get("authorization"), "Bearer " + "x".repeat(80));
@@ -82,7 +82,7 @@ test("MFA provider rate limits and invalid verification codes map to stable safe
   try {
     globalThis.fetch = async () => new Response(JSON.stringify({ message: "provider detail" }), { status: 429 });
     await assert.rejects(
-      () => mfaProviderRequest({ SUPABASE_URL: "https://project.supabase.co", SUPABASE_PUBLISHABLE_KEY: "key" }, "x".repeat(80), "/factors"),
+      () => mfaProviderRequest({ SUPABASE_URL: "https://project.supabase.co", SUPABASE_PUBLISHABLE_KEY: "key" }, "x".repeat(80), "/user"),
       error => error.code === "AUTH_RATE_LIMITED" && error.status === 429 && !error.message.includes("provider detail")
     );
     globalThis.fetch = async () => new Response(JSON.stringify({ message: "TOTP secret detail" }), { status: 400 });
@@ -126,4 +126,15 @@ test("MFA factor listing uses the authenticated GoTrue user response and separat
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("MFA provider rejects valid factor paths used with an unexpected HTTP verb", async () => {
+  await assert.rejects(
+    () => mfaProviderRequest({ SUPABASE_URL: "https://project.supabase.co", SUPABASE_PUBLISHABLE_KEY: "key" }, "x".repeat(80), "/user", { method: "DELETE" }),
+    { code: "MFA_REQUEST_INVALID" }
+  );
+  await assert.rejects(
+    () => mfaProviderRequest({ SUPABASE_URL: "https://project.supabase.co", SUPABASE_PUBLISHABLE_KEY: "key" }, "x".repeat(80), "/factors", { method: "GET" }),
+    { code: "MFA_REQUEST_INVALID" }
+  );
 });
