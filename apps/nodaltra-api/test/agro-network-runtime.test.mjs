@@ -179,6 +179,9 @@ test("Agro receiving permission stays limited to Agro purchase lines and an Agro
  assert.match(economic,/AGRO_RECEIVER_SCOPE_ONLY/);
  assert.match(economic,/auth\.grantedPermission==="agro\.inventory\.receive"&&!auth\.permissions\.includes\("procurement\.read"\)/);
  assert.match(client,/const agroReceivingModuleAvailable=canReceiveAgro&&!canReadAll&&!canReadAssigned&&state\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(client,/const canReceiveAgroOnly=/);
+ assert.match(client,/Recepciones de insumos/);
+ assert.match(client,/tabs\.push\(\["procurement","Recepciones"\]\)/);
  assert.match(client,/canReceiveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|canReceiveAgro/);
  assert.match(operations,/agro-receipt-fields/);
  assert.match(operations,/name="supplierLotCode"/);
