@@ -261,7 +261,11 @@ test("mide precisión de pronóstico fuera de muestra sin entrenar modelos", () 
 test("adaptador M26 no inventa resultado cuando el evaluador operativo no existe", async () => {
   const missing = createM26OperationAssessmentRequest({
     correlationId: "11111111-1111-4111-8111-111111111111",
-    authenticatedScope: { tenantId: TENANT, actorId: ACTOR, legalEntityId: LEGAL_ENTITY },
+    authenticatedScope: {
+      tenantContextUuid: "11111111-1111-5111-8111-111111111111",
+      actorContextUuid: "22222222-2222-5222-8222-222222222222",
+      legalEntityId: LEGAL_ENTITY
+    },
     operation: { operationType: "agro_lot_sale", operationDate: "2026-07-01" }
   });
   assert.equal(missing.status, "needs_information");
