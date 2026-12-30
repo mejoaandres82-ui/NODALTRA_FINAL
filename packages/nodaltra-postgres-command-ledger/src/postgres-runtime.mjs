@@ -19,10 +19,26 @@ export const MIGRATION_FILES=Object.freeze([
  '042_field_intake_events.sql','043_producer_voice_evidence.sql'
 ]);
 
-export async function createPostgresPool({connectionString=process.env.DATABASE_URL,max=10,connectionTimeoutMillis=5000,idleTimeoutMillis=30000}={}){
+export async function createPostgresPool({
+ connectionString=process.env.DATABASE_URL,
+ max=10,
+ connectionTimeoutMillis=5000,
+ idleTimeoutMillis=30000,
+ sslRootCertPath=process.env.NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH
+}={}){
  if(typeof connectionString!=='string'||!connectionString.trim())throw new TypeError('DATABASE_URL es obligatorio.');
  const {Pool}=await import('pg');
- return new Pool({connectionString,max,connectionTimeoutMillis,idleTimeoutMillis,application_name:'nodaltra-control'});
+ const config={connectionString,max,connectionTimeoutMillis,idleTimeoutMillis,application_name:'nodaltra-control'};
+ if(sslRootCertPath){
+  const parsedUrl=new URL(connectionString);
+  for(const parameter of ['sslmode','sslrootcert','sslcert','sslkey']) parsedUrl.searchParams.delete(parameter);
+  config.connectionString=parsedUrl.toString();
+  config.ssl={
+   ca:await readFile(sslRootCertPath,'utf8'),
+   rejectUnauthorized:true
+  };
+ }
+ return new Pool(config);
 }
 
 const LEGACY_LEDGER_FILES = Object.freeze({
