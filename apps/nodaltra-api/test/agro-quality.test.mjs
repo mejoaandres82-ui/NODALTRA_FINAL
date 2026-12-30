@@ -104,3 +104,12 @@ test("rejects lab or certificate measurements without an evidence reference", ()
     attributes: [{ code: "moisture_pct", value: 12, unit: "%", evidenceType: "laboratory_test", method: "Lab", observedAt: "2026-12-29T09:00:00Z" }]
   }, "crop"), { code: "QUALITY_EVIDENCE_REF_REQUIRED" });
 });
+
+test("blocks explicit rejection even when the buyer did not specify quality", () => {
+  const result = evaluateAgroQualityCompatibility(
+    { product_category: "crop", quality_requirements: {} },
+    { quality_check_status: "failed", lot_quality_status: "rejected" }
+  );
+  assert.equal(result.eligible, false);
+  assert.equal(result.status, "incompatible");
+});
