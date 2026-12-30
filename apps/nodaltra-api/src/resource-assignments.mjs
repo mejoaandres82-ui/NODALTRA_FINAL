@@ -14,25 +14,29 @@ const RESOURCES = Object.freeze({
     table: "public.nodaltra_purchase_order_assignments",
     resourceTable: "public.nodaltra_purchase_orders",
     idColumn: "purchase_order_id",
-    roles: Object.freeze(["procurement_clerk", "procurement_approver", "observer"])
+    roles: Object.freeze(["procurement_clerk", "procurement_approver", "observer"]),
+    permission: "procurement.assigned.read"
   }),
   shipment: Object.freeze({
     table: "public.nodaltra_shipment_assignments",
     resourceTable: "public.nodaltra_shipments",
     idColumn: "shipment_id",
-    roles: Object.freeze(["driver", "dispatcher", "observer"])
+    roles: Object.freeze(["driver", "dispatcher", "observer"]),
+    permission: "logistics.assigned.read"
   }),
   route: Object.freeze({
     table: "public.nodaltra_route_assignments",
     resourceTable: "public.nodaltra_logistics_routes",
     idColumn: "route_id",
-    roles: Object.freeze(["driver", "dispatcher", "observer"])
+    roles: Object.freeze(["driver", "dispatcher", "observer"]),
+    permission: "logistics.assigned.read"
   }),
   "problem-case": Object.freeze({
     table: "public.nodaltra_problem_case_assignments",
     resourceTable: "public.nodaltra_problem_cases",
     idColumn: "problem_case_id",
-    roles: Object.freeze(["field_advisor", "quality_inspector", "case_owner"])
+    roles: Object.freeze(["field_advisor", "quality_inspector", "case_owner"]),
+    permission: "field.assigned.read"
   })
 });
 
@@ -160,6 +164,14 @@ api.post("/assignments", async context => {
       throw new AuthorizationError("ASSIGNEE_NOT_IN_SCOPE", "La persona no tiene una membresía activa en esta organización y sucursal.", 404);
     }
 
+    const targetPermission = await client.query(
+      "SELECT public.nodaltra_membership_has_permission($1,$2,$3,$4) AS allowed",
+      [auth.tenantId, auth.locationId, membershipId, definition.permission]
+    );
+    if (!targetPermission.rows[0]?.allowed) {
+      throw new AuthorizationError("ASSIGNEE_ROLE_MISSING", "La persona no tiene un rol con acceso a este tipo de asignación.", 403);
+    }
+
     const resource = await client.query(
       "SELECT " + definition.idColumn + " FROM " + definition.resourceTable +
         " WHERE tenant_id=$1 AND location_id=$2 AND " + definition.idColumn + "=$3 FOR UPDATE",
@@ -167,6 +179,24 @@ api.post("/assignments", async context => {
     );
     if (!resource.rowCount) {
       throw new AuthorizationError("RESOURCE_NOT_FOUND", "El recurso no existe en la organización y sucursal seleccionadas.", 404);
+    }
+
+    const expired = await client.query(
+      "UPDATE " + definition.table +
+        " SET status='revoked',revoked_at=now(),revoked_by_membership_id=$5 " +
+        "WHERE tenant_id=$1 AND location_id=$2 AND " + definition.idColumn + "=$3 " +
+        "AND membership_id=$4 AND status='active' AND expires_at IS NOT NULL AND expires_at<=now() " +
+        "RETURNING assignment_id AS \"assignmentId\"",
+      [auth.tenantId, auth.locationId, resourceId, membershipId, auth.membershipId]
+    );
+    for (const oldAssignment of expired.rows) {
+      await appendAudit(client, context, user, auth, {
+        action: "assignment.expired",
+        resourceType,
+        resourceId,
+        assignmentId: oldAssignment.assignmentId,
+        targetMembershipId: membershipId
+      });
     }
 
     const assignmentId = randomUUID();
