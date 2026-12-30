@@ -409,8 +409,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         [assignmentId,problemCaseA,assignedMembership]
       );
       const audit=await assignmentClient.query(
-        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id,metadata) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.created','problem-case',$2,$3,$4,'{"workRole":"field_advisor"}'::jsonb) RETURNING event_id",
-        [userA,problemCaseA,assignmentId,assignedMembership]
+        "INSERT INTO public.nodaltra_security_audit_events(tenant_id,location_id,actor_user_id,actor_membership_id,action,resource_type,resource_id,assignment_id,target_membership_id,metadata) VALUES ('tenant-a','location-a',$1,'11111111-1111-4111-8111-111111111111','assignment.created','problem-case',$2,$3,$4,$5::jsonb) RETURNING event_id",
+        [userA,problemCaseA,assignmentId,assignedMembership,JSON.stringify({workRole:"field_advisor"})]
       );
       auditEventId=audit.rows[0].event_id;
       await assignmentClient.query("COMMIT");
