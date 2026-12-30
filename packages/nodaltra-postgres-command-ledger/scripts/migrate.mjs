@@ -15,7 +15,13 @@ if (!migrationUrl) {
     const result = await runMigrations(pool, { appRole });
     process.stdout.write(JSON.stringify({ ok: true, applied: result.applied, versions: result.versions }, null, 2) + '\n');
   } catch (error) {
-    process.stderr.write(JSON.stringify({ ok: false, code: error.code || 'MIGRATION_FAILED', message: error.message }) + '\n');
+    process.stderr.write(JSON.stringify({
+      ok: false,
+      code: error.code || 'MIGRATION_FAILED',
+      message: error.message,
+      summary: error.details?.summary,
+      blockers: error.details?.blockers
+    }) + '\n');
     process.exitCode = 1;
   } finally {
     await pool.end();
