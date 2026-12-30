@@ -704,17 +704,26 @@ export function validateM26OperationAssessment(input, expectedOperationDate) {
   const rules = Array.isArray(input.ruleRefs) ? input.ruleRefs : [];
   const sources = Array.isArray(input.sources) ? input.sources : [];
   const issues = [];
-  if (["ALLOW", "ALLOW_WITH_CONDITIONS"].includes(status) && rules.length === 0) {
+  if (["ALLOW", "ALLOW_WITH_CONDITIONS"].includes(status) && (rules.length === 0 || sources.length === 0)) {
     status = "UNKNOWN";
-    issues.push("No existe una regla aprobada que sustente el resultado positivo.");
+    issues.push("No existe al menos una regla aprobada y evidencia de fuente vinculada que sustente el resultado positivo.");
   }
-  if (rules.some(rule => rule.status !== "approved")) {
+  const sourceIds = new Set(sources.map(source => source.sourceId).filter(id => typeof id === "string"));
+  const rulesHaveLinkedEvidence = rules.every(rule =>
+    Array.isArray(rule.sourceIds) && rule.sourceIds.length > 0
+      && rule.sourceIds.every(sourceId => sourceIds.has(sourceId))
+  );
+  if (rules.some(rule => rule.status !== "approved") || !rulesHaveLinkedEvidence) {
     status = "REVIEW_REQUIRED";
-    issues.push("Una regla de M26 no está aprobada.");
+    issues.push("Una regla M26 no está aprobada o no vincula evidencia de fuente recuperada.");
   }
-  if (sources.some(source => source.sourceStatus !== "verified" || source.freshness !== "fresh")) {
+  if (sources.some(source =>
+    source.sourceStatus !== "verified" || source.freshness !== "fresh"
+      || typeof source.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(source.sha256)
+      || typeof source.canonicalUrl !== "string" || !/^https:\/\//i.test(source.canonicalUrl)
+  )) {
     status = "REVIEW_REQUIRED";
-    issues.push("Una fuente legal no está verificada o está desactualizada.");
+    issues.push("Una fuente legal no está verificada, no tiene hash/URL oficiales o está desactualizada.");
   }
   if (expectedOperationDate && input.operationDate !== expectedOperationDate) {
     status = "REVIEW_REQUIRED";
