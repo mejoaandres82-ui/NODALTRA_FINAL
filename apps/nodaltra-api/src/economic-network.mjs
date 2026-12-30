@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { createAgroInputLotFromReceipt } from "./agro-input-inventory.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
 import { assertHighRiskAal2, requireOrigin, requireUser } from "./auth.mjs";
@@ -192,7 +193,7 @@ api.post("/suppliers", async context => {
 api.get("/suppliers/:supplierId/items", async context => {
   const items = await authorized(context, "procurement.read", "procurement", async (client, auth) => {
     const result = await client.query(
-      "SELECT supplier_item_id AS \"supplierItemId\",supplier_sku AS \"supplierSku\",name,description,base_unit AS \"baseUnit\",purchase_unit AS \"purchaseUnit\",inventory_quantity_per_purchase_unit::text AS \"conversionFactor\",unit_price_minor AS \"unitPriceMinor\",currency,minimum_order_quantity::text AS \"minimumOrderQuantity\",lead_time_days AS \"leadTimeDays\",status FROM nodaltra_supplier_items WHERE tenant_id=$1 AND location_id=$2 AND supplier_id=$3 ORDER BY name LIMIT 500",
+      "SELECT supplier_item_id AS \"supplierItemId\",supplier_sku AS \"supplierSku\",name,description,base_unit AS \"baseUnit\",purchase_unit AS \"purchaseUnit\",inventory_quantity_per_purchase_unit::text AS \"conversionFactor\",unit_price_minor AS \"unitPriceMinor\",currency,minimum_order_quantity::text AS \"minimumOrderQuantity\",lead_time_days AS \"leadTimeDays\",agro_input_item_id,status FROM nodaltra_supplier_items WHERE tenant_id=$1 AND location_id=$2 AND supplier_id=$3 ORDER BY name LIMIT 500",
       [auth.tenantId, auth.locationId, validUuid(context.req.param("supplierId"), "supplier")]
     );
     return result.rows;
@@ -206,10 +207,10 @@ api.post("/suppliers/:supplierId/items", async context => {
   const supplierItem = await authorized(context, "procurement.manage", "procurement", async (client, auth) => {
     const supplierId = validUuid(context.req.param("supplierId"),"supplier");
     const result = await client.query(
-      "INSERT INTO nodaltra_supplier_items(tenant_id,location_id,supplier_item_id,supplier_id,supplier_sku,name,description,base_unit,purchase_unit,inventory_quantity_per_purchase_unit,unit_price_minor,currency,minimum_order_quantity,lead_time_days,status) " +
-      "SELECT $1,$2,$3,s.supplier_id,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'active' FROM nodaltra_supplier_accounts s " +
+      "INSERT INTO nodaltra_supplier_items(tenant_id,location_id,supplier_item_id,supplier_id,supplier_sku,name,description,base_unit,purchase_unit,inventory_quantity_per_purchase_unit,unit_price_minor,currency,minimum_order_quantity,lead_time_days,status,agro_input_item_id) " +
+      "SELECT $1,$2,$3,s.supplier_id,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'active',$15 FROM nodaltra_supplier_accounts s " +
       "WHERE s.tenant_id=$1 AND s.location_id=$2 AND s.supplier_id=$4 AND s.status='active' RETURNING supplier_item_id AS \"supplierItemId\",name,unit_price_minor AS \"unitPriceMinor\",currency,status",
-      [auth.tenantId,auth.locationId,randomUUID(),supplierId,optionalString(body.supplierSku,80),requiredString(body.name,"name"),optionalString(body.description,1200)||"",(() => { const unit=requiredString(body.baseUnit,"baseUnit",10); if(!["g","kg","ml","l","unit","box","case"].includes(unit)) inputError("INVALID_BASE_UNIT","La unidad base no es válida."); return unit; })(),requiredString(body.purchaseUnit,"purchaseUnit",40),decimal(body.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),integerMoney(body.unitPriceMinor,"unitPriceMinor"),currency(body.currency),decimal(body.minimumOrderQuantity ?? "1","minimumOrderQuantity"),Number.isSafeInteger(body.leadTimeDays)?Math.max(0,Math.min(365,body.leadTimeDays)):0]
+      [auth.tenantId,auth.locationId,randomUUID(),supplierId,optionalString(body.supplierSku,80),requiredString(body.name,"name"),optionalString(body.description,1200)||"",(() => { const unit=requiredString(body.baseUnit,"baseUnit",10); if(!["g","kg","ml","l","unit","box","case"].includes(unit)) inputError("INVALID_BASE_UNIT","La unidad base no es válida."); return unit; })(),requiredString(body.purchaseUnit,"purchaseUnit",40),decimal(body.inventoryQuantityPerPurchaseUnit ?? "1","conversion factor"),integerMoney(body.unitPriceMinor,"unitPriceMinor"),currency(body.currency),decimal(body.minimumOrderQuantity ?? "1","minimumOrderQuantity"),Number.isSafeInteger(body.leadTimeDays)?Math.max(0,Math.min(365,body.leadTimeDays)):0,body.agroInputItemId?validUuid(body.agroInputItemId,"agroInputItem"):null]
     );
     if (!result.rowCount) inputError("SUPPLIER_NOT_FOUND","El proveedor no existe o no está activo.",404);
     return result.rows[0];
