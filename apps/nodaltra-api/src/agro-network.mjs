@@ -782,6 +782,18 @@ api.post("/inputs/:inputItemId/consumptions",async ctx=>{
  return ctx.json({ok:true,...result},result.replayed?200:201);
 });
 
+api.get("/inputs/movements",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const rows=await c.query(
+   "SELECT m.movement_id AS \"movementId\",m.input_lot_id AS \"inputLotId\",l.lot_code AS \"lotCode\",i.name AS \"itemName\",m.movement_type AS \"movementType\",m.quantity_delta::text AS \"quantityDelta\",m.value_delta_minor::text AS \"valueDeltaMinor\",m.currency,m.cost_entry_id AS \"costEntryId\",m.target_type AS \"targetType\",m.source_type AS \"sourceType\",m.reference_note AS \"referenceNote\",m.occurred_at AS \"occurredAt\",m.reversal_of_movement_id AS \"reversalOfMovementId\" FROM public.nodaltra_agro_input_movements m JOIN public.nodaltra_agro_input_lots l ON l.tenant_id=m.tenant_id AND l.location_id=m.location_id AND l.input_lot_id=m.input_lot_id JOIN public.nodaltra_agro_input_items i ON i.tenant_id=l.tenant_id AND i.location_id=l.location_id AND i.input_item_id=l.input_item_id WHERE m.tenant_id=$1 AND m.location_id=$2 ORDER BY m.occurred_at DESC,m.created_at DESC LIMIT 250",
+   [a.tenantId,a.locationId]
+  );
+  const reversals=await c.query("SELECT reversal_of_movement_id FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND movement_type='reversal' AND reversal_of_movement_id IS NOT NULL",[a.tenantId,a.locationId]);
+  return{movements:rows.rows,reversedMovementIds:reversals.rows.map(x=>x.reversal_of_movement_id)};
+ });
+ return ctx.json({ok:true,...result});
+});
+
 api.get("/inputs/lots/:inputLotId/movements",async ctx=>{
  const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
  const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
