@@ -405,7 +405,7 @@ for (const action of ["submit","approve","order","cancel"]) {
 api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
   requireOrigin(context, context.env || {});
   const body = record(await readJson(context, 32 * 1024));
-  const receipt = await authorized(context,"procurement.manage","procurement",async (client,auth,user) => {
+  const receipt = await authorized(context,["procurement.manage","agro.inventory.receive"],"procurement",async (client,auth,user) => {
     const purchaseOrderId=validUuid(context.req.param("purchaseOrderId"),"purchaseOrder");
     const key=idempotency(body.idempotencyKey);
     const prior=await client.query(
@@ -434,7 +434,7 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
       const rejected=decimal(line.rejectedQuantity ?? "0","rejectedQuantity",{positive:false});
       if(Number(accepted)+Number(rejected)<=0) inputError("EMPTY_RECEIPT_LINE","Cada línea debe tener cantidad aceptada o rechazada.");
       const poLine=await client.query(
-        "SELECT line_id,quantity_ordered::text AS ordered,quantity_received::text AS accepted_total,inventory_ingredient_id,inventory_quantity_per_purchase_unit::text AS factor,unit_price_minor FROM nodaltra_purchase_order_lines WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 AND line_id=$4 FOR UPDATE",
+        "SELECT line_id,quantity_ordered::text AS ordered,quantity_received::text AS accepted_total,inventory_ingredient_id,agro_input_item_id,agro_input_quantity_per_purchase_unit::text AS agro_factor,agro_input_base_unit_snapshot,inventory_quantity_per_purchase_unit::text AS factor,unit_price_minor FROM nodaltra_purchase_order_lines WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 AND line_id=$4 FOR UPDATE",
         [auth.tenantId,auth.locationId,purchaseOrderId,poLineId]
       );
       if(!poLine.rowCount) inputError("PURCHASE_ORDER_LINE_NOT_FOUND","Una línea no pertenece a esta orden.",404);
@@ -447,10 +447,22 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
       const acceptedCost=Number(poLine.rows[0].unit_price_minor);
       const factor=poLine.rows[0].factor;
       const receiptLineId=randomUUID();
+      const isAgroInput=Boolean(poLine.rows[0].agro_input_item_id);
+      if(auth.grantedPermission==="agro.inventory.receive"&&!isAgroInput)inputError("AGRO_RECEIVER_SCOPE_ONLY","El almacenista de insumos solo puede recibir líneas Agro.",403);
+      if(isAgroInput&&poLine.rows[0].inventory_ingredient_id)inputError("MIXED_INVENTORY_VERTICALS","La línea no puede afectar dos inventarios.",409);
+      const inspectionStatus=line.inspectionStatus??"accepted";
+      if(!["accepted","quarantined","rejected"].includes(inspectionStatus))inputError("INVALID_INSPECTION_STATUS","Estado de inspección no válido.");
+      if(inspectionStatus==="rejected"&&Number(accepted)>0)inputError("REJECTED_QUANTITY_NOT_ACCEPTABLE","Una línea rechazada no puede aumentar existencias.");
+      if(!isAgroInput&&["supplierLotCode","manufacturedOn","expiresOn","storageArea","inspectionStatus","certificateReference"].some(key=>line[key]!=null))inputError("AGRO_RECEIPT_FIELDS_REQUIRE_AGRO_ITEM","Los datos de lote Agro requieren un artículo Agro.");
       await client.query(
-        "INSERT INTO nodaltra_goods_receipt_lines(tenant_id,location_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,accepted_quantity,rejected_quantity,rejection_reason,unit_cost_minor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-        [auth.tenantId,auth.locationId,receiptId,receiptLineId,purchaseOrderId,poLineId,accepted,rejected,optionalString(line.rejectionReason,500),acceptedCost]
+        "INSERT INTO nodaltra_goods_receipt_lines(tenant_id,location_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,accepted_quantity,rejected_quantity,rejection_reason,unit_cost_minor,supplier_lot_code,manufactured_on,expires_on,storage_area,inspection_status,certificate_reference) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+        [auth.tenantId,auth.locationId,receiptId,receiptLineId,purchaseOrderId,poLineId,accepted,rejected,optionalString(line.rejectionReason,500),acceptedCost,
+         optionalString(line.supplierLotCode,120),dateValue(line.manufacturedOn,"manufacturedOn"),dateValue(line.expiresOn,"expiresOn"),
+         optionalString(line.storageArea,120),inspectionStatus,optionalString(line.certificateReference,180)]
       );
+      if(Number(accepted)>0 && isAgroInput) {
+        await createAgroInputLotFromReceipt(client,{tenantId:auth.tenantId,locationId:auth.locationId,userId:user.userId,purchaseOrderId,purchaseOrderLineId:poLineId,receiptId,receiptLineId,inspectionStatus});
+      }
       if(Number(accepted)>0 && poLine.rows[0].inventory_ingredient_id) {
         const ingredientId=poLine.rows[0].inventory_ingredient_id;
         const item=await client.query(
