@@ -30,6 +30,21 @@ export async function resolveAgroLotDecisionContext(client, {
     || typeof actorId !== "string" || !UUID.test(actorId)) {
     throw new TypeError("El contexto autenticado requiere IDs NODALTRA de tenant/sucursal y actor UUID.");
   }
+  const profile = await client.query(
+    "SELECT industry_code AS \"industryCode\",organization_structure AS \"organizationStructure\"," +
+    "revision::text AS \"profileRevision\",schema_version AS \"schemaVersion\",profile_json AS \"profileJson\" " +
+    "FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
+    [tenantId]
+  );
+  const profileRow = profile.rows?.[0] || null;
+  assertBusinessModelModule(profileRow?.profileJson ?? null, "agro_production");
+  organization = profileRow ? {
+    industryCode: profileRow.industryCode,
+    organizationStructure: profileRow.organizationStructure,
+    profileRevision: profileRow.profileRevision,
+    enabledModules: profileRow.profileJson?.enabledModules,
+    ...organization
+  } : organization;
   const byId = typeof lotId === "string" && lotId.length > 0;
   const byCode = typeof lotCode === "string" && lotCode.trim().length > 0;
   if (byId === byCode) fail("LOT_LOCATOR_REQUIRED", "Indica exactamente un ID o folio de lote.");
@@ -99,14 +114,6 @@ api.get("/lots/:lotId/decision-context", async context => {
     const authorization = await authorizeScope(client, {
       userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
     }, "operations.read");
-    const profile = await client.query(
-      "SELECT industry_code AS \"industryCode\",organization_structure AS \"organizationStructure\"," +
-      "revision::text AS \"profileRevision\",schema_version AS \"schemaVersion\",profile_json AS \"profileJson\" " +
-      "FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
-      [authorization.tenantId]
-    );
-    const profileRow = profile.rows?.[0] || null;
-    assertBusinessModelModule(profileRow?.profileJson ?? null, "agro_production");
     return resolveAgroLotDecisionContext(client, {
       tenantId: authorization.tenantId,
       locationId: authorization.locationId,
@@ -114,12 +121,6 @@ api.get("/lots/:lotId/decision-context", async context => {
       membershipId: authorization.membershipId,
       tenantName: authorization.tenantName,
       locationName: authorization.locationName,
-      organization: profileRow ? {
-        industryCode: profileRow.industryCode,
-        organizationStructure: profileRow.organizationStructure,
-        profileRevision: profileRow.profileRevision,
-        enabledModules: profileRow.profileJson?.enabledModules
-      } : {},
       permissions: authorization.permissions,
       lotId
     });
