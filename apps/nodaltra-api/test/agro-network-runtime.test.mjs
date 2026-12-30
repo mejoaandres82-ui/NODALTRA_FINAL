@@ -92,7 +92,8 @@ test("Agro cost ledger routes require dedicated read, capture, allocation and re
  const [router,contract,roles,client] = await Promise.all([
   read("../src/agro-network.mjs"),
   read("../src/agro-costs.mjs"),
-  read("../src/role-templates.mjs")
+  read("../src/role-templates.mjs"),
+  read("../src/client.mjs")
  ]);
  assert.match(router,/agro\.cost\.read/);
  assert.match(router,/agro\.cost\.capture/);
