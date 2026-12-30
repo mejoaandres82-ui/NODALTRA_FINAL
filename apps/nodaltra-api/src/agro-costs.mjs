@@ -84,9 +84,23 @@ function isoDate(value,name,{allowNull=false}={}) {
   if(!Number.isFinite(parsed.getTime()))throw fail("INVALID_"+name.toUpperCase(),name+" no es una fecha válida.");
   return parsed.toISOString();
 }
-function jsonBytes(value,max=8192) {
-  const normalized=value??[];
-  if(!Array.isArray(normalized))throw fail("INVALID_EVIDENCE","evidence debe ser una lista.");
+export function normalizeAgroCostEvidence(value,max=8192) {
+  const input=value??[];
+  if(!Array.isArray(input)||input.length>20)throw fail("INVALID_EVIDENCE","evidence debe ser una lista de hasta 20 referencias.");
+  const normalized=input.map((item,index)=>{
+    if(!item||typeof item!=="object"||Array.isArray(item))throw fail("INVALID_EVIDENCE_ITEM","Cada referencia de evidencia debe ser un objeto.");
+    const allowed=new Set(["type","reference","sha256","observedAt","method"]);
+    const unknown=Object.keys(item).filter(key=>!allowed.has(key));
+    if(unknown.length)throw fail("UNKNOWN_EVIDENCE_FIELD","La evidencia contiene campos no permitidos: "+unknown.join(", ")+".");
+    const type=text(item.type,"evidenceType",40);
+    const reference=item.reference==null?null:text(item.reference,"evidenceReference",240);
+    const sha256=item.sha256==null?null:text(item.sha256,"evidenceSha256",64);
+    if(sha256!==null&&!/^[a-f0-9]{64}$/i.test(sha256))throw fail("INVALID_EVIDENCE_HASH","sha256 de evidencia no es válido.");
+    const observedAt=item.observedAt==null?null:isoDate(item.observedAt,"evidenceObservedAt");
+    const method=item.method==null?null:text(item.method,"evidenceMethod",180);
+    if(reference===null&&sha256===null)throw fail("EVIDENCE_REFERENCE_REQUIRED","Cada evidencia requiere folio o hash.");
+    return {type,reference,sha256,observedAt,method};
+  });
   const encoded=JSON.stringify(normalized);
   if(new TextEncoder().encode(encoded).byteLength>max)throw fail("EVIDENCE_TOO_LARGE","evidence supera el límite permitido.");
   return normalized;
@@ -143,7 +157,7 @@ export function normalizeAgroCostEntry(input) {
     sourceId:text(value.sourceId,"sourceId",180),
     sourceComponent:text(value.sourceComponent??"primary","sourceComponent",80),
     evidenceStatus:value.evidenceStatus??"declared",
-    evidence:jsonBytes(value.evidence),
+    evidence:normalizeAgroCostEvidence(value.evidence),
     idempotencyKey:idempotencyKey(value.idempotencyKey)
   });
 }
