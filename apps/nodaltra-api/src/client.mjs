@@ -1068,21 +1068,58 @@ root.addEventListener("submit",async event=>{
  if(event.target.id==="purchase-order-form"){
   event.preventDefault();
   const values=Object.fromEntries(new FormData(event.target).entries());
-  const price=Number(values.unitPriceMxn),tax=Number(values.taxMxn||0);
-  if(!Number.isFinite(price)||price<0||price*100>Number.MAX_SAFE_INTEGER||
-     !Number.isFinite(tax)||tax<0||tax*100>Number.MAX_SAFE_INTEGER){
-   toast("Revisa el precio y el impuesto de la orden.",true);return;
+  const tax=Number(values.taxMxn||0);
+  if(!Number.isFinite(tax)||tax<0||tax*100>Number.MAX_SAFE_INTEGER){
+   toast("Revisa el impuesto de la orden.",true);return;
+  }
+  const line={quantity:String(values.quantity||"").trim()};
+  if(values.supplierItemId){
+   line.supplierItemId=values.supplierItemId;
+  }else{
+   const price=Number(values.unitPriceMxn);
+   if(!values.lineName?.trim()||!values.purchaseUnit?.trim()||values.unitPriceMxn===""||
+      !Number.isFinite(price)||price<0||price*100>Number.MAX_SAFE_INTEGER){
+    toast("Selecciona un SKU del proveedor o completa artículo, unidad y precio manual.",true);return;
+   }
+   Object.assign(line,{name:values.lineName,purchaseUnit:values.purchaseUnit,
+    unitPriceMinor:Math.round(price*100),inventoryQuantityPerPurchaseUnit:"1"});
   }
   const body={
    supplierId:values.supplierId,currency:"MXN",expectedAt:values.expectedAt||null,notes:values.notes||null,
-   taxMinor:Math.round(tax*100),idempotencyKey:crypto.randomUUID(),
-   lines:[{name:values.lineName,quantity:values.quantity,purchaseUnit:values.purchaseUnit,
-    unitPriceMinor:Math.round(price*100),inventoryQuantityPerPurchaseUnit:"1"}]
+   taxMinor:Math.round(tax*100),idempotencyKey:crypto.randomUUID(),lines:[line]
   };
   try{
    const result=await api("/api/economic/purchase-orders",{method:"POST",body:JSON.stringify(body)});
    state.selectedPurchaseOrderId=result.purchaseOrder.purchaseOrderId;
    toast("Borrador de compra guardado · "+result.purchaseOrder.orderNumber);
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.id==="agro-supplier-item-form"){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  const price=Number(values.unitPriceMxn),lead=Number(values.leadTimeDays||0);
+  if(!values.supplierId||!values.agroInputItemId||!values.purchaseUnit?.trim()||
+     values.inventoryQuantityPerPurchaseUnit===""||values.unitPriceMxn===""||
+     !Number.isFinite(price)||price<0||price*100>Number.MAX_SAFE_INTEGER||
+     !Number.isInteger(lead)||lead<0||lead>365){
+   toast("Revisa proveedor, unidad de compra, conversión, precio y plazo de entrega.",true);return;
+  }
+  const option=form.elements.agroInputItemId.selectedOptions[0];
+  const body={
+   agroInputItemId:values.agroInputItemId,
+   name:option?.dataset.inputName,
+   baseUnit:option?.dataset.baseUnit,
+   supplierSku:values.supplierSku||null,
+   purchaseUnit:values.purchaseUnit.trim(),
+   inventoryQuantityPerPurchaseUnit:values.inventoryQuantityPerPurchaseUnit.trim(),
+   unitPriceMinor:Math.round(price*100),currency:"MXN",
+   minimumOrderQuantity:values.minimumOrderQuantity||"1",leadTimeDays:lead
+  };
+  try{
+   await api("/api/economic/suppliers/"+encodeURIComponent(values.supplierId)+"/items",{method:"POST",body:JSON.stringify(body)});
+   toast("SKU de proveedor vinculado al insumo Agro.");
    await loadTab();
   }catch(error){toast(error.message,true);}
   return;
@@ -1909,6 +1946,17 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
+ if(event.target.id==="purchase-order-supplier"){
+  const select=$("#purchase-order-supplier-item"),supplierId=event.target.value;
+  if(select){
+   for(const option of select.options){
+    if(!option.value){option.hidden=false;continue;}
+    option.hidden=option.dataset.supplierId!==supplierId;
+   }
+   if(select.selectedOptions[0]?.hidden)select.value="";
+  }
+  return;
+ }
  if(event.target.id==="agro-cost-domain"){
   const select=$("#agro-cost-code");
   if(select)select.innerHTML=agroCostCodeOptionsMarkup(event.target.value);
