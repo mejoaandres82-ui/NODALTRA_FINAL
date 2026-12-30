@@ -3,17 +3,17 @@ import assert from "node:assert/strict";
 import { assertHighRiskAal2, AuthError } from "../src/auth.mjs";
 import { isDistinctPurchaseOrderApprover } from "../src/security-policy.mjs";
 
-test("MFA step-up is disabled unless the explicit enforcement flag is enabled", () => {
-  assert.doesNotThrow(() => assertHighRiskAal2({ assuranceLevel: "aal1" }, {}));
-  assert.doesNotThrow(() => assertHighRiskAal2({ assuranceLevel: "aal1" }, { NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK: "false" }));
-});
-
-test("MFA step-up denies AAL1 and accepts only verified AAL2 when enabled", () => {
+test("MFA step-up is enforced by default and can only be explicitly disabled for controlled rollout", () => {
+  assert.throws(
+    () => assertHighRiskAal2({ assuranceLevel: "aal1" }, {}),
+    error => error instanceof AuthError && error.code === "MFA_STEP_UP_REQUIRED" && error.status === 403
+  );
   assert.throws(
     () => assertHighRiskAal2({ assuranceLevel: "aal1" }, { NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK: "true" }),
     error => error instanceof AuthError && error.code === "MFA_STEP_UP_REQUIRED" && error.status === 403
   );
-  assert.doesNotThrow(() => assertHighRiskAal2({ assuranceLevel: "aal2" }, { NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK: "true" }));
+  assert.doesNotThrow(() => assertHighRiskAal2({ assuranceLevel: "aal2" }, {}));
+  assert.doesNotThrow(() => assertHighRiskAal2({ assuranceLevel: "aal1" }, { NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK: "false" }));
 });
 
 test("purchase-order maker and approver must be distinct identities", () => {
