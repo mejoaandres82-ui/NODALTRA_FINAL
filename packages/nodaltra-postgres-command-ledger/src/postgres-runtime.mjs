@@ -78,7 +78,8 @@ const EXTERNAL_MANAGED_HISTORY_NAMES = Object.freeze([
  'nodaltra_network_runtime_identity_table_grants',
  'nodaltra_agri_predictive_intelligence',
  'nodaltra_predictive_runtime_grants',
- 'agri_harvest_scenarios'
+ 'agri_harvest_scenarios',
+ 'nodaltra_live_project_rls_and_function_search_path_hardening'
 ]);
 const normalizeMigrationSql = value => String(value ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
 const migrationStem = filename => filename.replace(/\.sql$/i, '');

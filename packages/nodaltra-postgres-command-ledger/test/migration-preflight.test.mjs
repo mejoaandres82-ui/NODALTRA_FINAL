@@ -98,6 +98,31 @@ test('known out-of-manifest Supabase history is reported explicitly and does not
   assert.equal(report.summary.recognized_external_history, 1);
 });
 
+test('audited production RLS hardening hotfix is recognized without replacing migration 020', async () => {
+  const report = await inspectMigrationPlan(fakePool({
+    managed: [{
+      name: 'nodaltra_live_project_rls_and_function_search_path_hardening',
+      version: '20261226043639',
+      statements: [
+        'ALTER TABLE public.nodaltra_platform_state ENABLE ROW LEVEL SECURITY;',
+        'ALTER TABLE public.nodaltra_schema_migrations FORCE ROW LEVEL SECURITY;',
+        'ALTER FUNCTION public.nodaltra_reject_event_mutation() SET search_path = pg_catalog, public;'
+      ]
+    }]
+  }));
+  const fullHardening = report.migrations.find(
+    item => item.version === '020_public_schema_rls_and_definer_hardening.sql'
+  );
+
+  assert.equal(report.ok, true);
+  assert.equal(report.recognized_external_history[0].name, 'nodaltra_live_project_rls_and_function_search_path_hardening');
+  assert.equal(report.recognized_external_history[0].version, '20261226043639');
+  assert.equal(report.summary.recognized_external_history, 1);
+  // The production hotfix is only a subset of migration 020; keep the complete
+  // versioned migration pending so it can apply the remaining hardening safely.
+  assert.equal(fullHardening.status, 'A_NEW_MIGRATION');
+});
+
 test('unknown Supabase managed history blocks migration until reviewed', async () => {
   const report = await inspectMigrationPlan(fakePool({
     managed: [{ name: 'unknown_schema_patch', version: '20261227000000', statements: ['-- unknown'] }]

@@ -40,6 +40,12 @@ Las migraciones de este paquete deben ser aditivas y compatibles hacia atrás. N
 
 
 
+## Historial externo de producción — endurecimiento RLS del 26 de diciembre de 2026
+
+La base productiva conserva el registro Supabase CLI `20261226043639` llamado `nodaltra_live_project_rls_and_function_search_path_hardening`. Se revisó su SQL: refuerza RLS/FORCE RLS y políticas de lectura/bootstrap en `nodaltra_platform_state` y `nodaltra_schema_migrations`, revoca acceso público a ambas tablas y fija el `search_path` de tres funciones de inmutabilidad. El migrador lo reconoce como historial externo ya aplicado; no se copia ni se convierte en una migración versionada ficticia.
+
+Este hotfix es un subconjunto de la migración versionada 020, no su reemplazo. La 020 completa permanece pendiente y debe ejecutarse en el orden normal para aplicar las revocaciones de funciones y el endurecimiento adicional de las demás funciones. Las sentencias compartidas son idempotentes porque la migración 020 recrea sus políticas y vuelve a establecer los mismos atributos.
+
 ## Migración 020 — cierre de exposición en el esquema público
 
 La migración 020 fuerza RLS en `nodaltra_platform_state` y `nodaltra_schema_migrations`. La primera permite al rol `nodaltra_app` leer el estado de bootstrap y completar una única transición desde estado no inicializado; una vez inicializado, la política impide nuevas actualizaciones. La segunda permite únicamente la lectura del registro de checksums al rol de aplicación. Las migraciones siguen ejecutándose con el rol propietario/BYPASSRLS separado del runtime.
