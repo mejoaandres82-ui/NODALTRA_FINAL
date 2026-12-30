@@ -85,12 +85,12 @@ export function assertHighRiskAal2(identity, env = {}) {
 
 export function normalizeMfaFactors(value) {
   const source = Array.isArray(value) ? value : Array.isArray(value?.factors) ? value.factors : Array.isArray(value?.all) ? value.all : [];
-  return source.filter(factor => factor && typeof factor.id === "string" && factor.factor_type === "totp")
+  return source.filter(factor => factor && typeof factor.id === "string" && ["totp", "phone"].includes(factor.factor_type))
     .map(factor => ({
       id: factor.id,
       factorType: factor.factor_type,
       status: factor.status === "verified" ? "verified" : "unverified",
-      friendlyName: typeof factor.friendly_name === "string" ? factor.friendly_name.slice(0, 64) : "Autenticador",
+      friendlyName: typeof factor.friendly_name === "string" ? factor.friendly_name.slice(0, 64) : (factor.factor_type === "phone" && typeof factor.phone === "string" ? factor.phone.slice(0, 40) : "Autenticador"),
       createdAt: typeof factor.created_at === "string" ? factor.created_at : null
     }));
 }
