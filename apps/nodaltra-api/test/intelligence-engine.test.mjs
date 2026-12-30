@@ -9,6 +9,7 @@ import {
   routeSpecialists,
   createSpecialistTask,
   validateSpecialistResult,
+  validateServiceOpportunityCandidate,
   transitionServiceLifecycle,
   measureForecastAccuracy,
   createM26OperationAssessmentRequest,
@@ -503,4 +504,51 @@ test("las tareas y resultados de especialistas no pueden escalar permisos ni con
     }],
     usedTools: ["m26.rule.approve"], generatedAt: "2026-07-01T12:00:00.000Z"
   }, task), { code: "SPECIALIST_TOOL_PERMISSION_ESCALATION" });
+});
+
+test("descubrimiento de servicios conserva señales y nunca valida mercado ni activa candidato", () => {
+  const candidate = validateServiceOpportunityCandidate({
+    schemaVersion: 1,
+    serviceId: "shared_cold_storage",
+    lifecycleStatus: "candidate",
+    problemCategory: "storage_constraint",
+    problemStatement: "Productores de la región reportan falta recurrente de almacenamiento refrigerado.",
+    targetSegments: ["productores de hortalizas"],
+    providers: ["operadores de cámaras frigoríficas"],
+    beneficiaries: ["productores", "compradores"],
+    participatingActors: ["productores", "transportistas", "operadores de frío"],
+    demandEvidence: [
+      {
+        evidenceRef: "signal-001", signalType: "producer_request", classification: "DECLARED",
+        occurredAt: "2026-06-01T10:00:00.000Z", organizationRefHash: "aa".repeat(32), freshness: "fresh"
+      },
+      {
+        evidenceRef: "signal-002", signalType: "storage_constraint", classification: "OBSERVED",
+        occurredAt: "2026-06-02T10:00:00.000Z", organizationRefHash: "aa".repeat(32), freshness: "fresh"
+      }
+    ],
+    demandSummary: { observationWindowDays: 30 },
+    economicModel: {
+      currencyCode: "MXN", revenueModel: "service_fee", evidenceStatus: "documented",
+      expectedRevenueMinor: "500000", variableCostMinor: "100000",
+      fixedCostMinor: "200000", capitalRequiredMinor: "1000000",
+      customerAcquisitionCostMinor: "25000"
+    },
+    operationalFeasibility: { status: "requires_review", evidenceRefs: [] },
+    legalReview: { status: "pending", ruleRefs: [], sourceRefs: [] },
+    riskProfile: ["Disponibilidad eléctrica y costo de refrigeración."],
+    successMetrics: ["Merma evitada por tonelada almacenada."],
+    terminationConditions: ["No alcanzar ocupación mínima validada en el piloto."]
+  });
+  assert.equal(candidate.demandAssessment.distinctOrganizationCount, 1);
+  assert.equal(candidate.demandAssessment.status, "single_organization_signal_only");
+  assert.equal(candidate.demandAssessment.marketValidated, false);
+  assert.equal(candidate.economicAssessment.readiness, "ready_for_human_economic_review");
+  assert.equal(candidate.legalAssessment.readiness, "review_required");
+  assert.equal(candidate.pilotApprovalPermitted, false);
+  assert.equal(candidate.activationPermitted, false);
+  assert.ok(candidate.missingInputs.includes("operational_feasibility_evidence"));
+  assert.throws(() => validateServiceOpportunityCandidate({
+    schemaVersion: 1, serviceId: "bad_candidate", lifecycleStatus: "enabled"
+  }), { code: "SERVICE_CANDIDATE_CANNOT_SELF_ADVANCE" });
 });
