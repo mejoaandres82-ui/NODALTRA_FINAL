@@ -57,3 +57,17 @@ test("AAL2 is required for high-risk administration and commercial mutations, bu
   assert.equal(requiresAal2ForSensitiveMutation("POST","/api/members/invitations/accept"),false);
   assert.equal(requiresAal2ForSensitiveMutation("POST","/api/agents/assist"),false);
 });
+
+test("expanded audit migration is registered and includes all new resource domains", async () => {
+  const [runtime,migration,audit] = await Promise.all([
+    import("node:fs/promises").then(fs=>fs.readFile(new URL("../../../packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs",import.meta.url),"utf8")),
+    import("node:fs/promises").then(fs=>fs.readFile(new URL("../../../packages/nodaltra-postgres-command-ledger/migrations/047_security_audit_operations_coverage.sql",import.meta.url),"utf8")),
+    import("node:fs/promises").then(fs=>fs.readFile(new URL("../src/security-audit.mjs",import.meta.url),"utf8"))
+  ]);
+  assert.ok(runtime.includes("047_security_audit_operations_coverage.sql"));
+  for (const type of ["platform","catalog","field-intake","producer-signal","agro-record","mfa-factor","device"]) {
+    assert.ok(migration.includes("'" + type + "'"),type);
+    assert.ok(audit.includes('"' + type + '"'),type);
+  }
+  assert.match(migration,/nodaltra_security_audit_events/);
+});
