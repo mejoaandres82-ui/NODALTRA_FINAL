@@ -74,7 +74,7 @@ function currency(value) {
   if(typeof normalized!=="string"||! /^[A-Z]{3}$/.test(normalized))throw fail("INVALID_CURRENCY","Moneda ISO 4217 no válida.");
   return normalized;
 }
-function idempotencyKey(value) {
+export function validateAgroCostIdempotencyKey(value) {
   if(typeof value!=="string"||!IDEMPOTENCY.test(value))throw fail("INVALID_IDEMPOTENCY_KEY","idempotencyKey debe tener entre 12 y 180 caracteres seguros.");
   return value;
 }
@@ -162,7 +162,7 @@ export function normalizeAgroCostEntry(input) {
     sourceComponent:text(value.sourceComponent??"primary","sourceComponent",80),
     evidenceStatus:value.evidenceStatus??"declared",
     evidence,
-    idempotencyKey:idempotencyKey(value.idempotencyKey)
+    idempotencyKey:validateAgroCostIdempotencyKey(value.idempotencyKey)
   });
 }
 
