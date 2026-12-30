@@ -129,7 +129,7 @@ api.get("/cases",async ctx => {
     let where="";
     if (auth.grantedPermission === "field.assigned.read") {
       values.push(auth.membershipId);
-      where += " AND EXISTS (SELECT 1 FROM public.nodaltra_problem_case_assignments a WHERE a.tenant_id=public.nodaltra_problem_cases.tenant_id AND a.location_id=public.nodaltra_problem_cases.location_id AND a.problem_case_id=public.nodaltra_problem_cases.problem_case_id AND a.membership_id=$"+values.length+" AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))";
+      where += " AND public.nodaltra_problem_cases.problem_domain<>'security' AND EXISTS (SELECT 1 FROM public.nodaltra_problem_case_assignments a WHERE a.tenant_id=public.nodaltra_problem_cases.tenant_id AND a.location_id=public.nodaltra_problem_cases.location_id AND a.problem_case_id=public.nodaltra_problem_cases.problem_case_id AND a.membership_id=$"+values.length+" AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))";
     }
     if(status){values.push(status);where+=" AND status=$"+values.length;}
     values.push(limit);
@@ -170,7 +170,7 @@ api.get("/cases/:caseId",async ctx => {
   const result=await withScope(ctx,["operations.read","field.assigned.read"],async(client,auth)=>{
     if (auth.grantedPermission === "field.assigned.read") {
       const assignment = await client.query(
-        "SELECT 1 FROM public.nodaltra_problem_case_assignments WHERE tenant_id=$1 AND location_id=$2 AND problem_case_id=$3 AND membership_id=$4 AND status='active' AND starts_at<=now() AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",
+        "SELECT 1 FROM public.nodaltra_problem_case_assignments a JOIN public.nodaltra_problem_cases pc ON pc.tenant_id=a.tenant_id AND pc.location_id=a.location_id AND pc.problem_case_id=a.problem_case_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.problem_case_id=$3 AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()) AND pc.problem_domain<>'security' LIMIT 1",
         [auth.tenantId,auth.locationId,caseId,auth.membershipId]
       );
       if (!assignment.rowCount) fail("PROBLEM_CASE_NOT_FOUND","El expediente no existe o no está asignado a tu cuenta.",404);
