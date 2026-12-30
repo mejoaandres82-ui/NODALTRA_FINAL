@@ -31,8 +31,8 @@ test("excludes a B2B offer when requested quality is not evidenced by the lot",(
 });
 
 test("awards quality points only when every buyer threshold is satisfied with sufficient evidence",()=>{
- const demand={product_category:"crop",product_code:"maize",product_name:"Maíz",quantity_unit:"kg",currency:"MXN",quantity_requested:"10",quantity_committed:"0",quantity_fulfilled:"0",destination_state_code:"MX-QRO",quality_requirements:{schemaVersion:1,attributes:[{code:"moisture_pct",operator:"lte",value:14,unit:"%",evidencePolicy:"lab_or_certificate"}]}};
- const offer={product_category:"crop",product_code:"maize",product_name:"Maíz",quantity_unit:"kg",currency:"MXN",quantity_available:"100",minimum_quantity:"1",price_minor:100,state_code:"MX-QRO",quality_check_status:"passed",lot_quality_status:"verified",quality_check_results:{schemaVersion:1,attributes:[{code:"moisture_pct",value:12,unit:"%",evidenceType:"laboratory_test",method:"Humedad gravimétrica",evidenceRef:"LAB-01",observedAt:"2026-12-29T10:00:00Z"}]}};
+ const demand={product_category:"crop",product_code:"maize",product_name:"Maíz",quantity_unit:"kg",currency:"MXN",quantity_requested:"10",quantity_committed:"0",quantity_fulfilled:"0",destination_state_code:"MX-QRO",destination_municipality_code:"22-014",quality_requirements:{schemaVersion:1,attributes:[{code:"moisture_pct",operator:"lte",value:14,unit:"%",evidencePolicy:"lab_or_certificate"}]}};
+ const offer={product_category:"crop",product_code:"maize",product_name:"Maíz",quantity_unit:"kg",currency:"MXN",quantity_available:"100",minimum_quantity:"1",price_minor:100,state_code:"MX-QRO",municipality_code:"22-014",quality_check_status:"passed",lot_quality_status:"verified",quality_check_results:{schemaVersion:1,attributes:[{code:"moisture_pct",value:12,unit:"%",evidenceType:"laboratory_test",method:"Humedad gravimétrica",evidenceRef:"LAB-01",observedAt:"2026-12-29T10:00:00Z"}]}};
  const result=scoreAgroOffer(demand,offer);
  assert.equal(result.eligible,true);
  assert.equal(result.score,100);
