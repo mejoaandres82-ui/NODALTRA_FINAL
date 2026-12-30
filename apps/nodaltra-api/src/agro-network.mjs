@@ -6,7 +6,7 @@ import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
-import { normalizeAgroCostEntry, normalizeAgroCostAllocation, hashAgroCostRequest } from "./agro-costs.mjs";
+import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, hashAgroCostRequest } from "./agro-costs.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -520,12 +520,16 @@ api.post("/costs",async ctx=>{
     amountMinor:String(row.cost_minor),currency:row.currency,sourceType:"feed_record",
     sourceId:feedRecordId,sourceComponent:"direct_uninventoried",
     evidenceStatus:"declared",
-    evidence:[...(Array.isArray(row.evidence)?row.evidence:[]),{type:"inventory_source_confirmation",value:"not_tracked_in_inventory",confirmedByUser:true}],idempotencyKey:body.idempotencyKey
+    evidence:[{type:"feed_record",reference:feedRecordId,method:"Declarado en registro de alimentación"}],idempotencyKey:body.idempotencyKey
    };
   }else{
    input={...body,sourceId:body.sourceId||body.idempotencyKey};
   }
   const normalized=normalizeAgroCostEntry(input);
+  if(normalized.sourceType!=="feed_record"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized.sourceId)){
+   const feedSource=await c.query("SELECT 1 FROM public.nodaltra_agro_livestock_feed_records WHERE tenant_id=$1 AND location_id=$2 AND feed_record_id=$3",[a.tenantId,a.locationId,normalized.sourceId]);
+   if(feedSource.rowCount)fail("FEED_SOURCE_MUST_USE_ADAPTER","Este origen corresponde a un registro de alimentación; usa el adaptador feed_record con confirmación de no inventario.");
+  }
   const requestHash=hashAgroCostRequest(normalized);
   const prior=await c.query(
    "SELECT cost_entry_id,request_sha256 FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
@@ -607,8 +611,7 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
  const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
  const idempotencyKey=str(body.idempotencyKey,"idempotencyKey",180);
  const reason=str(body.reason,"reason",500);
- const evidence=body.evidence??[];
- if(!Array.isArray(evidence)||new TextEncoder().encode(JSON.stringify(evidence)).byteLength>4096)fail("INVALID_REVERSAL_EVIDENCE","evidence de reversión debe ser una lista de hasta 4 KB.");
+ const evidence=normalizeAgroCostEvidence(body.evidence??[],4096);
  const normalizedRequest={costEntryId,idempotencyKey,reason,evidence};
  const requestHash=hashAgroCostRequest(normalizedRequest);
  const result=await scoped(ctx,"agro.cost.reverse","agro_production",async(c,a,u)=>{
