@@ -68,9 +68,9 @@ test("procurement maker-checker permissions and immutable trigger are registered
   assert.equal(roles.get("procurement_preparer").permissions.includes("procurement.order.approve"), false);
   assert.equal(roles.get("procurement_approver").permissions.includes("procurement.order.create"), false);
   const runtime = await read("../../../packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs");
-  assert.match(runtime, /046_procurement_maker_checker_and_audit_expansion\\.sql/);
+  assert.ok(runtime.includes("046_procurement_maker_checker_and_audit_expansion.sql"));
   const migration = await read("../../../packages/nodaltra-postgres-command-ledger/migrations/046_procurement_maker_checker_and_audit_expansion.sql");
   assert.match(migration, /nodaltra_enforce_purchase_order_maker_checker/);
-  assert.match(migration, /NEW\\.approved_by=NEW\\.created_by/);
+  assert.ok(migration.includes("NEW.approved_by=NEW.created_by"));
   assert.match(migration, /procurement_approver/);
 });
