@@ -568,10 +568,21 @@ async function loadProcurementTab(page){
   page.innerHTML=heading("ACCESO RESTRINGIDO","Compras no habilitadas","Tu cuenta no tiene acceso a las órdenes de compra de esta organización.");
   return;
  }
- const [supplierData,orderData]=await Promise.all([
+ const canManageAgroLinks=canReadAll&&state.scope.permissions.includes("procurement.manage")&&state.scope.permissions.includes("agro.inventory.item.manage")&&state.enabledModules.includes("agro_production");
+ const [supplierData,orderData,inputData]=await Promise.all([
   canReadAll?api("/api/economic/suppliers"):Promise.resolve({suppliers:[]}),
-  api("/api/economic/purchase-orders")
+  api("/api/economic/purchase-orders"),
+  canManageAgroLinks?api("/api/agro/network/inputs"):Promise.resolve({items:[]})
  ]);
+ const suppliers=supplierData.suppliers||[];
+ const supplierItemLists=canReadAll?await Promise.all(suppliers.slice(0,100).map(async supplier=>{
+  try{
+   const response=await api("/api/economic/suppliers/"+encodeURIComponent(supplier.supplierId)+"/items");
+   return (response.items||[]).map(item=>({...item,supplierId:supplier.supplierId,supplierName:supplier.displayName}));
+  }catch{return [];}
+ })):[]; 
+ const supplierItems=supplierItemLists.flat();
+ const agroInputItems=inputData.items||[];
  const orders=orderData.purchaseOrders||[];
  let selectedOrder=null;
  if(state.selectedPurchaseOrderId){
@@ -583,7 +594,8 @@ async function loadProcurementTab(page){
  }
  const {renderProcurementView}=await import("./business-operations.mjs");
  page.innerHTML=renderProcurementView({
-  suppliers:supplierData.suppliers||[],orders,selectedOrder,
+  suppliers, supplierItems, agroInputItems, orders, selectedOrder,
+  canManageAgroLinks,
   canManage:canReadAll&&state.scope.permissions.includes("procurement.manage"),
   canCreateOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.create"),
   canSubmitOrder:state.scope.permissions.includes("procurement.manage")||state.scope.permissions.includes("procurement.order.submit"),
