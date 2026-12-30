@@ -20,6 +20,10 @@ const minor=(v,n,{zero=false}={})=>{if(!Number.isSafeInteger(v)||v<(zero?0:1))fa
 const scaled=v=>{const [w,f=""]=String(v).split(".");return BigInt(w)*1000000n+BigInt((f+"000000").slice(0,6));};
 const scaledText=v=>{const n=v<0n?-v:v,whole=n/1000000n,fraction=(n%1000000n).toString().padStart(6,"0").replace(/0+$/,"");return (v<0n?"-":"")+whole+(fraction?"."+fraction:"");};
 const proRata=(total,part,balance)=>{if(balance<=0n||part<0n||part>balance)fail("INVALID_STOCK_VALUE","Saldo físico o valor del lote no válido.",409);const amount=BigInt(total);if(part===balance)return amount;return (amount*part+balance/2n)/balance;};
+export function calculateAgroInputIssueValue(balanceQuantity,balanceValueMinor,issueQuantity){
+ const balance=scaled(balanceQuantity),issue=scaled(issueQuantity);
+ return proRata(balanceValueMinor,issue,balance).toString();
+}
 const purchaseValue=(quantity,unitMinor)=>{
   const [whole,fraction=""]=String(unitMinor).split(".");
   const priceScaled=BigInt(whole)*10000n+BigInt((fraction+"0000").slice(0,4));
@@ -27,15 +31,35 @@ const purchaseValue=(quantity,unitMinor)=>{
   if(value>BigInt(Number.MAX_SAFE_INTEGER))fail("AMOUNT_TOO_LARGE","El valor de recepción supera el límite seguro.");
   return Number(value);
 };
+export function calculateAgroInputReceiptValue(purchaseQuantity,unitPriceMinor){
+ return String(purchaseValue(purchaseQuantity,unitPriceMinor));
+}
+
 function normalizeTarget(type,value){
   if(!TARGETS[type])fail("INVALID_PRODUCTION_TARGET","Selecciona unidad, ciclo, lote, hato o animal.");
   return {type,id:id(value,"targetId"),column:TARGETS[type]};
 }
-async function validateTarget(client,tenantId,locationId,target){
-  const maps={production_unit:["nodaltra_agro_production_units","production_unit_id"],production_cycle:["nodaltra_agro_production_cycles","production_cycle_id"],production_lot:["nodaltra_agro_lots","production_lot_id"],herd_batch:["nodaltra_agro_herd_batches","herd_batch_id"],animal:["nodaltra_agro_animals","animal_id"]};
-  const [table,column]=maps[target.type];
-  const r=await client.query("SELECT 1 FROM public."+table+" WHERE tenant_id=$1 AND location_id=$2 AND "+column+"=$3",[tenantId,locationId,target.id]);
+async function validateTarget(client,tenantId,locationId,target,itemDomain){
+  const statements={
+    production_unit:"SELECT unit_type AS context FROM public.nodaltra_agro_production_units WHERE tenant_id=$1 AND location_id=$2 AND production_unit_id=$3",
+    production_cycle:"SELECT cycle_type AS context FROM public.nodaltra_agro_production_cycles WHERE tenant_id=$1 AND location_id=$2 AND production_cycle_id=$3",
+    production_lot:"SELECT product_category AS context FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3",
+    herd_batch:"SELECT 'livestock'::text AS context FROM public.nodaltra_agro_herd_batches WHERE tenant_id=$1 AND location_id=$2 AND herd_batch_id=$3",
+    animal:"SELECT 'livestock'::text AS context FROM public.nodaltra_agro_animals WHERE tenant_id=$1 AND location_id=$2 AND animal_id=$3"
+  };
+  const r=await client.query(statements[target.type],[tenantId,locationId,target.id]);
   if(!r.rowCount)fail("PRODUCTION_TARGET_NOT_FOUND","El destino productivo no existe en esta sucursal.",404);
+  const value=r.rows[0].context;
+  const targetDomain=target.type==="herd_batch"||target.type==="animal"||
+    ["livestock","apiculture","aquaculture"].includes(value)||
+    ["livestock","dairy","eggs","honey","aquaculture","feed"].includes(value)||
+    ["ranch","dairy","poultry_house","feedlot","aquaculture_farm","apiary"].includes(value)
+      ?"livestock":
+    value==="crop"||["farm","greenhouse","orchard"].includes(value)
+      ?"crop":"shared";
+  if(itemDomain!=="shared"&&targetDomain!==itemDomain)
+    fail("INPUT_TARGET_DOMAIN_MISMATCH","El dominio del insumo no coincide con el destino productivo.",409);
+  return targetDomain;
 }
 const itemSelect='input_item_id AS "inputItemId",item_code AS "itemCode",name,description,input_category AS "inputCategory",domain,base_unit AS "baseUnit",issue_policy AS "issuePolicy",requires_supplier_batch AS "requiresSupplierBatch",expiry_required AS "expiryRequired",storage_class AS "storageClass",active_ingredient AS "activeIngredient",formulation,concentration,product_registration_reference AS "productRegistrationReference",variety_or_hybrid AS "varietyOrHybrid",nutrient_grade AS "nutrientGrade",species_target AS "speciesTarget",production_stage AS "productionStage",withdrawal_days AS "withdrawalDays",status';
 const lotBalanceSql=String.raw`SELECT l.input_lot_id AS "inputLotId",l.lot_code AS "lotCode",l.input_item_id AS "inputItemId",
@@ -147,6 +171,7 @@ export async function issueAgroInput(client,{tenantId,locationId,userId,inputIte
  if(!ir.rowCount||ir.rows[0].status!=="active")fail("AGRO_INPUT_ITEM_NOT_FOUND","Artículo de insumo inexistente o inactivo.",404);
  await validateTarget(client,tenantId,locationId,target);
  const item=ir.rows[0];
+ const targetDomain=await validateTarget(client,tenantId,locationId,target,item.domain);
  const initial=await selectAvailableLots(client,{tenantId,locationId,inputItemId,inputLotId,lotIds:null,issuePolicy:item.issue_policy});
  if(!initial.length)fail("AGRO_INPUT_STOCK_UNAVAILABLE","No hay lotes elegibles para este consumo.",409);
  for(const lot of initial)await client.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_input_lot:'||$1||':'||$2||':'||$3::text,0))",[tenantId,locationId,lot.inputLotId]);
