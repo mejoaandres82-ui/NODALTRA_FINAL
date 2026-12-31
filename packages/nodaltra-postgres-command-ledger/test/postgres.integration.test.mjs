@@ -116,7 +116,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const fieldRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events']]
+      [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_operating_system_baselines','nodaltra_operational_monitoring_observations','nodaltra_operating_outcome_assessments']]
     );
     assert.equal(fieldRls.rowCount,4,'Acompana and producer evidence tables exist');
     for(const row of fieldRls.rows){
@@ -339,6 +339,77 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+    await admin.query(
+      "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.manage')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.monitoring.read')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.monitoring.write')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.outcome.review')"
+    );
+    const governanceBaseline = {
+      schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
+      ownerActorId:userA,status:"draft",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
+      businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production"]},
+      systems:[],pathways:[],monitoringPolicy:{},monitoringConsent:{status:"not_granted"},
+      dataPolicy:{},createdAt:"2026-12-30T12:00:00Z",approvedAt:null,approvedByActorId:null
+    };
+    const governanceObservation = {
+      schemaVersion:1,observationId:"obs_qro_001",baselineId:"qro_producer_baseline",baselineVersion:1,
+      tenantId:"tenant-a",systemId:"farm_erp",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
+      recordedAt:"2026-12-30T12:00:00Z"
+    };
+    const governanceApp = await app.connect();
+    try {
+      await governanceApp.query("BEGIN");
+      await governanceApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await governanceApp.query(
+        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',1,$1,'draft',$2::jsonb,$1)",
+        [userA,JSON.stringify(governanceBaseline)]
+      );
+      await governanceApp.query(
+        "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_001','qro_producer_baseline',1,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:00:00Z',$1::jsonb,$2)",
+        [JSON.stringify(governanceObservation),userA]
+      );
+      await governanceApp.query(
+        "INSERT INTO nodaltra_operating_outcome_assessments(tenant_id,location_id,assessment_id,baseline_id,baseline_version,outcome_evidence,owner_review,readiness_snapshot,created_by) VALUES ('tenant-a','location-a','aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa','qro_producer_baseline',1,'[]'::jsonb,$1::jsonb,'{}'::jsonb,$2)",
+        [JSON.stringify({actorId:userA,decision:"confirmed",reviewedAt:"2026-12-30T12:00:00Z",evidenceRefs:["owner-note-1"]}),userA]
+      );
+      assert.equal((await governanceApp.query("SELECT baseline_id FROM nodaltra_operating_system_baselines")).rowCount,1);
+      assert.equal((await governanceApp.query("SELECT observation_id FROM nodaltra_operational_monitoring_observations")).rowCount,1);
+      assert.equal((await governanceApp.query("SELECT assessment_id FROM nodaltra_operating_outcome_assessments")).rowCount,1);
+      await governanceApp.query("SELECT set_config('app.location_id','location-a2',true)");
+      assert.equal((await governanceApp.query("SELECT baseline_id FROM nodaltra_operating_system_baselines")).rowCount,0,"another location in the same tenant cannot read the baseline");
+      await governanceApp.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",[userB]);
+      assert.equal((await governanceApp.query("SELECT baseline_id FROM nodaltra_operating_system_baselines")).rowCount,0,"another tenant cannot read the baseline");
+      assert.equal((await governanceApp.query("SELECT observation_id FROM nodaltra_operational_monitoring_observations")).rowCount,0,"another tenant cannot read observations");
+      assert.equal((await governanceApp.query("SELECT assessment_id FROM nodaltra_operating_outcome_assessments")).rowCount,0,"another tenant cannot read outcome reviews");
+      await governanceApp.query("COMMIT");
+    } catch (error) {
+      try { await governanceApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      governanceApp.release();
+    }
+    const governancePrivileges = await admin.query(
+      "SELECT " +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','SELECT') AS baseline_read," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','INSERT') AS baseline_insert," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','UPDATE') AS baseline_update," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operational_monitoring_observations','INSERT') AS observation_insert," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','INSERT') AS assessment_insert"
+    );
+    assert.deepEqual(governancePrivileges.rows[0], {
+      baseline_read:true,baseline_insert:true,baseline_update:false,observation_insert:true,assessment_insert:true
+    });
+    await assert.rejects(
+      () => admin.query("UPDATE nodaltra_operating_system_baselines SET status='approved' WHERE baseline_id='qro_producer_baseline'"),
+      error => error.code==='55000'
+    );
+
         const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
     const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
     const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';

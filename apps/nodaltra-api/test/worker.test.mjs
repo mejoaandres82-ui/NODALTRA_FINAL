@@ -372,3 +372,23 @@ test("las rutas de restaurante, cocina, pedidos y menú QR responden 404 antes d
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
 });
+
+test("las mutaciones de monitoreo operativo usan el limitador de mutaciones antes de autenticación", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/intelligence/operating-system/baselines", {
+    method: "POST",
+    headers: { origin: "https://app.example.com", "cf-connecting-ip": "203.0.113.92", "content-type": "application/json" },
+    body: "{}"
+  }, {
+    APP_ORIGIN: "https://app.example.com",
+    MUTATION_LIMITER: { limit: async ({ key }) => { keys.push(key); return { success: false }; } }
+  });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["mutations:203.0.113.92"]);
+});
+
+test("las consultas de gobernanza operativa requieren sesión autenticada", async () => {
+  const response = await requestWithTestRateLimits("/api/intelligence/operating-system/baselines", {}, {});
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
+});

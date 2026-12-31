@@ -11,6 +11,7 @@ import { normalizeFieldIntake, storeFieldIntake } from "./field-assistance.mjs";
 import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs";
 import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
 import intelligenceApi, { resolveAgroLotDecisionContext } from "./intelligence.mjs";
+import operatingSystemGovernanceApi from "./operating-system-governance.mjs";
 import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
@@ -116,6 +117,7 @@ app.use("*", async (context, next) => {
         path.startsWith("/api/problems/") ||
         path.startsWith("/api/field/") ||
         path.startsWith("/api/agents/") ||
+        path.startsWith("/api/intelligence/operating-system/") ||
         path.startsWith("/api/members/") ||
         /^\/api\/devices\/[^/]+\/revoke$/.test(path)
       ) {
@@ -180,6 +182,7 @@ app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
 app.route("/api/intelligence/agro", intelligenceApi);
+app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
 
 app.post("/api/field/intakes", async context => {
   const env = context.env || {};
@@ -802,8 +805,8 @@ app.post("/api/platform/bootstrap", async context => {
   const roleId = randomUUID();
   const bindingId = randomUUID();
   const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage"] },
+    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.baseline.manage", "operating_system.monitoring.read", "operating_system.monitoring.write", "operating_system.outcome.review"] },
+    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.monitoring.read", "operating_system.monitoring.write"] },
     { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read"] },
     { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] }
   ];

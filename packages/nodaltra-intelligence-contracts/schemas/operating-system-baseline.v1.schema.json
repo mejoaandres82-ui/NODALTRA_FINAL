@@ -5,94 +5,380 @@
   "description": "Owner-confirmed, tenant-local map of existing systems and operating pathways. Integrations are read-only in v1.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion","baselineId","version","tenantId","locationId","ownerActorId","status","jurisdiction","businessProfile","systems","pathways","monitoringPolicy","monitoringConsent","dataPolicy","createdAt"],
+  "required": [
+    "schemaVersion",
+    "baselineId",
+    "version",
+    "tenantId",
+    "locationId",
+    "ownerActorId",
+    "status",
+    "jurisdiction",
+    "businessProfile",
+    "systems",
+    "pathways",
+    "monitoringPolicy",
+    "monitoringConsent",
+    "dataPolicy",
+    "createdAt"
+  ],
   "properties": {
-    "schemaVersion": {"const": 1},
-    "baselineId": {"$ref": "#/$defs/code"},
-    "version": {"type": "integer","minimum": 1},
-    "tenantId": {"$ref": "#/$defs/uuid"},
-    "locationId": {"$ref": "#/$defs/uuid"},
-    "ownerActorId": {"$ref": "#/$defs/uuid"},
-    "status": {"enum": ["draft","owner_review_pending","approved","monitoring","suspended","retired"]},
+    "schemaVersion": {
+      "const": 1
+    },
+    "baselineId": {
+      "$ref": "#/$defs/code"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tenantId": {
+      "$ref": "#/$defs/tenantRef"
+    },
+    "locationId": {
+      "$ref": "#/$defs/tenantRef"
+    },
+    "ownerActorId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "owner_review_pending",
+        "approved",
+        "monitoring",
+        "suspended",
+        "retired"
+      ]
+    },
     "jurisdiction": {
-      "type": "object","additionalProperties": false,"required": ["countryCode","stateCode","municipalityCode"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "countryCode",
+        "stateCode",
+        "municipalityCode"
+      ],
       "properties": {
-        "countryCode": {"type": "string","pattern": "^[A-Z]{2}$"},
-        "stateCode": {"type": ["string","null"],"maxLength": 24},
-        "municipalityCode": {"type": ["string","null"],"maxLength": 40}
+        "countryCode": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "stateCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 24
+        },
+        "municipalityCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40
+        }
       }
     },
     "businessProfile": {
-      "type": "object","additionalProperties": false,"required": ["industryCode","organizationType","activityCodes"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "industryCode",
+        "organizationType",
+        "activityCodes"
+      ],
       "properties": {
-        "industryCode": {"$ref": "#/$defs/code"},
-        "organizationType": {"$ref": "#/$defs/code"},
-        "activityCodes": {"type": "array","minItems": 1,"maxItems": 50,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}}
+        "industryCode": {
+          "$ref": "#/$defs/code"
+        },
+        "organizationType": {
+          "$ref": "#/$defs/code"
+        },
+        "activityCodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/code"
+          }
+        }
       }
     },
     "systems": {
-      "type": "array","minItems": 1,"maxItems": 40,
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
       "items": {
-        "type": "object","additionalProperties": false,
-        "required": ["systemId","systemType","displayName","ownerRole","integrationMode","accessMode","credentialReference","sourceRefs","dataClasses","criticality","expectedIntervalMinutes","connectionStatus"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "systemId",
+          "systemType",
+          "displayName",
+          "ownerRole",
+          "integrationMode",
+          "accessMode",
+          "credentialReference",
+          "sourceRefs",
+          "dataClasses",
+          "criticality",
+          "expectedIntervalMinutes",
+          "connectionStatus"
+        ],
         "properties": {
-          "systemId": {"$ref": "#/$defs/code"},
-          "systemType": {"enum": ["nodaltra_native","accounting","inventory","erp","spreadsheet","sensor","government_portal","transport","messaging","manual","other"]},
-          "displayName": {"type": "string","minLength": 1,"maxLength": 120},
-          "ownerRole": {"$ref": "#/$defs/code"},
-          "integrationMode": {"enum": ["native_read","oauth_read","api_read","file_ingest","manual_attestation","event_observation"]},
-          "accessMode": {"const": "read_only"},
-          "credentialReference": {"type": ["string","null"],"maxLength": 180},
-          "sourceRefs": {"type": "array","maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}},
-          "dataClasses": {"type": "array","minItems": 1,"maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/dataClass"}},
-          "criticality": {"$ref": "#/$defs/criticality"},
-          "expectedIntervalMinutes": {"type": "integer","minimum": 1,"maximum": 10080},
-          "connectionStatus": {"enum": ["discovered","owner_confirmed","connected","degraded","unavailable","retired"]}
+          "systemId": {
+            "$ref": "#/$defs/code"
+          },
+          "systemType": {
+            "enum": [
+              "nodaltra_native",
+              "accounting",
+              "inventory",
+              "erp",
+              "spreadsheet",
+              "sensor",
+              "government_portal",
+              "transport",
+              "messaging",
+              "manual",
+              "other"
+            ]
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "ownerRole": {
+            "$ref": "#/$defs/code"
+          },
+          "integrationMode": {
+            "enum": [
+              "native_read",
+              "oauth_read",
+              "api_read",
+              "file_ingest",
+              "manual_attestation",
+              "event_observation"
+            ]
+          },
+          "accessMode": {
+            "const": "read_only"
+          },
+          "credentialReference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 180
+          },
+          "sourceRefs": {
+            "type": "array",
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/code"
+            }
+          },
+          "dataClasses": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/dataClass"
+            }
+          },
+          "criticality": {
+            "$ref": "#/$defs/criticality"
+          },
+          "expectedIntervalMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080
+          },
+          "connectionStatus": {
+            "enum": [
+              "discovered",
+              "owner_confirmed",
+              "connected",
+              "degraded",
+              "unavailable",
+              "retired"
+            ]
+          }
         }
       }
     },
     "pathways": {
-      "type": "array","minItems": 1,"maxItems": 100,
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
       "items": {
-        "type": "object","additionalProperties": false,
-        "required": ["pathwayId","activityCode","displayName","systemRefs","participantRoles","dataClasses","criticality","expectedIntervalMinutes","metrics","controlPoints"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pathwayId",
+          "activityCode",
+          "displayName",
+          "systemRefs",
+          "participantRoles",
+          "dataClasses",
+          "criticality",
+          "expectedIntervalMinutes",
+          "metrics",
+          "controlPoints"
+        ],
         "properties": {
-          "pathwayId": {"$ref": "#/$defs/code"},
-          "activityCode": {"$ref": "#/$defs/code"},
-          "displayName": {"type": "string","minLength": 1,"maxLength": 120},
-          "systemRefs": {"type": "array","minItems": 1,"maxItems": 40,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}},
-          "participantRoles": {"type": "array","minItems": 1,"maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}},
-          "dataClasses": {"type": "array","minItems": 1,"maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/dataClass"}},
-          "criticality": {"$ref": "#/$defs/criticality"},
-          "expectedIntervalMinutes": {"type": "integer","minimum": 1,"maximum": 10080},
-          "metrics": {
-            "type": "array","minItems": 1,"maxItems": 50,
+          "pathwayId": {
+            "$ref": "#/$defs/code"
+          },
+          "activityCode": {
+            "$ref": "#/$defs/code"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "systemRefs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 40,
+            "uniqueItems": true,
             "items": {
-              "type": "object","additionalProperties": false,
-              "required": ["metricId","description","unit","direction","baselineValue","targetValue","minimumValue","maximumValue","criticality","measurementMethod"],
+              "$ref": "#/$defs/code"
+            }
+          },
+          "participantRoles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/code"
+            }
+          },
+          "dataClasses": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/dataClass"
+            }
+          },
+          "criticality": {
+            "$ref": "#/$defs/criticality"
+          },
+          "expectedIntervalMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080
+          },
+          "metrics": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "metricId",
+                "description",
+                "unit",
+                "direction",
+                "baselineValue",
+                "targetValue",
+                "minimumValue",
+                "maximumValue",
+                "criticality",
+                "measurementMethod"
+              ],
               "properties": {
-                "metricId": {"$ref": "#/$defs/code"},
-                "description": {"type": "string","minLength": 1,"maxLength": 400},
-                "unit": {"type": "string","minLength": 1,"maxLength": 40},
-                "direction": {"enum": ["higher_is_better","lower_is_better","within_range"]},
-                "baselineValue": {"type": "number"},
-                "targetValue": {"type": ["number","null"]},
-                "minimumValue": {"type": ["number","null"]},
-                "maximumValue": {"type": ["number","null"]},
-                "criticality": {"$ref": "#/$defs/criticality"},
-                "measurementMethod": {"type": "string","minLength": 1,"maxLength": 180}
+                "metricId": {
+                  "$ref": "#/$defs/code"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "direction": {
+                  "enum": [
+                    "higher_is_better",
+                    "lower_is_better",
+                    "within_range"
+                  ]
+                },
+                "baselineValue": {
+                  "type": "number"
+                },
+                "targetValue": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "minimumValue": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "maximumValue": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "criticality": {
+                  "$ref": "#/$defs/criticality"
+                },
+                "measurementMethod": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 180
+                }
               }
             }
           },
           "controlPoints": {
-            "type": "array","minItems": 1,"maxItems": 50,
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
             "items": {
-              "type": "object","additionalProperties": false,"required": ["controlId","ownerRole","requirement","criticality"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "controlId",
+                "ownerRole",
+                "requirement",
+                "criticality"
+              ],
               "properties": {
-                "controlId": {"$ref": "#/$defs/code"},
-                "ownerRole": {"$ref": "#/$defs/code"},
-                "requirement": {"type": "string","minLength": 1,"maxLength": 500},
-                "criticality": {"$ref": "#/$defs/criticality"}
+                "controlId": {
+                  "$ref": "#/$defs/code"
+                },
+                "ownerRole": {
+                  "$ref": "#/$defs/code"
+                },
+                "requirement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "criticality": {
+                  "$ref": "#/$defs/criticality"
+                }
               }
             }
           }
@@ -100,54 +386,253 @@
       }
     },
     "monitoringPolicy": {
-      "type": "object","additionalProperties": false,
-      "required": ["minimumObservationWindowDays","minimumObservationsPerCriticalPathway","freshnessSloMinutes","minimumDataCompletenessPercent","minimumSourceAvailabilityPercent","requireOwnerOutcomeReview"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimumObservationWindowDays",
+        "minimumObservationsPerCriticalPathway",
+        "freshnessSloMinutes",
+        "minimumDataCompletenessPercent",
+        "minimumSourceAvailabilityPercent",
+        "requireOwnerOutcomeReview"
+      ],
       "properties": {
-        "minimumObservationWindowDays": {"type": "integer","minimum": 1,"maximum": 365},
-        "minimumObservationsPerCriticalPathway": {"type": "integer","minimum": 2,"maximum": 200},
-        "freshnessSloMinutes": {"type": "integer","minimum": 1,"maximum": 10080},
-        "minimumDataCompletenessPercent": {"type": "number","minimum": 0,"maximum": 100},
-        "minimumSourceAvailabilityPercent": {"type": "number","minimum": 0,"maximum": 100},
-        "requireOwnerOutcomeReview": {"type": "boolean"}
+        "minimumObservationWindowDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "minimumObservationsPerCriticalPathway": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 200
+        },
+        "freshnessSloMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080
+        },
+        "minimumDataCompletenessPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minimumSourceAvailabilityPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "requireOwnerOutcomeReview": {
+          "type": "boolean"
+        }
       }
     },
     "monitoringConsent": {
-      "type": "object","additionalProperties": false,
-      "required": ["status","grantedByActorId","grantedAt","purposeCodes","revokedAt","revocationReason"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "grantedByActorId",
+        "grantedAt",
+        "purposeCodes",
+        "revokedAt",
+        "revocationReason"
+      ],
       "properties": {
-        "status": {"enum": ["not_granted","granted","revoked"]},
-        "grantedByActorId": {"oneOf": [{"$ref": "#/$defs/uuid"},{"type": "null"}]},
-        "grantedAt": {"oneOf": [{"type": "string","format": "date-time"},{"type": "null"}]},
-        "purposeCodes": {"type": "array","maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}},
-        "revokedAt": {"oneOf": [{"type": "string","format": "date-time"},{"type": "null"}]},
-        "revocationReason": {"type": ["string","null"],"maxLength": 500}
+        "status": {
+          "enum": [
+            "not_granted",
+            "granted",
+            "revoked"
+          ]
+        },
+        "grantedByActorId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grantedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "purposeCodes": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/code"
+          }
+        },
+        "revokedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revocationReason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        }
       }
     },
     "dataPolicy": {
-      "type": "object","additionalProperties": false,
-      "required": ["permittedPurposes","permittedDataClasses","retentionPolicyRef","modelTrainingAllowed","crossTenantSharingAllowed"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "permittedPurposes",
+        "permittedDataClasses",
+        "retentionPolicyRef",
+        "modelTrainingAllowed",
+        "crossTenantSharingAllowed"
+      ],
       "properties": {
-        "permittedPurposes": {"type": "array","minItems": 1,"maxItems": 30,"uniqueItems": true,"items": {"$ref": "#/$defs/code"}},
-        "permittedDataClasses": {"type": "array","minItems": 1,"maxItems": 50,"uniqueItems": true,"items": {"$ref": "#/$defs/dataClass"}},
-        "retentionPolicyRef": {"$ref": "#/$defs/code"},
-        "modelTrainingAllowed": {"const": false},
-        "crossTenantSharingAllowed": {"const": false}
+        "permittedPurposes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/code"
+          }
+        },
+        "permittedDataClasses": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/dataClass"
+          }
+        },
+        "retentionPolicyRef": {
+          "$ref": "#/$defs/code"
+        },
+        "modelTrainingAllowed": {
+          "const": false
+        },
+        "crossTenantSharingAllowed": {
+          "const": false
+        }
       }
     },
-    "createdAt": {"type": "string","format": "date-time"},
-    "approvedAt": {"type": ["string","null"],"format": "date-time"},
-    "approvedByActorId": {"oneOf": [{"$ref": "#/$defs/uuid"},{"type": "null"}]}
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approvedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "approvedByActorId": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
   },
   "allOf": [
     {
-      "if": {"properties": {"status": {"enum": ["approved","monitoring"]}},"required": ["status"]},
-      "then": {"required": ["approvedAt","approvedByActorId"],"properties": {"monitoringConsent": {"properties": {"status": {"const": "granted"}}}}}
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "approved",
+              "monitoring"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "approvedAt",
+          "approvedByActorId"
+        ],
+        "properties": {
+          "monitoringConsent": {
+            "properties": {
+              "status": {
+                "const": "granted"
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "$defs": {
-    "code": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"},
-    "uuid": {"type": "string","format": "uuid"},
-    "criticality": {"enum": ["critical","high","medium","low"]},
-    "dataClass": {"enum": ["operational_metric","product_catalog","inventory_availability","product_specification","quality_summary","commercial_quote","buyer_demand_aggregate","logistics_capacity","delivery_status","financial_summary","personal_data","identity_contact","tax_document","credential_reference","raw_source_document","employee_data","internal_cost_ledger","internal_margin","full_ledger_record"]}
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,63}$"
+    },
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "criticality": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "dataClass": {
+      "enum": [
+        "operational_metric",
+        "product_catalog",
+        "inventory_availability",
+        "product_specification",
+        "quality_summary",
+        "commercial_quote",
+        "buyer_demand_aggregate",
+        "logistics_capacity",
+        "delivery_status",
+        "financial_summary",
+        "personal_data",
+        "identity_contact",
+        "tax_document",
+        "credential_reference",
+        "raw_source_document",
+        "employee_data",
+        "internal_cost_ledger",
+        "internal_margin",
+        "full_ledger_record"
+      ]
+    },
+    "tenantRef": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+    }
   }
 }

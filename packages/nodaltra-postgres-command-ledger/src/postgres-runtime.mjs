@@ -16,7 +16,7 @@ export const MIGRATION_FILES=Object.freeze([
  '036_agro_fulfillment_bridge.sql','037_agro_livestock_operations.sql',
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
- '042_field_intake_events.sql','043_producer_voice_evidence.sql'
+ '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_operating_system_monitoring_governance.sql'
 ]);
 
 export async function createPostgresPool({
