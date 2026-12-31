@@ -61,7 +61,7 @@ export function buildNasaPowerDailyUrl({ site, startDate, endDate } = {}) {
   const url = new URL(NASA_BASE);
   url.search = new URLSearchParams({
     parameters: NASA_PARAMETERS.join(","),
-    community: "AG",
+    community: "RE",
     longitude: String(longitude),
     latitude: String(latitude),
     start: start.replaceAll("-", ""),
