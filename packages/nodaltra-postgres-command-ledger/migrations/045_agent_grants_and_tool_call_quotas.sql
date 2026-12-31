@@ -124,6 +124,30 @@ CREATE INDEX IF NOT EXISTS nodaltra_agent_tool_call_run
   ON public.nodaltra_agent_tool_call_reservations
   (tenant_id,location_id,grant_id,grant_version,run_id,created_at DESC);
 
+-- Column grants are independent of table-level ACLs. Clear any direct column
+-- privilege for the API roles before granting the runtime's table-level allowlist.
+DO $agent_column_acl$
+DECLARE
+  column_row record;
+BEGIN
+  FOR column_row IN
+    SELECT c.relname,a.attname
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid=a.attrelid
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public'
+      AND c.relname IN ('nodaltra_agent_authorization_grants','nodaltra_agent_tool_call_reservations')
+      AND a.attnum>0
+      AND NOT a.attisdropped
+  LOOP
+    EXECUTE format(
+      'REVOKE SELECT (%1$I), INSERT (%1$I), UPDATE (%1$I), REFERENCES (%1$I) ON TABLE public.%2$I FROM PUBLIC, anon, authenticated, service_role, nodaltra_app',
+      column_row.attname,column_row.relname
+    );
+  END LOOP;
+END;
+$agent_column_acl$;
+
 ALTER TABLE public.nodaltra_agent_authorization_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.nodaltra_agent_authorization_grants FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.nodaltra_agent_tool_call_reservations ENABLE ROW LEVEL SECURITY;
