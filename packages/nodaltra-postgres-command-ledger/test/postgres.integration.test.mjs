@@ -211,7 +211,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_product_recipe_lines(tenant_id,location_id,product_id,ingredient_id,quantity_per_product) VALUES ('tenant-a','location-a','sku-a','beans',18)");
     await admin.query("INSERT INTO nodaltra_inventory_movements(tenant_id,location_id,movement_id,ingredient_id,movement_type,quantity_delta,unit_cost_minor,idempotency_key,request_hash,actor_id) VALUES ('tenant-a','location-a','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','beans','receipt',1000,20,'seed:beans','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','admin')");
     await admin.query("INSERT INTO nodaltra_locations(tenant_id,location_id,name) VALUES ('tenant-a','location-a','Location A'),('tenant-a','location-a2','Location A2'),('tenant-b','location-b','Location B'),('tenant-c','location-c','Location C')");
-    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a','11111111-1111-4111-8111-111111111111',$1,'a@example.com','User A'),('tenant-a','77777777-7777-4777-8777-777777777778',$2,'b-manager@example.com','Manager B'),('tenant-b','22222222-2222-4222-8222-222222222222',$2,'b@example.com','User B')",[userA,userB]);
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name) VALUES ('tenant-a','11111111-1111-4111-8111-111111111111',$1,'a@example.com','User A'),('tenant-b','22222222-2222-4222-8222-222222222222',$2,'b@example.com','User B')",[userA,userB]);
     const causalModel = {
       schemaVersion:1,problemCode:"maize.commercialization",title:"Comercialización de maíz",
       summary:"Modelo inicial para integración y pruebas; relaciones hipotéticas.",
@@ -338,7 +338,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','manager','Manager',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute')");
-    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-a','77777777-7777-4777-8777-777777777779','77777777-7777-4777-8777-777777777778','ffffffff-ffff-4fff-8fff-fffffffffff1','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
@@ -504,7 +505,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       revokedAt:null,revocationReason:null
     };
     const agentActiveGrant = {
-      ...agentGrantPending,version:2,status:"active",approvedByActorId:userB,
+      ...agentGrantPending,version:2,status:"active",approvedByActorId:reviewerId,
       approvedAt:"2026-12-30T12:40:00Z"
     };
     const agentRevokedGrant = {
@@ -546,7 +547,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           agentGrantPending.baselineId,agentGrantPending.issuedByActorId,agentGrantPending.expiresAt,
           JSON.stringify(agentGrantPending)]
       );
-      await agentGrantApp.query("SELECT set_config('app.user_id',$1,true)",[userB]);
+      await agentGrantApp.query("SELECT set_config('app.user_id',$1,true)",[reviewerId]);
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
         "VALUES ('tenant-a','location-a',$1,2,$2,$3,1,$4,2,'active',$5,$6,NULL,$7,$8::jsonb,$6)",
