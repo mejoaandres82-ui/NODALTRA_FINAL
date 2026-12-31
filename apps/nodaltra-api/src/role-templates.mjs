@@ -2,7 +2,7 @@
  * Versioned role templates used by NODALTRA bootstrap and membership invitations.
  * Assigned-read roles receive access only to records linked to their membership.
  */
-export const ROLE_TEMPLATE_VERSION = 6;
+export const ROLE_TEMPLATE_VERSION = 7;
 
 const OWNER_PERMISSIONS = Object.freeze([
   "operations.read", "operations.manage", "team.manage", "platform.organization.manage",
@@ -11,6 +11,7 @@ const OWNER_PERMISSIONS = Object.freeze([
   "security.assignments.manage", "security.audit.read",
   "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
   "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse",
+  "agro.cost.coverage.attest", "agro.economics.read",
   "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive", "agro.inventory.issue", "agro.inventory.adjust", "agro.inventory.quarantine"
 ]);
 
