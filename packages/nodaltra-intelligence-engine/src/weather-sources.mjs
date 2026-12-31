@@ -61,7 +61,7 @@ export function buildNasaPowerDailyUrl({ site, startDate, endDate } = {}) {
   const url = new URL(NASA_BASE);
   url.search = new URLSearchParams({
     parameters: NASA_PARAMETERS.join(","),
-    community: "RE",
+    community: "AG",
     longitude: String(longitude),
     latitude: String(latitude),
     start: start.replaceAll("-", ""),
@@ -129,7 +129,7 @@ export function calculateNasaPowerDailyFao56Eto(row, site) {
   const rs = solarKwh * 3.6;
   const rso = (0.75 + 0.00002 * elevation) * ra;
   if (!(ra > 0) || !(rso > 0)) fail("NASA_POWER_RADIATION_INVALID", "La radiación extraterrestre o de cielo despejado no es físicamente válida.");
-  const relativeShortwave = Math.min(1, rs / rso);
+  const relativeShortwave = Math.max(0.3, Math.min(1, rs / rso));
   const netShortwave = (1 - 0.23) * rs;
   const actualVaporPressure = saturationVaporPressureKpa(dew);
   const netLongwave = 4.903e-9
@@ -185,14 +185,14 @@ export function calculateNasaPowerDailyFao56Eto(row, site) {
   };
 }
 
-export function parseMetNorwayLocationforecast(payload, { maximumPeriods = 48 } = {}) {
+export function parseMetNorwayLocationforecast(payload, { maximumPeriods = 120 } = {}) {
   const properties = payload?.properties;
   const updatedAt = properties?.meta?.updated_at;
   if (typeof updatedAt !== "string" || !Number.isFinite(Date.parse(updatedAt))) {
     fail("MET_NORWAY_RESPONSE_INVALID", "El pronóstico no declara properties.meta.updated_at válido.");
   }
   if (!Array.isArray(properties.timeseries)) fail("MET_NORWAY_TIMESERIES_MISSING", "El pronóstico no contiene properties.timeseries.");
-  const periods = properties.timeseries.slice(0, Math.max(1, Math.min(48, maximumPeriods)));
+  const periods = properties.timeseries.slice(0, Math.max(1, Math.min(120, maximumPeriods)));
   const rows = [];
   for (const item of periods) {
     if (typeof item?.time !== "string" || !Number.isFinite(Date.parse(item.time))) continue;
@@ -232,13 +232,17 @@ export async function fetchNasaPowerDaily({ site, startDate, endDate, fetchImpl 
 
 export async function fetchMetNorwayLocationforecast({ site, fetchImpl = fetch, signal, userAgent } = {}) {
   if (!site || typeof site !== "object") fail("WEATHER_SITE_REQUIRED", "Se requiere un sitio meteorológico autorizado.");
-  if (typeof userAgent !== "string" || userAgent.length < 12 || userAgent.length > 240) {
-    fail("MET_NORWAY_USER_AGENT_REQUIRED", "MET Norway requiere un User-Agent identificable y contactable.");
+  if (typeof userAgent !== "string" || userAgent.length < 12 || userAgent.length > 240
+    || !/NODALTRA|nodaltra/i.test(userAgent) || !/https?:\/\//i.test(userAgent)) {
+    fail("MET_NORWAY_USER_AGENT_REQUIRED", "MET Norway requiere un User-Agent único de NODALTRA que identifique la aplicación mediante una URL de contacto.");
   }
+  const altitude = finite(site.elevationMeters, "site.elevationMeters", -500, 6000);
+  if (!Number.isInteger(altitude)) fail("MET_NORWAY_ALTITUDE_INTEGER_REQUIRED", "MET Norway altitude debe ser entero en metros.");
   const url = new URL("https://api.met.no/weatherapi/locationforecast/2.0/compact");
   url.search = new URLSearchParams({
     lat: String(finite(site.latitude, "site.latitude", -90, 90)),
-    lon: String(finite(site.longitude, "site.longitude", -180, 180))
+    lon: String(finite(site.longitude, "site.longitude", -180, 180)),
+    altitude: String(altitude)
   }).toString();
   const response = await fetchImpl(url.toString(), {
     method: "GET",
