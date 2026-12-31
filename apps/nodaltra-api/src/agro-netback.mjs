@@ -37,7 +37,7 @@ function targetPrice(unitCostMajor,targetMarginBps) {
 }
 
 export function calculateAgroUnitCost(amountMinor,commercializableQuantity) {
-  if(!/^\\d+$/.test(String(amountMinor))||BigInt(amountMinor)<0n)throw new TypeError("amountMinor debe ser entero no negativo.");
+  if(!/^[0-9]+$/.test(String(amountMinor))||BigInt(amountMinor)<0n)throw new TypeError("amountMinor debe ser entero no negativo.");
   return unitMajorPrice(String(amountMinor),commercializableQuantity);
 }
 export function calculateAgroTargetPrice(unitCostMajor,targetMarginBps) {
