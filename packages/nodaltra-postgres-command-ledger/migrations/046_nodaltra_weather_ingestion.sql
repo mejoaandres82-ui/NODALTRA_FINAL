@@ -84,7 +84,7 @@ AS $$
         AND o.baseline_version=b.version
         AND o.system_id='nodaltra_public_meteorology'
         AND o.observation_json->>'sourceRef'='nasa_power_daily'
-        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || site.value->>'siteId')
+        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || (site.value->>'siteId'))
     ) AS last_nasa_ingested_at,
     (
       SELECT max(o.recorded_at)
@@ -246,7 +246,7 @@ BEGIN
   WHERE configured.value->>'externalDisclosureAcknowledged'='true'
     AND configured.value->>'confirmedByActorId'=current_baseline.owner_actor_id::text
     AND configured.value->'providerIds' @> jsonb_build_array(p_source_ref)
-    AND p_observation->'evidenceRefs' @> jsonb_build_array('weather_site:' || configured.value->>'siteId')
+    AND p_observation->'evidenceRefs' @> jsonb_build_array('weather_site:' || (configured.value->>'siteId'))
     AND p_observation->'evidenceRefs' @> jsonb_build_array('source:' || p_source_ref);
   IF NOT FOUND THEN RETURN 'provider_not_authorized'; END IF;
 
@@ -296,7 +296,7 @@ BEGIN
       OR jsonb_typeof(metric_item->'evidenceRefs') IS DISTINCT FROM 'array'
       OR jsonb_array_length(metric_item->'evidenceRefs')=0
       OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('source:' || p_source_ref))
-      OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('weather_site:' || site->>'siteId'))
+      OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('weather_site:' || (site->>'siteId')))
       OR (p_source_ref='nasa_power_daily' AND (
         metric_classification NOT IN ('modelled','derived')
         OR metric_id='maize_reference_et0_mm_day' AND metric_classification<>'derived'
