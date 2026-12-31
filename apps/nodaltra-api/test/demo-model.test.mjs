@@ -182,7 +182,7 @@ test("Cloudflare Preview omits runtime bindings while staging has an isolated ta
   assert.match(config, /SUPABASE_PUBLISHABLE_KEY:\s*bindings\.secret\(\)/);
   assert.match(config, /AUTH_LOGIN_LIMITER/);
   assert.match(config, /MUTATION_LIMITER/);
-  assert.match(config, /triggers:\s*requiresRuntimeBindings\s*\?\s*\[/);
+  assert.match(config, /triggers:\s*productionOnly\s*\?\s*\[/);
   assert.match(config, /triggers\.scheduled\(\{\s*schedule:\s*"17 \*\/6 \* \* \*"\s*\}\)/);
   assert.match(config, /:\s*\[\]/);
 });
