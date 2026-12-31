@@ -13,7 +13,7 @@ on:
       - "docs/**"
       - ".github/workflows/nodaltra-cloudflare-api.yml"
   push:
-    branches: [feat/nodaltra-cloudflare-edge-runtime, main, security/p2-maker-checker-audit-mfa, security/p3-mfa-audit-permission-matrix, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230]
+    branches: [feat/nodaltra-cloudflare-edge-runtime, main, security/p2-maker-checker-audit-mfa, security/p3-mfa-audit-permission-matrix, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230, feat/agro-netback-price-decision-v1-20261230]
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
