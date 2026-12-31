@@ -56,6 +56,13 @@ CREATE TABLE public.nodaltra_agro_cost_coverage_attestations (
   )
 );
 
+ALTER TABLE public.nodaltra_agro_cost_coverage_attestations
+  ADD CONSTRAINT nodaltra_agro_cost_coverage_cash_scope_check
+  CHECK (
+    cost_scope<>'cash_operating'
+    OR NOT (included_cost_codes && ARRAY['family_labor','machinery_depreciation','land_opportunity']::text[])
+  );
+
 CREATE INDEX nodaltra_agro_cost_coverage_lot_period
   ON public.nodaltra_agro_cost_coverage_attestations(
     tenant_id,location_id,production_lot_id,period_end DESC,created_at DESC
