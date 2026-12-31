@@ -1832,6 +1832,16 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       () => admin.query("UPDATE public.nodaltra_agro_input_lot_status_events SET status='blocked' WHERE tenant_id='tenant-a' AND location_id='location-a' AND status_event_id=$1",[statusEventId]),
       error=>error.code==='55000'
     );
+    const coverageProductionUnitId='5d000000-0000-4000-8000-000000000001';
+    const coverageProductionLotId='5e000000-0000-4000-8000-000000000001';
+    await admin.query(
+      "INSERT INTO public.nodaltra_agro_production_units(tenant_id,location_id,production_unit_id,code,name,unit_type,state_code,state_name,municipality_code,municipality_name,created_by) VALUES('tenant-a','location-a',$1,'COVERAGE-UNIT-01','Unidad de cobertura','farm','MX-QRO','Querétaro','22-014','Querétaro',$2)",
+      [coverageProductionUnitId,userA]
+    );
+    await admin.query(
+      "INSERT INTO public.nodaltra_agro_lots(tenant_id,location_id,production_lot_id,production_unit_id,lot_code,product_category,product_code,product_name,quantity_produced,quantity_available,quantity_unit,currency,state_code,municipality_code,municipality_name,created_by) VALUES('tenant-a','location-a',$1,$2,'COVERAGE-LOT-01','crop','tomato','Tomate',100,100,'kg','MXN','MX-QRO','22-014','Querétaro',$3)",
+      [coverageProductionLotId,coverageProductionUnitId,userA]
+    );
     const coverageAttestationId='5c000000-0000-4000-8000-000000000001';
     const completeCostCodes=[
       'seed','fertilizer','crop_protection','feed','veterinary','medicine','breeding',
@@ -1849,10 +1859,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       );
       const coverageInsert=await coverageClient.query(
         "INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'complete','full_economic','2026-01-01','2026-12-31',$3::text[],'{}'::text[],'[{\\"type\\":\\"receipt\\",\\"reference\\":\\"COV-REF-001\\"}]'::jsonb,'Manager revisó el alcance de costos del ciclo y del lote.','integration:cost-coverage:001',repeat('a',64),$4) RETURNING attestation_id",
-        [coverageAttestationId,agroLotId,completeCostCodes,userA]
+        [coverageAttestationId,coverageProductionLotId,completeCostCodes,userA]
       );
       assert.equal(coverageInsert.rows[0].attestation_id,coverageAttestationId);
-      assert.equal((await coverageClient.query("SELECT attestation_id FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[agroLotId])).rowCount,1);
+      assert.equal((await coverageClient.query("SELECT attestation_id FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[coverageProductionLotId])).rowCount,1);
       await coverageClient.query("COMMIT");
     } catch(error) {
       try { await coverageClient.query("ROLLBACK"); } catch {}
