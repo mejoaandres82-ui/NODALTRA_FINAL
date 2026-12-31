@@ -261,3 +261,19 @@ test("Agro market quotes stay context-only until quality and presentation are no
  assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
  assert.match(client,/No se calcula una brecha ni una recomendación/);
 });
+
+test("Agro commercial specifications are versioned, reviewed independently and gate B2B matches",async()=>{
+ const [router,contract,migration,roles]=await Promise.all([
+  read("../src/agro-network.mjs"),read("../src/agro-product-specs.mjs"),
+  read("../../../packages/nodaltra-postgres-command-ledger/migrations/053_agro_product_commercial_specifications.sql"),
+  read("../src/role-templates.mjs")
+ ]);
+ assert.match(router,/api\.post\("\/lots\/:lotId\/commercial-specifications"/);
+ assert.match(router,/api\.post\("\/lots\/:lotId\/commercial-specifications\/:snapshotId\/reviews"/);
+ assert.match(router,/normalizeAgroCommercialRequirements/);
+ assert.match(router,/commercialSpecExclusions/);
+ assert.match(contract,/compareAgroCommercialSpecifications/);
+ assert.match(migration,/nodaltra_agro_lot_spec_reviews/);
+ assert.match(migration,/schema_definition jsonb/);
+ assert.match(roles,/ROLE_TEMPLATE_VERSION = 9/);
+});

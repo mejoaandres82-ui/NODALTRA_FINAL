@@ -14,7 +14,7 @@ function decimal(value,name){
  if(Object.is(number,-0))return "0";
  const [whole,fraction=""]=raw.split(".");
  const normalizedFraction=fraction.replace(/0+$/,"");
- return (whole===" -0"?"0":whole)+(normalizedFraction?"."+normalizedFraction:"");
+ return whole+(normalizedFraction?"."+normalizedFraction:"");
 }
 function normalizeDimensionValue(dimension,input){
  if(!isRecord(input))throw specError("INVALID_SPEC_DIMENSION","La dimensión "+dimension.dimensionCode+" debe ser un objeto.");
@@ -74,7 +74,7 @@ function sameDimension(dimension,left,right){
  if(dimension.valueMode==="numeric"){
   if(left.unit!==right.unit||left.unit!==dimension.unitCode)return false;
   const tolerance=dimension.comparisonRule==="numeric_tolerance"?Number(dimension.tolerance||0):0;
-  return Math.abs(Number(left.value)-Number(right.value))<=tolerance+1e-9;
+  return dimension.comparisonRule==="exact"?left.value===right.value:Math.abs(Number(left.value)-Number(right.value))<=tolerance;
  }
  if(dimension.valueMode==="controlled")return left.code===right.code;
  return left.schemeCode===right.schemeCode&&left.code===right.code;
