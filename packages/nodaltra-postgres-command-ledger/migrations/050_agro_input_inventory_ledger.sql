@@ -97,6 +97,15 @@ BEGIN
        OR NEW.agro_input_base_unit_snapshot IS NOT NULL THEN
       RAISE EXCEPTION 'Agro purchase line snapshot requires an Agro input item' USING ERRCODE='23514';
     END IF;
+    IF NEW.supplier_item_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.nodaltra_supplier_items
+       WHERE tenant_id=NEW.tenant_id
+         AND location_id=NEW.location_id
+         AND supplier_item_id=NEW.supplier_item_id
+         AND agro_input_item_id IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'An Agro-linked supplier SKU cannot enter the generic ingredient inventory path' USING ERRCODE='23514';
+    END IF;
     RETURN NEW;
   END IF;
 
