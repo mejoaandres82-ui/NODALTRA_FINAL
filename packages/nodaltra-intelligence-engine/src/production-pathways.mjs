@@ -82,7 +82,7 @@ const cropSystem = {
   dataClasses:["operational_metric","inventory_availability","quality_summary"],
   criticality:"high",
   expectedIntervalMinutes:1440,
-  connectionStatus:"owner_confirmed"
+  connectionStatus:"discovered"
 };
 
 const livestockSystem = {
@@ -97,7 +97,7 @@ const livestockSystem = {
   dataClasses:["operational_metric","inventory_availability","product_specification","quality_summary"],
   criticality:"high",
   expectedIntervalMinutes:1440,
-  connectionStatus:"owner_confirmed"
+  connectionStatus:"discovered"
 };
 
 const cropPathways = [
