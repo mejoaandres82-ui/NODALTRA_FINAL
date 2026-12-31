@@ -296,8 +296,8 @@ export async function runMigrations(pool, { appRole = null } = {}) {
      await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
      await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     } else if (appendOnlyTables.has(row.tablename)) {
+     await client.query('REVOKE ALL ON TABLE ' + table + ' FROM ' + role);
      await client.query('GRANT SELECT,INSERT ON TABLE ' + table + ' TO ' + role);
-     await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     } else {
      await client.query('GRANT SELECT,INSERT,UPDATE ON TABLE ' + table + ' TO ' + role);
      await client.query('REVOKE DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
