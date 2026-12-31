@@ -10,7 +10,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path=pg_catalog,public
 SET row_security=off
-AS $
+AS $$
 DECLARE
   previous_version integer;
   previous_status text;
@@ -97,7 +97,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.nodaltra_weather_ingestion_targets()
 RETURNS TABLE (
@@ -237,7 +237,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path=pg_catalog,public
 SET row_security=off
-AS $
+AS $$
 DECLARE
   current_baseline public.nodaltra_operating_system_baselines%ROWTYPE;
   site jsonb;
@@ -488,7 +488,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path=pg_catalog,public
 SET row_security=off
-AS $
+AS $$
 DECLARE
   current_baseline public.nodaltra_operating_system_baselines%ROWTYPE;
   source_interval interval;
@@ -577,7 +577,7 @@ BEGIN
 
   RETURN FOUND;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.nodaltra_finish_weather_source_slot(
   p_tenant_id text,
@@ -592,7 +592,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path=pg_catalog,public
 SET row_security=off
-AS $
+AS $$
 BEGIN
   IF p_provider_id NOT IN ('nasa_power_daily','met_norway_locationforecast')
     OR p_success IS NULL THEN
@@ -610,7 +610,7 @@ BEGIN
     AND provider_id=p_provider_id;
   RETURN FOUND;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.nodaltra_weather_ingestion_targets()
   FROM PUBLIC,anon,authenticated,service_role;
