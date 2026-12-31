@@ -1607,7 +1607,7 @@ root.addEventListener("submit",async event=>{
   if(!state.scope?.permissions?.includes("agro.settlement.manage")){toast("Tu rol no puede registrar liquidaciones B2B.",true);return;}
   const form=event.target,values=Object.fromEntries(new FormData(form).entries()),ids=new FormData(form).getAll("fulfillmentId");
   const toMinor=value=>{
-   const raw=String(value??"").trim();if(!/^(0|[1-9]\\d*)(?:\\.(\\d{1,2}))?$/.test(raw))throw new Error("Captura importes con máximo dos decimales.");
+   const raw=String(value??"").trim();if(!/^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.test(raw))throw new Error("Captura importes con máximo dos decimales.");
    const [whole,fraction=""]=raw.split("."),amount=BigInt(whole)*100n+BigInt((fraction+"00").slice(0,2));
    if(amount>BigInt(Number.MAX_SAFE_INTEGER))throw new Error("El importe supera el límite seguro.");return Number(amount);
   };

@@ -766,6 +766,7 @@ api.post("/settlements",async ctx=>{
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_b2b_settlement_idempotency:'||$1||':'||$2||':'||$3,0))",[a.tenantId,a.locationId,normalized.idempotencyKey]);
   const prior=await c.query("SELECT settlement_id AS \"settlementId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_b2b_settlements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[a.tenantId,a.locationId,normalized.idempotencyKey]);
   if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave ya se utilizó con otra liquidación.",409);return{settlementId:prior.rows[0].settlementId,replayed:true};}
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_b2b_settlement_order:'||$1||':'||$2||':'||$3,0))",[a.tenantId,a.locationId,normalized.orderId]);
   const existingOrderSettlement=await c.query("SELECT settlement_id FROM public.nodaltra_agro_b2b_settlements WHERE tenant_id=$1 AND location_id=$2 AND order_id=$3",[a.tenantId,a.locationId,normalized.orderId]);
   if(existingOrderSettlement.rowCount)fail("SETTLEMENT_ALREADY_EXISTS","Este pedido ya tiene una declaración de liquidación inmutable.",409);
   const or=await c.query("SELECT buyer_tenant_id AS \"buyerTenantId\",buyer_location_id AS \"buyerLocationId\",order_id AS \"orderId\",status,total_minor::text AS \"totalMinor\",currency FROM public.nodaltra_b2b_orders WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND order_id=$3 FOR UPDATE",[a.tenantId,a.locationId,normalized.orderId]);
@@ -778,7 +779,7 @@ api.post("/settlements",async ctx=>{
   if(!fr.rowCount||fr.rows.some(f=>f.status!=="delivered"))fail("FULFILLMENTS_NOT_DELIVERED","Todas las entregas vinculadas deben estar confirmadas como entregadas.",409);
   if(fr.rows.length!==normalized.lines.length)fail("SETTLEMENT_FULFILLMENT_COUNT_MISMATCH","Debes liquidar cada entrega exactamente una vez.",409);
   const byId=new Map(fr.rows.map(f=>[f.fulfillmentId,f]));if(normalized.lines.some(l=>!byId.has(l.fulfillmentId)))fail("UNKNOWN_FULFILLMENT","La liquidación contiene una entrega ajena al pedido.",409);
-  const scaled=value=>{const m=/^(\\d+)(?:\\.(\\d{1,6}))?$/.exec(String(value));if(!m)fail("INVALID_FULFILLMENT_QUANTITY","Cantidad de entrega inválida.");return BigInt(m[1])*1000000n+BigInt(((m[2]||"")+"000000").slice(0,6));};
+  const scaled=value=>{const m=/^(\d+)(?:\.(\d{1,6}))?$/.exec(String(value));if(!m)fail("INVALID_FULFILLMENT_QUANTITY","Cantidad de entrega inválida.");return BigInt(m[1])*1000000n+BigInt(((m[2]||"")+"000000").slice(0,6));};
   const delivered=fr.rows.reduce((sum,f)=>sum+scaled(f.quantity),0n);if(delivered!==scaled(orderLine.quantity))fail("DELIVERED_QUANTITY_MISMATCH","La suma de entregas no coincide con la cantidad contractual.",409);
   if(fr.rows.some(f=>f.quantityUnit!==orderLine.unit))fail("FULFILLMENT_UNIT_MISMATCH","La unidad de una entrega no coincide con la línea contractual.",409);
   if(BigInt(normalized.grossTotalMinor)!==BigInt(orderLine.lineTotalMinor))fail("SETTLEMENT_GROSS_MISMATCH","El bruto liquidado debe coincidir exactamente con el importe contractual.",409);

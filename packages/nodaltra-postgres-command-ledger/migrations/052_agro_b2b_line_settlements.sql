@@ -62,7 +62,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pub
 DECLARE v_h record;v_f record;v_line record;v_count integer;v_qty numeric(20,6);v_gross bigint;
 BEGIN
  IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true) OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true) OR NEW.actor_id::text IS DISTINCT FROM current_setting('app.user_id',true) THEN RAISE EXCEPTION 'Agro settlement line seller scope/actor mismatch' USING ERRCODE='42501'; END IF;
- SELECT h.* INTO v_h FROM public.nodaltra_agro_b2b_settlements h WHERE h.tenant_id=NEW.tenant_id AND h.location_id=NEW.location_id AND h.settlement_id=NEW.settlement_id FOR UPDATE;
+ SELECT h.* INTO v_h FROM public.nodaltra_agro_b2b_settlements h WHERE h.tenant_id=NEW.tenant_id AND h.location_id=NEW.location_id AND h.settlement_id=NEW.settlement_id;
  IF NOT FOUND OR v_h.buyer_tenant_id<>NEW.buyer_tenant_id OR v_h.buyer_location_id<>NEW.buyer_location_id OR v_h.order_id<>NEW.order_id OR v_h.production_lot_id<>NEW.production_lot_id OR v_h.currency<>NEW.currency THEN RAISE EXCEPTION 'Settlement line does not match statement header' USING ERRCODE='23514'; END IF;
  SELECT f.* INTO v_f FROM public.nodaltra_agro_fulfillments f WHERE f.seller_tenant_id=NEW.tenant_id AND f.seller_location_id=NEW.location_id AND f.fulfillment_id=NEW.fulfillment_id AND f.buyer_tenant_id=NEW.buyer_tenant_id AND f.buyer_location_id=NEW.buyer_location_id AND f.order_id=NEW.order_id AND f.production_lot_id=NEW.production_lot_id AND f.status='delivered' FOR UPDATE;
  IF NOT FOUND OR v_f.quantity<>NEW.quantity_settled OR v_f.quantity_unit<>NEW.quantity_unit THEN RAISE EXCEPTION 'Settlement quantity must equal delivered fulfilment snapshot' USING ERRCODE='23514'; END IF;

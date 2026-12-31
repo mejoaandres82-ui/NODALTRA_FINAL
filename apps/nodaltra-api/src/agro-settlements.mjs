@@ -10,7 +10,7 @@ export function normalizeAgroSettlement(input){
  const unknown=Object.keys(input).filter(key=>!HEADER_FIELDS.has(key));if(unknown.length)invalid("UNKNOWN_SETTLEMENT_FIELD","Campos no permitidos: "+unknown.join(", "));
  if(typeof input.orderId!=="string"||!UUID.test(input.orderId))invalid("INVALID_ORDER_ID","orderId no válido.");
  if(typeof input.idempotencyKey!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._:-]{11,179}$/.test(input.idempotencyKey))invalid("INVALID_IDEMPOTENCY_KEY","idempotencyKey no válida.");
- if(typeof input.issuedOn!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.issuedOn))invalid("INVALID_ISSUED_ON","issuedOn debe usar YYYY-MM-DD.");
+ if(typeof input.issuedOn!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(input.issuedOn))invalid("INVALID_ISSUED_ON","issuedOn debe usar YYYY-MM-DD.");
  const issued=new Date(input.issuedOn+"T00:00:00.000Z");if(!Number.isFinite(issued.getTime())||issued.toISOString().slice(0,10)!==input.issuedOn)invalid("INVALID_ISSUED_ON","issuedOn no es válida.");
  if(!Array.isArray(input.lines)||input.lines.length<1||input.lines.length>500)invalid("INVALID_SETTLEMENT_LINES","La liquidación requiere entre 1 y 500 entregas.");
  const seen=new Set();let gross=0n,net=0n;
