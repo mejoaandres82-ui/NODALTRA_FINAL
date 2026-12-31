@@ -538,17 +538,20 @@ export function validateSpecialistAgentCatalog(input = AGENT_SPECIALIST_PROFILES
     }
     if (!Array.isArray(profile.processes) || profile.processes.length < 1) error("AGENT_PROCESS_PATHWAYS_REQUIRED", "Cada perfil requiere procesos explícitos.");
     const processIds = new Set();
-    for (const process of profile.processes) {
+    for (const [processIndex, process] of profile.processes.entries()) {
       if (!process || typeof process !== "object" || !CODE.test(process.activityCode) || !CODE.test(process.pathwayId)) {
-        error("AGENT_PROCESS_IDENTIFIER_INVALID", "Cada proceso requiere activityCode y pathwayId estables.");
+        const diagnostic = process && typeof process === "object"
+          ? JSON.stringify({ activityCode:process.activityCode ?? null, pathwayId:process.pathwayId ?? null })
+          : String(process);
+        error("AGENT_PROCESS_IDENTIFIER_INVALID", "Perfil " + profile.agentId + " proceso[" + processIndex + "] tiene activityCode/pathwayId inválido: " + diagnostic);
       }
-      if (processIds.has(process.activityCode)) error("DUPLICATE_AGENT_PROCESS", "Un activityCode no puede repetirse en el mismo agente.");
+      if (processIds.has(process.activityCode)) error("DUPLICATE_AGENT_PROCESS", "Perfil " + profile.agentId + " repite activityCode " + process.activityCode + ".");
       processIds.add(process.activityCode);
       uniqueCodes(process.sequence, "process.sequence", null, 2);
       uniqueCodes(process.requiredDataClasses, "process.requiredDataClasses", DATA_CLASSES, 1);
       uniqueCodes(process.monitoredVariables, "process.monitoredVariables", null, 1);
       if (process.requiredDataClasses.some(value => !profile.requiredDataClasses.includes(value))) {
-        error("AGENT_PROCESS_DATA_CLASS_OUTSIDE_PROFILE", "Un proceso excede las clases de datos declaradas por su perfil.");
+        error("AGENT_PROCESS_DATA_CLASS_OUTSIDE_PROFILE", "Un proceso excede las clases de datos declaradas por el perfil " + profile.agentId + ".");
       }
     }
     if (!profile.boundaries || typeof profile.boundaries !== "object" || Array.isArray(profile.boundaries)) {
