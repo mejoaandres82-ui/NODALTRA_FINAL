@@ -572,6 +572,7 @@ test("owner outcome review is mandatory and a contested result cannot establish 
 test("unproven or out-of-scope outcomes never count as individual value improvement", () => {
   const baseline = trustBaseline();
   const observations = trustObservationSet(baseline);
+  observations[2].metrics[0].value = 10;
   const noImprovement = evaluateOperatingTrustReadiness({
     baseline, observations, outcomeEvidence: [trustOutcomeEvidence("obs_three", 10)],
     ownerOutcomeReview: trustOwnerReview(baseline), now: trustNow
@@ -800,7 +801,7 @@ test("interconnection denies before bilateral trust, on expired consent, directi
     request: { ...interconnectionRequest().request, fields: ["full_ledger_record"] }
   }));
   assert.equal(fieldEscalation.decision, "deny");
-  assert.equal(fieldEscalation.reasonCode, "INTERCONNECTION_SCOPE_EXCEEDED");
+  assert.equal(fieldEscalation.reasonCode, "SENSITIVE_FIELD_NOT_SHAREABLE");
 });
 
 

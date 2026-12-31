@@ -907,7 +907,7 @@ export function evaluateOperatingTrustReadiness(input) {
     });
   }
   return result("individual_value_validated", [], {
-    observationCount: observations.length, pathwayCoverage, improvedMetricIds, ownerOutcomeReview
+    observationCount: observations.length, pathwayCoverage, improvedMetricIds, ownerOutcomeReview, openCriticalAnomalies
   });
 }
 
@@ -948,7 +948,9 @@ export function validateAgentAuthorizationGrant(input) {
   };
   const purposeCodes = uniqueCodes(input.purposeCodes, "grant.purposeCodes", null, 1, 30);
   const toolCodes = uniqueCodes(input.toolCodes, "grant.toolCodes", null, 1, 30);
-  const allowedActionLevels = uniqueCodes(input.allowedActionLevels, "grant.allowedActionLevels", ACTION_LEVELS, 1, 6);
+  const allowedActionLevels = array(input.allowedActionLevels, "grant.allowedActionLevels", 1, 6)
+    .map((level, index) => oneOf(level, ACTION_LEVELS, "grant.allowedActionLevels[" + index + "]"));
+  if (new Set(allowedActionLevels).size !== allowedActionLevels.length) fail("DUPLICATE_VALUE", "grant.allowedActionLevels no admite duplicados.");
   if (allowedActionLevels.some(level => !AGENT_DELEGABLE_ACTION_LEVELS.has(level))) fail("NON_DELEGABLE_ACTION_LEVEL", "L4 y L5 no se delegan a agentes en el grant v1.");
   const requiredHumanRoles = uniqueCodes(input.requiredHumanRoles, "grant.requiredHumanRoles", null, 0, 20);
   const actionGrants = array(input.actionGrants, "grant.actionGrants", 1, 50).map((item, index) => {
