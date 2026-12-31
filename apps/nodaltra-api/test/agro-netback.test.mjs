@@ -1,0 +1,172 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  calculateAgroTargetPrice,
+  calculateAgroUnitCost,
+  readAgroLotNetback,
+  validateAgroCostCoverageAttestation
+} from "../src/agro-netback.mjs";
+
+const lotId="11111111-1111-4111-8111-111111111111";
+const costCodes=[
+  "seed","fertilizer","crop_protection","feed","veterinary","medicine","breeding",
+  "labor","family_labor","water","energy","fuel","machinery_rental",
+  "machinery_depreciation","land_rent","land_opportunity","harvesting",
+  "packaging","sorting","storage","cold_storage","transport","commission",
+  "insurance","maintenance","financing","administration","other"
+];
+
+function attestation(overrides={}) {
+  return {
+    productionLotId:lotId,
+    coverageStatus:"complete",
+    costScope:"full_economic",
+    periodStart:"2026-01-01",
+    periodEnd:"2026-12-31",
+    includedCostCodes:costCodes,
+    excludedCostCodes:[],
+    evidence:[{type:"invoice",reference:"EXP-2026-001"}],
+    note:"Revisión documental de costos de la unidad y el lote.",
+    idempotencyKey:"coverage:lot-001:2026"
+    ,...overrides
+  };
+}
+function makeClient({coverageStatus="complete",sales=true}={}) {
+  const calls=[];
+  return {
+    calls,
+    async query(sql,params=[]) {
+      calls.push({sql,params});
+      if(sql.includes("FROM public.nodaltra_agro_lots WHERE")) {
+        return {rowCount:1,rows:[{
+          productionLotId:lotId,productionUnitId:"22222222-2222-4222-8222-222222222222",
+          productionCycleId:"33333333-3333-4333-8333-333333333333",lotCode:"HARV-001",
+          productCategory:"crop",productCode:"TOM-SAL",productName:"Jitomate saladette",
+          quantityProduced:"100.000000",quantityLost:"10.000000",quantityUnit:"kg",
+          currency:"MXN",stateCode:"MX-QRO",municipalityCode:"014",
+          municipalityName:"Querétaro",producedOn:"2026-10-01",harvestOn:"2026-11-15",status:"available"
+        }]};
+      }
+      if(sql.includes("nodaltra_agro_cost_coverage_attestations")) {
+        return coverageStatus==="none"?{rowCount:0,rows:[]}:{rowCount:1,rows:[{
+          attestationId:"44444444-4444-4444-8444-444444444444",coverageStatus,
+          costScope:"full_economic",periodStart:"2026-01-01",periodEnd:"2026-12-31",
+          includedCostCodes:costCodes,excludedCostCodes:[],note:"Reviewed",evidence:[],
+          createdAt:"2026-12-20T12:00:00.000Z"
+        }]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")) {
+        return {rowCount:1,rows:[{
+          currency:"MXN",netAllocatedMinor:"900000",costEntryCount:12,
+          firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"]
+        }]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_fulfillments f")) {
+        return sales?{rowCount:1,rows:[{
+          orderId:"55555555-5555-4555-8555-555555555555",orderStatus:"completed",
+          orderedQuantity:"90.000000",contractTotalMinor:"1125000",currency:"MXN",
+          orderLineCount:1,orderUnit:"kg",deliveredQuantity:"90.000000",fulfillmentCount:1
+        }]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_payment_records p")) {
+        return {rowCount:1,rows:[{
+          paymentCount:1,settledPaymentCount:1,matchedSettledPaymentCount:1,
+          settledAmountMinor:"1125000",reconciledAmountMinor:"1125000"
+        }]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rowCount:0,rows:[]};
+      throw new Error("Unexpected SQL in test stub: "+sql.slice(0,120));
+    }
+  };
+}
+
+test("unit cost and target-margin price use exact integer minor units",()=>{
+ assert.equal(calculateAgroUnitCost("900000","90"),"100.000000");
+ assert.equal(calculateAgroUnitCost("100000","50"),"20.000000");
+ assert.equal(calculateAgroUnitCost("1000","3"),"3.333333");
+ assert.equal(calculateAgroTargetPrice("100.000000",2000),"125.000000");
+ assert.equal(calculateAgroTargetPrice("100.000000",5000),"200.000000");
+ assert.throws(()=>calculateAgroTargetPrice("100",0),/entre 100 y 9000/);
+});
+
+test("complete attestation must classify every cost code exactly once",()=>{
+ const normalized=validateAgroCostCoverageAttestation(attestation());
+ assert.equal(normalized.coverageStatus,"complete");
+ assert.equal(normalized.includedCostCodes.length,costCodes.length);
+ assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
+  excludedCostCodes:["feed"]
+ })),{code:"INVALID_EXCLUDED_COST_CODES"});
+ assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
+  includedCostCodes:["seed"]
+ })),{code:"INCOMPLETE_COST_CODE_CLASSIFICATION"});
+});
+
+test("attestation evidence only accepts references and hashes, not arbitrary payloads",()=>{
+ assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
+  evidence:[{type:"invoice",reference:"EXP-1",password:"secret"}]
+ })),{code:"INVALID_COVERAGE_EVIDENCE"});
+});
+
+test("partial cost coverage blocks break-even price even when actual costs exist",async()=>{
+ const client=makeClient({coverageStatus:"partial",sales:true});
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  targetMarginBps:2000,now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.decisionStatus,"blocked");
+ assert.equal(result.priceFloor,null);
+ assert.ok(result.blockers.some(x=>x.code==="COST_COVERAGE_NOT_ATTESTED"));
+ assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"125.000000");
+ assert.equal(result.marketReference.status,"missing");
+});
+
+test("full coverage, one currency and saleable output enable break-even and target margin",async()=>{
+ const client=makeClient({coverageStatus:"complete",sales:true});
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  targetMarginBps:2000,now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.decisionStatus,"price_floor_ready");
+ assert.equal(result.priceFloor.amountPerUnit,"100.000000");
+ assert.equal(result.priceFloor.currency,"MXN");
+ assert.equal(result.priceFloor.quantityUnit,"kg");
+ assert.equal(result.targetMarginScenario.minimumAskPricePerUnit,"125.000000");
+ assert.equal(result.realizedSales[0].readiness,"verified_cash_realization");
+ assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"125.000000");
+ assert.ok(!result.priceFloor.method.includes("wholesale"));
+});
+
+test("missing settled and reconciled cash never becomes realized price",async()=>{
+ const client=makeClient({coverageStatus:"complete",sales:false});
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.decisionStatus,"price_floor_ready");
+ assert.deepEqual(result.realizedSales,[]);
+});
+
+test("no actual costs and mixed currencies keep price floor blocked",async()=>{
+ const empty=makeClient({coverageStatus:"complete",sales:false});
+ const original=empty.query.bind(empty);
+ empty.query=async(sql,params)=>{
+  if(sql.includes("FROM public.nodaltra_agro_cost_allocations a"))return {rowCount:0,rows:[]};
+  return original(sql,params);
+ };
+ const noCost=await readAgroLotNetback(empty,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
+ assert.equal(noCost.priceFloor,null);
+ assert.ok(noCost.blockers.some(x=>x.code==="NO_ACTUAL_COST_ALLOCATED_TO_LOT"));
+
+ const mixed=makeClient({coverageStatus:"complete",sales:false});
+ const base=mixed.query.bind(mixed);
+ mixed.query=async(sql,params)=>{
+  if(sql.includes("FROM public.nodaltra_agro_cost_allocations a"))return {rowCount:2,rows:[
+   {currency:"MXN",netAllocatedMinor:"900000",costEntryCount:10,firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["feed"]},
+   {currency:"USD",netAllocatedMinor:"10000",costEntryCount:2,firstCostDate:"2026-05-01",lastCostDate:"2026-10-01",costCodes:["transport"]}
+  ]};
+  return base(sql,params);
+ };
+ const mixedResult=await readAgroLotNetback(mixed,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
+ assert.equal(mixedResult.priceFloor,null);
+ assert.ok(mixedResult.blockers.some(x=>x.code==="MIXED_COST_CURRENCIES"));
+});
