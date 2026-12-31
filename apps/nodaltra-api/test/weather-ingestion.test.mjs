@@ -130,12 +130,20 @@ function target(baseline, overrides = {}) {
     ...overrides
   };
 }
-function insertPool(insertedRows) {
+function insertPool(insertedRows, { claimAllowed = true, calls = [] } = {}) {
   return {
     async connect() {
       return {
         async query(sql, args) {
           if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
+          if (sql.includes("nodaltra_claim_weather_source_slot")) {
+            calls.push({ type: "claim", providerId: args[5] });
+            return { rows: [{ claimed: claimAllowed }] };
+          }
+          if (sql.includes("nodaltra_finish_weather_source_slot")) {
+            calls.push({ type: "finish", providerId: args[4], success: args[5] });
+            return { rows: [{ finished: true }] };
+          }
           assert.match(sql, /nodaltra_append_weather_observation/);
           const observation = JSON.parse(args[5]);
           insertedRows.push(observation);
@@ -151,8 +159,9 @@ test("weather ingestion persists NASA modelled daily inputs and MET forecast per
   const baseline = weatherBaseline();
   const insertedRows = [];
   const fetchCalls = [];
+  const poolCalls = [];
   const result = await ingestWeatherTarget(target(baseline), {
-    pool: insertPool(insertedRows),
+    pool: insertPool(insertedRows, { calls: poolCalls }),
     now: new Date("2026-12-31T12:00:00.000Z"),
     userAgent: "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)",
     fetchImpl: async (url, options) => {
@@ -166,6 +175,10 @@ test("weather ingestion persists NASA modelled daily inputs and MET forecast per
 
   assert.equal(result.inserted, 2);
   assert.equal(result.duplicates, 0);
+  assert.deepEqual(poolCalls.filter(call => call.type === "claim").map(call => call.providerId), [
+    "nasa_power_daily", "met_norway_locationforecast"
+  ]);
+  assert.equal(poolCalls.filter(call => call.type === "finish" && call.success === true).length, 2);
   assert.equal(result.providers.nasa_power_daily.status, "processed");
   assert.equal(result.providers.met_norway_locationforecast.status, "processed");
   assert.equal(fetchCalls.length, 2);
@@ -190,12 +203,10 @@ test("weather ingestion persists NASA modelled daily inputs and MET forecast per
 test("weather ingestion obeys NASA daily and MET Norway global cadence on manual or scheduled reruns", async () => {
   const baseline = weatherBaseline();
   const insertedRows = [];
+  const poolCalls = [];
   let calls = 0;
-  const result = await ingestWeatherTarget(target(baseline, {
-    lastNasaIngestedAt: "2026-12-31T11:00:00.000Z",
-    lastMetIngestedAt: "2026-12-31T08:00:00.000Z"
-  }), {
-    pool: insertPool(insertedRows),
+  const result = await ingestWeatherTarget(target(baseline), {
+    pool: insertPool(insertedRows, { claimAllowed: false, calls: poolCalls }),
     now: new Date("2026-12-31T12:00:00.000Z"),
     userAgent: "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)",
     fetchImpl: async () => {
@@ -204,10 +215,28 @@ test("weather ingestion obeys NASA daily and MET Norway global cadence on manual
     }
   });
   assert.equal(calls, 0);
+  assert.deepEqual(poolCalls.filter(call => call.type === "claim").map(call => call.providerId), [
+    "nasa_power_daily", "met_norway_locationforecast"
+  ]);
   assert.equal(result.providers.nasa_power_daily.status, "not_due");
   assert.equal(result.providers.met_norway_locationforecast.status, "not_due");
   assert.equal(result.inserted, 0);
   assert.equal(insertedRows.length, 0);
+});
+
+test("provider failures close the persistent polling slot to immediate retries", async () => {
+  const baseline = weatherBaseline();
+  const insertedRows = [];
+  const poolCalls = [];
+  const result = await ingestWeatherTarget(target(baseline), {
+    pool: insertPool(insertedRows, { calls: poolCalls }),
+    now: new Date("2026-12-31T12:00:00.000Z"),
+    userAgent: "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)",
+    fetchImpl: async () => ({ ok: false, status: 503 })
+  });
+  assert.equal(result.providers.nasa_power_daily.status, "failed");
+  assert.equal(result.providers.met_norway_locationforecast.status, "failed");
+  assert.equal(poolCalls.filter(call => call.type === "finish" && call.success === false).length, 2);
 });
 
 test("weather ingestion refuses a site after owner monitoring consent is revoked", async () => {
