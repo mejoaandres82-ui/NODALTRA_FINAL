@@ -27,7 +27,7 @@ function unitMajorPrice(amountMinor,quantity) {
   const qty=scaled(quantity);
   if(qty<=0n)throw new TypeError("La cantidad comercializable debe ser positiva.");
   // NODALTRA cost amounts use two-digit minor units (e.g. centavos for MXN).
-  return fixed((BigInt(amountMinor)*10000n+qty/2n)/qty,6);
+  return fixed((BigInt(amountMinor)*10000n*1000000n+qty/2n)/qty,6);
 }
 function targetPrice(unitCostMajor,targetMarginBps) {
   const [whole,fraction=""]=String(unitCostMajor).split(".");
