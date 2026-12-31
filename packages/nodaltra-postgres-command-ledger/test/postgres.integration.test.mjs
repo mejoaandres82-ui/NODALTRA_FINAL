@@ -1583,18 +1583,18 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         [agroReceiptId,agroPurchaseOrderId,userA]
       );
       await agroInventoryClient.query(
-        "INSERT INTO public.nodaltra_goods_receipt_lines(tenant_id,location_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,accepted_quantity,rejected_quantity,rejection_reason,unit_cost_minor,supplier_lot_code,manufactured_on,expires_on,storage_area,inspection_status,certificate_reference) VALUES('tenant-a','location-a',$1,$2,$3,$4,2,1,'Una paca con empaque dañado',50000,'ALF-LOT-2026-12','2026-11-01','2027-06-30','Almacén seco A','accepted','CERT-DECLARADO-001')",
+        "INSERT INTO public.nodaltra_goods_receipt_lines(tenant_id,location_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,accepted_quantity,rejected_quantity,rejection_reason,unit_cost_minor,supplier_lot_code,manufactured_on,expires_on,storage_area,inspection_status,certificate_reference) VALUES('tenant-a','location-a',$1,$2,$3,$4,2,1,'Una paca con empaque dañado',50000,'ALF-LOT-2026-12','2026-11-01','2027-06-30','Almacén seco A','quarantined','CERT-DECLARADO-001')",
         [agroReceiptId,agroReceiptLineId,agroPurchaseOrderId,agroPurchaseLineId]
       );
       const received=await createAgroInputLotFromReceipt(agroInventoryClient,{
         tenantId:'tenant-a',locationId:'location-a',userId:userA,
         purchaseOrderId:agroPurchaseOrderId,purchaseOrderLineId:agroPurchaseLineId,
-        receiptId:agroReceiptId,receiptLineId:agroReceiptLineId,inspectionStatus:'accepted'
+        receiptId:agroReceiptId,receiptLineId:agroReceiptLineId,inspectionStatus:'quarantined'
       });
       agroInputLotId=received.inputLotId;
       assert.equal(received.quantityReceived,'50');
       assert.equal(received.acquisitionValueMinor,100000);
-      assert.equal(received.status,'available');
+      assert.equal(received.status,'quarantined','partially rejected deliveries enter quarantine by default');
       await agroInventoryClient.query(
         "UPDATE public.nodaltra_purchase_order_lines SET quantity_received=2 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1 AND line_id=$2",
         [agroPurchaseOrderId,agroPurchaseLineId]
@@ -1604,7 +1604,12 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(lot.quantityAvailable,'50.000000');
       assert.equal(lot.valueAvailableMinor,'100000');
       assert.equal(lot.supplierLotCode,'ALF-LOT-2026-12');
-      assert.equal(lot.status,'available');
+      assert.equal(lot.status,'quarantined');
+      const released=await changeAgroInputLotStatus(agroInventoryClient,{
+        tenantId:'tenant-a',locationId:'location-a',userId:userA,inputLotId:agroInputLotId,
+        input:{status:'available',reason:'Inspección completada; lote aceptado para uso',idempotencyKey:'integration:agro-input:release:001'}
+      });
+      assert.equal(released.status,'available','a controller must release the lot explicitly after inspection');
       await agroInventoryClient.query("COMMIT");
     } catch(error) {
       try { await agroInventoryClient.query("ROLLBACK"); } catch {}
