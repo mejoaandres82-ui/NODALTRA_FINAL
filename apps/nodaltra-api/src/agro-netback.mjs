@@ -3,6 +3,7 @@
  * It never treats wholesale quotes as farm-gate prices or missing costs as zero.
  */
 import { normalizeAgroCostEvidence } from "./agro-costs.mjs";
+import { compareAgroCommercialSpecifications } from "./agro-product-specs.mjs";
 
 const COST_CODES = Object.freeze([
   "seed","fertilizer","crop_protection","feed","veterinary","medicine","breeding",
@@ -45,6 +46,20 @@ export function calculateAgroTargetPrice(unitCostMajor,targetMarginBps) {
     throw new TypeError("targetMarginBps debe estar entre 100 y 9000.");
   return targetPrice(unitCostMajor,targetMarginBps);
 }
+
+async function loadNetbackCommercialSchema(client,schemaCode,schemaVersion){
+ const schema=await client.query(
+  "SELECT schema_code AS \"schemaCode\",schema_version AS \"schemaVersion\",product_category AS \"productCategory\",product_code AS \"productCode\",schema_name AS \"schemaName\",schema_status AS \"schemaStatus\" FROM public.nodaltra_agro_ref_product_spec_schemas WHERE schema_code=$1 AND schema_version=$2",
+  [schemaCode,schemaVersion]
+ );
+ if(!schema.rowCount||schema.rows[0].schemaStatus!=="active")return null;
+ const dimensions=await client.query(
+  "SELECT d.dimension_code AS \"dimensionCode\",d.display_name AS \"displayName\",d.value_mode AS \"valueMode\",d.unit_code AS \"unitCode\",d.comparison_rule AS \"comparisonRule\",d.required_for_comparability AS \"requiredForComparability\",d.tolerance::text AS tolerance,d.minimum_value::text AS \"minimumValue\",d.maximum_value::text AS \"maximumValue\",COALESCE((SELECT jsonb_agg(jsonb_build_object('valueCode',v.value_code,'valueNamespace',v.value_namespace,'displayLabel',v.display_label) ORDER BY v.display_order,v.value_code) FROM public.nodaltra_agro_ref_product_spec_values v WHERE v.schema_code=d.schema_code AND v.schema_version=d.schema_version AND v.dimension_code=d.dimension_code),'[]'::jsonb) AS values FROM public.nodaltra_agro_ref_product_spec_dimensions d WHERE d.schema_code=$1 AND d.schema_version=$2 ORDER BY d.display_order,d.dimension_code",
+  [schemaCode,schemaVersion]
+ );
+ return {...schema.rows[0],dimensions:dimensions.rows};
+}
+
 function dayDistance(earlier,later) {
   const a=new Date(String(earlier).slice(0,10)+"T00:00:00Z").getTime();
   const b=new Date(String(later).slice(0,10)+"T00:00:00Z").getTime();
@@ -177,7 +192,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
 
   if(lot.quantityUnit==="kg"&&lot.productCode) {
     const quote=await client.query(
-      "SELECT q.source_code AS \"sourceCode\",s.source_name AS \"sourceName\",s.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_min_per_kg::text AS \"normalizedMinPerKg\",q.normalized_max_per_kg::text AS \"normalizedMaxPerKg\",q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,q.normalization_method AS \"normalizationMethod\",q.source_url AS \"sourceUrl\",q.notes FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources s USING(source_code) WHERE q.state_code=$1 AND q.product_code=$2 AND q.currency_code=$3 AND q.normalized_mode_per_kg IS NOT NULL ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 5",
+      "SELECT q.quote_id AS \"quoteId\",q.source_code AS \"sourceCode\",s.source_name AS \"sourceName\",s.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_min_per_kg::text AS \"normalizedMinPerKg\",q.normalized_max_per_kg::text AS \"normalizedMaxPerKg\",q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,q.normalization_method AS \"normalizationMethod\",q.source_url AS \"sourceUrl\",q.notes FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources s USING(source_code) WHERE q.state_code=$1 AND q.product_code=$2 AND q.currency_code=$3 AND q.normalized_mode_per_kg IS NOT NULL ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 5",
       [lot.stateCode,lot.productCode,lot.currency]
     );
     const latest=quote.rows[0]??null;
@@ -185,20 +200,73 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
       const ageDays=dayDistance(latest.observedOn,now.toISOString());
       const futureDated=ageDays<0;
       const freshness=futureDated?"invalid_future_date":ageDays<=14?"current":ageDays<=30?"aging":"stale";
+      const lotSpecResult=await client.query(
+        "SELECT s.snapshot_id AS \"snapshotId\",s.schema_code AS \"schemaCode\",s.schema_version AS \"schemaVersion\",s.specification,s.revision,r.decision AS \"reviewDecision\",r.reviewed_at AS \"reviewedAt\" FROM (SELECT snapshot_id,schema_code,schema_version,specification,revision FROM public.nodaltra_agro_lot_spec_snapshots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 ORDER BY revision DESC,created_at DESC LIMIT 1) s LEFT JOIN public.nodaltra_agro_lot_spec_reviews r ON r.tenant_id=$1 AND r.location_id=$2 AND r.snapshot_id=s.snapshot_id",
+        [tenantId,locationId,productionLotId]
+      );
+      const lotSpec=lotSpecResult.rows[0]??null;
+      let mapping=null,commercialComparison={eligible:false,status:"insufficient_evidence",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+      let specSchema=null;
+      if(lotSpec?.reviewDecision==="verified") {
+        const mappingResult=await client.query(
+          "SELECT mapping_status AS \"mappingStatus\",normalized_specification AS \"normalizedSpecification\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",revision,mapped_at AS \"mappedAt\",reviewed_at AS \"reviewedAt\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",
+          [latest.quoteId,lotSpec.schemaCode,lotSpec.schemaVersion]
+        );
+        mapping=mappingResult.rows[0]??null;
+        if(mapping?.mappingStatus==="verified") {
+          specSchema=await loadNetbackCommercialSchema(client,lotSpec.schemaCode,lotSpec.schemaVersion);
+          if(specSchema&&specSchema.productCategory===lot.productCategory&&specSchema.productCode===lot.productCode) {
+            commercialComparison=compareAgroCommercialSpecifications(lotSpec.specification,mapping.normalizedSpecification,specSchema);
+          } else {
+            commercialComparison={eligible:false,status:"schema_mismatch",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+          }
+        }
+      } else if(lotSpec) {
+        commercialComparison={eligible:false,status:"lot_spec_unverified",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+      } else {
+        commercialComparison={eligible:false,status:"lot_spec_missing",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+      }
+      if(lotSpec?.reviewDecision==="verified"&&!mapping) {
+        commercialComparison={eligible:false,status:"quote_mapping_missing",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+      } else if(lotSpec?.reviewDecision==="verified"&&mapping&&mapping.mappingStatus!=="verified") {
+        commercialComparison={eligible:false,status:"quote_mapping_unverified",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+      }
+      const comparable=Boolean(!futureDated&&freshness==="current"&&commercialComparison.eligible);
+      const reasons={
+        lot_spec_missing:"El lote todavía no tiene una especificación comercial declarada.",
+        lot_spec_unverified:"La especificación del lote está pendiente o fue rechazada por revisión independiente.",
+        quote_mapping_missing:"La cotización de mercado todavía no tiene un mapeo taxonómico revisado.",
+        quote_mapping_unverified:"El mapeo de la cotización está pendiente o fue rechazado por revisión independiente.",
+        schema_mismatch:"La cotización y el lote no usan la misma versión de taxonomía.",
+        incompatible:"Una o más dimensiones comerciales no coinciden entre el lote y la cotización.",
+        insufficient_evidence:"Faltan dimensiones para demostrar equivalencia comercial."
+      };
       output.marketReference={
-        ...latest,ageDays,freshness,status:futureDated?"invalid_date":"context_only",
+        ...latest,ageDays,freshness,status:futureDated?"invalid_date":freshness==="stale"?"stale":comparable?"comparable":"context_only",
         comparability:{
           productCode:"matched",state:"matched",currency:"matched",normalizedUnit:"kg",
-          lotQualityStatus:lot.qualityStatus||"unknown",qualityGrade:"unmatched",
-          presentation:"unmatched",farmGateEquivalent:false
+          schemaCode:lotSpec?.schemaCode??null,schemaVersion:lotSpec?.schemaVersion??null,
+          lotSpecificationStatus:lotSpec?.reviewDecision??"missing",
+          quoteMappingStatus:mapping?.mappingStatus??"missing",
+          matchedDimensions:commercialComparison.matchedDimensions??[],
+          missingDimensions:commercialComparison.missingDimensions??[],
+          mismatchedDimensions:commercialComparison.mismatchedDimensions??[],
+          status:commercialComparison.status,
+          farmGateEquivalent:false
         },
         priceComparison:null,
         useAsFarmGatePrice:false,
         warning:futureDated
-          ?"La fecha de la cotización es posterior a la fecha de evaluación; se conserva como referencia sin uso decisorio."
-          :"Coincide en producto, estado, moneda y normalización por kg, pero el lote no tiene grado de calidad ni presentación comercial normalizados para validar equivalencia. Se muestra solo como contexto; no se calcula brecha contra el precio piso ni una recomendación de precio."
+          ?"La fecha de la cotización es posterior a la fecha de evaluación; se conserva sin uso decisorio."
+          :freshness==="stale"
+            ?"La cotización supera 30 días y no puede alimentar una decisión de precio."
+            :freshness==="aging"
+              ?"La cotización tiene entre 15 y 30 días: puede consultarse como contexto, pero no alimenta una decisión de precio."
+              :comparable
+                ?"La especificación del lote y el mapeo de la cotización coinciden en todas las dimensiones obligatorias. La cotización sigue siendo un precio de mercado, no precio recibido en origen ni recomendación de venta."
+                :(reasons[commercialComparison.status]||"La cotización se conserva como contexto; no se ha demostrado equivalencia comercial. No se calcula una brecha ni una recomendación de precio.")
       };
-    } else output.marketReference={status:"missing",warning:"No se encontró cotización comparable por producto, estado, moneda y kg."};
+    } else output.marketReference={status:"missing",warning:"No se encontró una cotización por producto, estado, moneda y kg."};
   } else output.marketReference={status:"not_comparable",warning:"La unidad o el código de producto no permite comparar esta cotización por kg sin una conversión explícita."};
 
   const cost=costResult.rows.length===1?costResult.rows[0]:null;
