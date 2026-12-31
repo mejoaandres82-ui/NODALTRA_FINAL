@@ -39,6 +39,7 @@ function normalizeDimensionValue(dimension,input){
  return {schemeCode:input.schemeCode,code:input.code};
 }
 function normalizeEnvelope(input,schema,{requirements=false}={}){
+ if(!schema||!isRecord(schema))throw specError("PRODUCT_SPEC_SCHEMA_REQUIRED","Se requiere un esquema comercial activo para este producto.");
  if(!isRecord(input))throw specError("INVALID_COMMERCIAL_SPECIFICATION","La especificación comercial debe ser un objeto.");
  onlyKeys(input,new Set(["schemaCode","schemaVersion","dimensions"]),requirements?"commercial_requirements":"commercial_specification");
  if(input.schemaCode!==schema.schemaCode||Number(input.schemaVersion)!==Number(schema.schemaVersion))
@@ -79,9 +80,9 @@ function sameDimension(dimension,left,right){
  return left.schemeCode===right.schemeCode&&left.code===right.code;
 }
 export function compareAgroCommercialSpecifications(left,right,schema){
- if(!isRecord(left)||!isRecord(right)||left.schemaCode!==schema.schemaCode||right.schemaCode!==schema.schemaCode||
+ if(!schema||!isRecord(schema)||!isRecord(left)||!isRecord(right)||left.schemaCode!==schema.schemaCode||right.schemaCode!==schema.schemaCode||
     Number(left.schemaVersion)!==Number(schema.schemaVersion)||Number(right.schemaVersion)!==Number(schema.schemaVersion)){
-  return {eligible:false,status:"schema_mismatch",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:(schema.dimensions||[]).filter(x=>x.requiredForComparability).map(x=>x.dimensionCode)};
+  return {eligible:false,status:"schema_mismatch",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:(schema?.dimensions||[]).filter(x=>x.requiredForComparability).map(x=>x.dimensionCode)};
  }
  const matchedDimensions=[],missingDimensions=[],mismatchedDimensions=[];
  for(const dimension of schema.dimensions||[]){
@@ -99,6 +100,7 @@ export function evaluateAgroCommercialSpecCompatibility(demand,offer,schema){
  const raw=demand?.commercial_requirements??demand?.commercialRequirements;
  if(raw==null||(isRecord(raw)&&Object.keys(raw).length===0))
   return {eligible:true,status:"not_requested",reason:"La demanda no requiere equivalencia comercial estructurada.",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
+ if(!schema||!isRecord(schema))return {eligible:false,status:"insufficient_evidence",reason:"No existe un esquema comercial activo para demostrar equivalencia.",matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};
  let requirements;
  try{requirements=normalizeAgroCommercialRequirements(raw,schema);}
  catch(error){return {eligible:false,status:"invalid_requirements",reason:error.message,matchedDimensions:[],missingDimensions:[],mismatchedDimensions:[]};}

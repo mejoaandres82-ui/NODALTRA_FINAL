@@ -170,9 +170,106 @@ api.post("/lots/:lotId/traceability",async ctx=>{origin(ctx);const b=obj(await r
 api.get("/offers",async ctx=>ctx.json({offers:await scoped(ctx,"b2b.read","agro_marketplace",async(c)=>{const clauses=["o.status='published'","o.quantity_available>0","l.published=true","l.status='active'"],params=[];if(ctx.req.query("state")){params.push(st(ctx.req.query("state")));clauses.push("o.state_code=$"+params.length);}if(ctx.req.query("category")){params.push(str(ctx.req.query("category"),"category",40));clauses.push("o.product_category=$"+params.length);}if(ctx.req.query("q")){params.push("%"+ctx.req.query("q").slice(0,100)+"%");clauses.push("(o.product_name ILIKE $"+params.length+" OR l.title ILIKE $"+params.length+")");}const r=await c.query("SELECT o.product_category AS \"productCategory\",o.product_code AS \"productCode\",o.product_name AS \"productName\",o.quantity_available::text AS \"quantityAvailable\",o.minimum_quantity::text AS \"minimumQuantity\",o.quantity_unit AS \"quantityUnit\",o.price_minor AS \"priceMinor\",o.currency,o.state_code AS \"stateCode\",o.municipality_name AS \"municipalityName\",o.region_label AS region,o.quality_status AS \"qualityStatus\",o.delivery_from AS \"deliveryFrom\",o.delivery_until AS \"deliveryUntil\",o.certifications,l.title,l.description FROM nodaltra_agro_supply_offers o JOIN nodaltra_b2b_listings l ON l.tenant_id=o.seller_tenant_id AND l.location_id=o.seller_location_id AND l.listing_id=o.listing_id WHERE "+clauses.join(" AND ")+" ORDER BY o.updated_at DESC LIMIT 250",params);return r.rows;})}));
 api.post("/offers",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,16000));const offer=await scoped(ctx,"b2b.manage","agro_marketplace",async(c,a,u)=>{const lot=id(b.productionLotId,"productionLotId"),q=qty(b.quantity,"quantity"),min=qty(b.minimumQuantity??"1","minimumQuantity"),lr=await c.query("SELECT * FROM nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 FOR UPDATE",[a.tenantId,a.locationId,lot]);if(!lr.rowCount)fail("LOT_NOT_FOUND","Lote no encontrado.",404);const allocated=await c.query("SELECT COALESCE(sum(quantity_available),0)::text q FROM nodaltra_agro_supply_offers WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND production_lot_id=$3 AND status IN ('draft','published','paused')",[a.tenantId,a.locationId,lot]);if(Number(q)>Number(lr.rows[0].quantity_available)-Number(allocated.rows[0].q))fail("LOT_ALREADY_OFFERED","El volumen ya está comprometido en otras ofertas.",409);if(Number(min)>Number(q))fail("INVALID_MINIMUM_QUANTITY","La compra mínima supera el volumen ofertado.");const offerId=randomUUID(),listingId=randomUUID(),publish=b.publish===true,price=money(b.priceMinor),ccy=currency(b.currency||lr.rows[0].currency),lotRow=lr.rows[0];await c.query("INSERT INTO nodaltra_b2b_listings(tenant_id,location_id,listing_id,title,description,category,unit,price_minor,currency,minimum_quantity,available_quantity,region,information_status,status,published,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",[a.tenantId,a.locationId,listingId,str(b.title||lotRow.product_name,"title",180),str(b.description,"description",2000,true)||"",lotRow.product_category,lotRow.quantity_unit,price,ccy,min,q,lotRow.municipality_name||lotRow.state_code,lotRow.quality_status==="verified"?"verified":"pending",publish?"active":"draft",publish,u.userId]);const ins=await c.query("INSERT INTO nodaltra_agro_supply_offers(seller_tenant_id,seller_location_id,supply_offer_id,production_lot_id,listing_id,product_category,product_code,product_name,quantity_offered,quantity_available,minimum_quantity,quantity_unit,price_minor,currency,state_code,municipality_code,municipality_name,region_label,quality_status,delivery_from,delivery_until,certifications,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING supply_offer_id AS \"supplyOfferId\",listing_id AS \"listingId\",status,quantity_available::text AS \"quantityAvailable\"",[a.tenantId,a.locationId,offerId,lot,listingId,lotRow.product_category,lotRow.product_code,lotRow.product_name,q,min,lotRow.quantity_unit,price,ccy,lotRow.state_code,lotRow.municipality_code,lotRow.municipality_name,str(b.region,"region",120,true),lotRow.quality_status,dt(b.deliveryFrom,"deliveryFrom"),dt(b.deliveryUntil,"deliveryUntil"),js(b.certifications,[]),publish?"published":"draft"]);return ins.rows[0];});return ctx.json({ok:true,offer},201);});
 api.post("/offers/:offerId/publish",async ctx=>{origin(ctx);const offer=await scoped(ctx,"b2b.manage","agro_marketplace",async(c,a)=>{const oid=id(ctx.req.param("offerId"),"offerId"),r=await c.query("SELECT listing_id,quantity_available FROM nodaltra_agro_supply_offers WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND supply_offer_id=$3 FOR UPDATE",[a.tenantId,a.locationId,oid]);if(!r.rowCount)fail("OFFER_NOT_FOUND","Oferta no encontrada.",404);if(Number(r.rows[0].quantity_available)<=0)fail("OFFER_EMPTY","Oferta sin disponibilidad.",409);await c.query("UPDATE nodaltra_agro_supply_offers SET status='published',updated_at=now() WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND supply_offer_id=$3",[a.tenantId,a.locationId,oid]);await c.query("UPDATE nodaltra_b2b_listings SET published=true,status='active',updated_at=now() WHERE tenant_id=$1 AND location_id=$2 AND listing_id=$3",[a.tenantId,a.locationId,r.rows[0].listing_id]);return{supplyOfferId:oid,status:"published"};});return ctx.json({ok:true,offer});});
-api.post("/demand",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,12000));const demand=await scoped(ctx,"b2b.manage","agro_marketplace",async(c,a,u)=>{const cats=["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"];if(!cats.includes(b.productCategory))fail("INVALID_PRODUCT_CATEGORY","Categoría no válida.");let qualityRequirements;try{qualityRequirements=normalizeAgroQualityRequirements(b.qualityRequirements,b.productCategory);}catch(error){fail(error.code||"INVALID_QUALITY_REQUIREMENTS",error.message);}const r=await c.query("INSERT INTO nodaltra_agro_demand_requests(buyer_tenant_id,buyer_location_id,demand_id,product_category,product_code,product_name,quantity_requested,quantity_unit,target_price_minor,currency,destination_state_code,destination_municipality_code,destination_municipality_name,delivery_from,delivery_until,quality_requirements,visibility,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19) RETURNING demand_id AS \"demandId\",product_name AS \"productName\",quantity_requested::text AS \"quantityRequested\",quantity_unit AS \"quantityUnit\",status,visibility",[a.tenantId,a.locationId,randomUUID(),b.productCategory,str(b.productCode,"productCode",80,true),str(b.productName,"productName"),qty(b.quantity,"quantity"),str(b.quantityUnit,"quantityUnit",40),b.targetPriceMinor==null?null:money(b.targetPriceMinor),ccy(b.currency),st(b.destinationStateCode),str(b.destinationMunicipalityCode,"destinationMunicipalityCode",6,true),str(b.destinationMunicipalityName,"destinationMunicipalityName",120,true),dt(b.deliveryFrom,"deliveryFrom"),dt(b.deliveryUntil,"deliveryUntil"),js(qualityRequirements,{}),b.visibility==="public"?"public":"private",str(b.notes,"notes",1000,true),u.userId]);return r.rows[0];});return ctx.json({ok:true,demand},201);});
-api.get("/demand",async ctx=>ctx.json({demands:await scoped(ctx,"b2b.read","agro_marketplace",async(c,a)=>{const r=await c.query("SELECT demand_id AS \"demandId\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_requested::text AS \"quantityRequested\",quantity_committed::text AS \"quantityCommitted\",quantity_fulfilled::text AS \"quantityFulfilled\",quantity_unit AS \"quantityUnit\",target_price_minor AS \"targetPriceMinor\",currency,destination_state_code AS \"destinationStateCode\",destination_municipality_name AS \"destinationMunicipalityName\",delivery_from AS \"deliveryFrom\",delivery_until AS \"deliveryUntil\",quality_requirements AS \"qualityRequirements\",visibility,status,created_at AS \"createdAt\" FROM nodaltra_agro_demand_requests WHERE status IN ('open','partially_fulfilled') AND (visibility='public' OR (buyer_tenant_id=$1 AND buyer_location_id=$2)) ORDER BY created_at DESC LIMIT 250",[a.tenantId,a.locationId]);return r.rows;})}));
-api.get("/demand/:demandId/matches",async ctx=>{const result=await scoped(ctx,"b2b.read","agro_marketplace",async(c,a)=>{const did=id(ctx.req.param("demandId"),"demandId"),dr=await c.query("SELECT * FROM nodaltra_agro_demand_requests WHERE buyer_tenant_id=$1 AND buyer_location_id=$2 AND demand_id=$3",[a.tenantId,a.locationId,did]);if(!dr.rowCount)fail("DEMAND_NOT_FOUND","Demanda no encontrada.",404);const d=dr.rows[0],or=await c.query("SELECT o.*,l.title,qe.lot_quality_status,qe.quality_check_status,CASE WHEN qe.public_ref IS NOT NULL THEN jsonb_build_object('schemaVersion',1,'attributes',qe.quality_attributes) ELSE NULL END AS quality_check_results,qe.quality_checked_at FROM nodaltra_agro_supply_offers o JOIN nodaltra_b2b_listings l ON l.tenant_id=o.seller_tenant_id AND l.location_id=o.seller_location_id AND l.listing_id=o.listing_id LEFT JOIN public.nodaltra_agro_public_quality_evidence qe ON qe.public_ref=md5('nodaltra-agro-public-quality-v1:'||o.supply_offer_id::text) WHERE o.status='published' AND o.quantity_available>0 AND l.published=true AND l.status='active' AND o.product_category=$1 AND o.quantity_unit=$2 AND o.currency=$3 ORDER BY o.updated_at DESC LIMIT 500",[d.product_category,d.quantity_unit,d.currency]);const evaluated=or.rows.map(o=>({...o,...scoreAgroOffer(d,o)}));const excluded=evaluated.filter(o=>!o.eligible&&o.qualityCompatibility&&["incompatible","insufficient_evidence","invalid_requirements"].includes(o.qualityCompatibility.status));const qualityExclusions=excluded.slice(0,50).map(o=>({productName:o.product_name,title:o.title,stateCode:o.state_code,municipalityName:o.municipality_name,status:o.qualityCompatibility.status,reason:o.qualityCompatibility.reason,missingAttributes:o.qualityCompatibility.missingAttributes,failedAttributes:o.qualityCompatibility.failedAttributes,qualityCheckedAt:o.quality_checked_at??null}));const ranked=evaluated.filter(o=>o.eligible&&o.score>0).sort((x,y)=>y.score-x.score||Number(x.price_minor)-Number(y.price_minor)),saved=[];for(const o of ranked){const r=await c.query("INSERT INTO nodaltra_agro_matches(buyer_tenant_id,buyer_location_id,match_id,demand_id,seller_tenant_id,seller_location_id,supply_offer_id,match_score,score_breakdown,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'suggested') ON CONFLICT(buyer_tenant_id,buyer_location_id,demand_id,supply_offer_id) DO UPDATE SET match_score=EXCLUDED.match_score,score_breakdown=EXCLUDED.score_breakdown,updated_at=now() WHERE nodaltra_agro_matches.status='suggested' RETURNING match_id AS \"matchId\",match_score AS \"matchScore\",score_breakdown AS \"scoreBreakdown\",status",[a.tenantId,a.locationId,randomUUID(),did,o.seller_tenant_id,o.seller_location_id,o.supply_offer_id,o.score,JSON.stringify(o.breakdown)]);if(r.rowCount)saved.push({...r.rows[0],productName:o.product_name,quantityAvailable:o.quantity_available,quantityUnit:o.quantity_unit,priceMinor:o.price_minor,currency:o.currency,stateCode:o.state_code,municipalityName:o.municipality_name,qualityStatus:o.lot_quality_status,qualityCheckedAt:o.quality_checked_at,qualityCompatibility:o.qualityCompatibility,scoreBasis:o.scoreBasis,title:o.title});}return{matches:saved,qualityExclusions,qualityExclusionsCount:excluded.length};});return ctx.json(result);});
+api.post("/demand",async ctx=>{
+ origin(ctx);
+ const b=obj(await readJson(ctx,16*1024));
+ const demand=await scoped(ctx,"b2b.manage","agro_marketplace",async(c,a,u)=>{
+  const categories=["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"];
+  if(!categories.includes(b.productCategory))fail("INVALID_PRODUCT_CATEGORY","Categoría no válida.");
+  let qualityRequirements;
+  try{qualityRequirements=normalizeAgroQualityRequirements(b.qualityRequirements,b.productCategory);}
+  catch(error){fail(error.code||"INVALID_QUALITY_REQUIREMENTS",error.message);}
+  let commercialRequirements={};
+  if(b.commercialRequirements!=null&&!(typeof b.commercialRequirements==="object"&&!Array.isArray(b.commercialRequirements)&&Object.keys(b.commercialRequirements).length===0)){
+   if(!b.productCode)fail("PRODUCT_SPEC_CODE_REQUIRED","commercialRequirements requiere productCode.");
+   const productCode=str(b.productCode,"productCode",80);
+   const schema=await loadAgroProductSpecSchema(c,b.productCategory,productCode);
+   try{commercialRequirements=normalizeAgroCommercialRequirements(b.commercialRequirements,schema);}
+   catch(error){fail(error.code||"INVALID_COMMERCIAL_REQUIREMENTS",error.message);}
+  }
+  const result=await c.query(
+   "INSERT INTO nodaltra_agro_demand_requests(buyer_tenant_id,buyer_location_id,demand_id,product_category,product_code,product_name,quantity_requested,quantity_unit,target_price_minor,currency,destination_state_code,destination_municipality_code,destination_municipality_name,delivery_from,delivery_until,quality_requirements,commercial_requirements,visibility,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18,$19,$20) RETURNING demand_id AS \"demandId\",product_name AS \"productName\",quantity_requested::text AS \"quantityRequested\",quantity_unit AS \"quantityUnit\",status,visibility,commercial_requirements AS \"commercialRequirements\"",
+   [a.tenantId,a.locationId,randomUUID(),b.productCategory,str(b.productCode,"productCode",80,true),str(b.productName,"productName"),qty(b.quantity,"quantity"),str(b.quantityUnit,"quantityUnit",40),b.targetPriceMinor==null?null:money(b.targetPriceMinor),ccy(b.currency),st(b.destinationStateCode),str(b.destinationMunicipalityCode,"destinationMunicipalityCode",6,true),str(b.destinationMunicipalityName,"destinationMunicipalityName",120,true),dt(b.deliveryFrom,"deliveryFrom"),dt(b.deliveryUntil,"deliveryUntil"),js(qualityRequirements,{}),js(commercialRequirements,{}),b.visibility==="public"?"public":"private",str(b.notes,"notes",1000,true),u.userId]
+  );
+  return result.rows[0];
+ });
+ return ctx.json({ok:true,demand},201);
+});
+api.get("/demand",async ctx=>ctx.json({demands:await scoped(ctx,"b2b.read","agro_marketplace",async(c,a)=>{
+ const r=await c.query(
+  "SELECT demand_id AS \"demandId\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_requested::text AS \"quantityRequested\",quantity_committed::text AS \"quantityCommitted\",quantity_fulfilled::text AS \"quantityFulfilled\",quantity_unit AS \"quantityUnit\",target_price_minor AS \"targetPriceMinor\",currency,destination_state_code AS \"destinationStateCode\",destination_municipality_name AS \"destinationMunicipalityName\",delivery_from AS \"deliveryFrom\",delivery_until AS \"deliveryUntil\",quality_requirements AS \"qualityRequirements\",commercial_requirements AS \"commercialRequirements\",visibility,status,created_at AS \"createdAt\" FROM nodaltra_agro_demand_requests WHERE status IN ('open','partially_fulfilled') AND (visibility='public' OR (buyer_tenant_id=$1 AND buyer_location_id=$2)) ORDER BY created_at DESC LIMIT 250",
+  [a.tenantId,a.locationId]
+ );
+ return r.rows;
+})}));
+api.get("/demand/:demandId/matches",async ctx=>{
+ const result=await scoped(ctx,"b2b.read","agro_marketplace",async(c,a)=>{
+  const demandId=id(ctx.req.param("demandId"),"demandId");
+  const demandResult=await c.query(
+   "SELECT * FROM public.nodaltra_agro_demand_requests WHERE buyer_tenant_id=$1 AND buyer_location_id=$2 AND demand_id=$3",
+   [a.tenantId,a.locationId,demandId]
+  );
+  if(!demandResult.rowCount)fail("DEMAND_NOT_FOUND","Demanda no encontrada.",404);
+  const demand=demandResult.rows[0];
+  const offers=await c.query(
+   `SELECT o.*,l.title,
+       qe.lot_quality_status,qe.quality_check_status,
+       CASE WHEN qe.public_ref IS NOT NULL THEN jsonb_build_object('schemaVersion',1,'attributes',qe.quality_attributes) ELSE NULL END AS quality_check_results,
+       qe.quality_checked_at,
+       pe.specification AS commercial_specification,
+       pe.schema_definition AS commercial_spec_schema,
+       CASE WHEN pe.public_ref IS NOT NULL THEN 'verified' ELSE 'missing' END AS commercial_spec_status
+      FROM public.nodaltra_agro_supply_offers o
+      JOIN public.nodaltra_b2b_listings l
+        ON l.tenant_id=o.seller_tenant_id AND l.location_id=o.seller_location_id AND l.listing_id=o.listing_id
+      LEFT JOIN public.nodaltra_agro_public_quality_evidence qe
+        ON qe.public_ref=md5('nodaltra-agro-public-quality-v1:'||o.supply_offer_id::text)
+      LEFT JOIN public.nodaltra_agro_public_lot_spec_evidence pe
+        ON pe.public_ref=md5('nodaltra-agro-public-lot-spec-v1:'||o.supply_offer_id::text)
+     WHERE o.status='published' AND o.quantity_available>0
+       AND l.published=true AND l.status='active'
+       AND o.product_category=$1 AND o.product_code IS NOT DISTINCT FROM $2
+       AND o.quantity_unit=$3 AND o.currency=$4
+     ORDER BY o.updated_at DESC LIMIT 500`,
+   [demand.product_category,demand.product_code,demand.quantity_unit,demand.currency]
+  );
+  const evaluated=offers.rows.map(offer=>({...offer,...scoreAgroOffer(demand,offer)}));
+  const qualityExcluded=evaluated.filter(offer=>!offer.eligible&&offer.qualityCompatibility&&["incompatible","insufficient_evidence","invalid_requirements"].includes(offer.qualityCompatibility.status));
+  const qualityExclusions=qualityExcluded.slice(0,50).map(offer=>({
+   productName:offer.product_name,title:offer.title,stateCode:offer.state_code,municipalityName:offer.municipality_name,
+   status:offer.qualityCompatibility.status,reason:offer.qualityCompatibility.reason,
+   missingAttributes:offer.qualityCompatibility.missingAttributes,failedAttributes:offer.qualityCompatibility.failedAttributes,
+   qualityCheckedAt:offer.quality_checked_at??null
+  }));
+  const specExcluded=evaluated.filter(offer=>!offer.eligible&&offer.commercialSpecCompatibility&&["incompatible","insufficient_evidence","invalid_requirements","schema_mismatch"].includes(offer.commercialSpecCompatibility.status));
+  const commercialSpecExclusions=specExcluded.slice(0,50).map(offer=>({
+   productName:offer.product_name,title:offer.title,stateCode:offer.state_code,municipalityName:offer.municipality_name,
+   status:offer.commercialSpecCompatibility.status,reason:offer.commercialSpecCompatibility.reason,
+   missingDimensions:offer.commercialSpecCompatibility.missingDimensions,
+   mismatchedDimensions:offer.commercialSpecCompatibility.mismatchedDimensions
+  }));
+  const ranked=evaluated.filter(offer=>offer.eligible&&offer.score>0)
+   .sort((left,right)=>right.score-left.score||Number(left.price_minor)-Number(right.price_minor));
+  const saved=[];
+  for(const offer of ranked){
+   const inserted=await c.query(
+    "INSERT INTO nodaltra_agro_matches(buyer_tenant_id,buyer_location_id,match_id,demand_id,seller_tenant_id,seller_location_id,supply_offer_id,match_score,score_breakdown,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'suggested') ON CONFLICT(buyer_tenant_id,buyer_location_id,demand_id,supply_offer_id) DO UPDATE SET match_score=EXCLUDED.match_score,score_breakdown=EXCLUDED.score_breakdown,updated_at=now() WHERE nodaltra_agro_matches.status='suggested' RETURNING match_id AS \"matchId\",match_score AS \"matchScore\",score_breakdown AS \"scoreBreakdown\",status",
+    [a.tenantId,a.locationId,randomUUID(),demandId,offer.seller_tenant_id,offer.seller_location_id,offer.supply_offer_id,offer.score,JSON.stringify(offer.breakdown)]
+   );
+   if(inserted.rowCount)saved.push({
+    ...inserted.rows[0],productName:offer.product_name,quantityAvailable:offer.quantity_available,
+    quantityUnit:offer.quantity_unit,priceMinor:offer.price_minor,currency:offer.currency,
+    stateCode:offer.state_code,municipalityName:offer.municipality_name,
+    qualityStatus:offer.lot_quality_status,qualityCheckedAt:offer.quality_checked_at,
+    qualityCompatibility:offer.qualityCompatibility,
+    commercialSpecCompatibility:offer.commercialSpecCompatibility,
+    scoreBasis:offer.scoreBasis,title:offer.title
+   });
+  }
+  return {matches:saved,qualityExclusions,qualityExclusionsCount:qualityExcluded.length,commercialSpecExclusions,commercialSpecExclusionsCount:specExcluded.length};
+ });
+ return ctx.json(result);
+});
 api.post("/matches/:matchId/order",async ctx=>{
   origin(ctx);
   const b=obj(await readJson(ctx,8192));
