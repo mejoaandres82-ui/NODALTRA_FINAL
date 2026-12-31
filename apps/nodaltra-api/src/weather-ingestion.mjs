@@ -26,8 +26,9 @@ function shaId(prefix, value) {
 function isoDay(date) {
   return date.toISOString().slice(0, 10);
 }
-function dayTimestamp(date, hour = 12) {
-  return isoDay(date) + "T" + String(hour).padStart(2, "0") + ":00:00.000Z";
+function dayTimestamp(date) {
+  // NASA POWER's daily product covers the full UTC calendar day requested.
+  return isoDay(date) + "T23:59:59.000Z";
 }
 function finite(value) {
   return typeof value === "number" && Number.isFinite(value);
