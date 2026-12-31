@@ -282,6 +282,10 @@ api.post("/purchase-orders", async context => {
   const order = await authorized(context, ["procurement.manage", "procurement.order.create"], "procurement", async (client, auth, user) => {
     const supplierId = validUuid(body.supplierId,"supplier");
     const key = idempotency(body.idempotencyKey);
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_purchase_order_idempotency:'||$1||':'||$2||':'||$3,0))",
+      [auth.tenantId,auth.locationId,key]
+    );
     const existing = await client.query(
       "SELECT purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",status,total_minor AS \"totalMinor\" FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
       [auth.tenantId,auth.locationId,key]
@@ -431,6 +435,10 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
   const receipt = await authorized(context,["procurement.manage","agro.inventory.receive"],agroProcurementModule,async (client,auth,user) => {
     const purchaseOrderId=validUuid(context.req.param("purchaseOrderId"),"purchaseOrder");
     const key=idempotency(body.idempotencyKey);
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_goods_receipt_idempotency:'||$1||':'||$2||':'||$3,0))",
+      [auth.tenantId,auth.locationId,key]
+    );
     const prior=await client.query(
       "SELECT receipt_id AS \"receiptId\",purchase_order_id AS \"purchaseOrderId\" FROM nodaltra_goods_receipts WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
       [auth.tenantId,auth.locationId,key]
