@@ -419,16 +419,18 @@ export async function executeAuthorizedAgentTool(client, {
   if (!execution || typeof execution !== "object" || !Object.prototype.hasOwnProperty.call(execution, "result")) {
     throw new TypeError("Agent tool handler must return { result, recordCount }.");
   }
-  const recordCount = Number(execution.recordCount ?? 0);
-  if (!Number.isSafeInteger(recordCount) || recordCount < 0 || recordCount > grant.limits.maxRecordsPerRead) {
-    throw new AgentGrantRuntimeError("AGENT_RECORD_QUOTA_EXCEEDED", "La consulta excede el número de registros permitido por el grant.", 413);
-  }
+  const requestedRecordCount = Number(execution.recordCount ?? 0);
+  const validRecordCount = Number.isSafeInteger(requestedRecordCount) && requestedRecordCount >= 0;
+  const recordCount = validRecordCount
+    ? Math.min(requestedRecordCount, grant.limits.maxRecordsPerRead + 1)
+    : grant.limits.maxRecordsPerRead + 1;
   const serialized = JSON.stringify(execution.result ?? null);
-  const resultBytes = new TextEncoder().encode(serialized).byteLength;
-  if (resultBytes > grant.limits.maxResultBytes) {
-    throw new AgentGrantRuntimeError("AGENT_RESULT_QUOTA_EXCEEDED", "El resultado excede el tamaño permitido por el grant.", 413);
-  }
+  const requestedResultBytes = new TextEncoder().encode(serialized).byteLength;
+  const resultBytes = Math.min(requestedResultBytes, grant.limits.maxResultBytes + 1);
 
+  // Persist the completed read attempt before rejecting an oversized result.
+  // The caller converts AgentGrantRuntimeError into a safe response inside the
+  // same transaction, so the attempted call still consumes its run/hour quota.
   await client.query(
     "INSERT INTO " + RESERVATION_TABLE +
     " (tenant_id,location_id,reservation_id,grant_id,grant_version,run_id,agent_id,service_id,service_version," +
@@ -441,6 +443,12 @@ export async function executeAuthorizedAgentTool(client, {
       request.actionCode, request.actionLevel, recordCount, resultBytes, actorId
     ]
   );
+  if (!validRecordCount || requestedRecordCount > grant.limits.maxRecordsPerRead) {
+    throw new AgentGrantRuntimeError("AGENT_RECORD_QUOTA_EXCEEDED", "La consulta excede el número de registros permitido por el grant.", 413);
+  }
+  if (requestedResultBytes > grant.limits.maxResultBytes) {
+    throw new AgentGrantRuntimeError("AGENT_RESULT_QUOTA_EXCEEDED", "El resultado excede el tamaño permitido por el grant.", 413);
+  }
   return execution.result;
 }
 
