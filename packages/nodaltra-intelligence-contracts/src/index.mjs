@@ -680,6 +680,18 @@ export function validateOperatingSystemBaseline(input) {
     fail("DUPLICATE_WEATHER_SITE", "siteId debe ser único dentro del baseline.");
   }
   for (const site of weatherSites) {
+    if (site.providerIds.includes("nasa_power_daily")
+      && !pathways.some(pathway => pathway.pathwayId === "crop_water_demand"
+        && pathway.systemRefs.includes("nodaltra_public_meteorology"))) {
+      fail("NASA_POWER_CROP_PATHWAY_REQUIRED", "NASA POWER requiere el pathway crop_water_demand vinculado al sistema meteorológico público.");
+    }
+    if (site.providerIds.includes("met_norway_locationforecast")
+      && !pathways.some(pathway => pathway.pathwayId === "meteorological_forecast_monitoring"
+        && pathway.systemRefs.includes("nodaltra_public_meteorology"))) {
+      fail("MET_NORWAY_FORECAST_PATHWAY_REQUIRED", "MET Norway requiere el pathway meteorological_forecast_monitoring vinculado al sistema meteorológico público.");
+    }
+  }
+  for (const site of weatherSites) {
     if (site.latitude < -90 || site.latitude > 90 || site.longitude < -180 || site.longitude > 180
       || site.elevationMeters < -500 || site.elevationMeters > 6000) {
       fail("WEATHER_SITE_COORDINATES_INVALID", "La latitud, longitud o elevación del sitio está fuera de rango.");
