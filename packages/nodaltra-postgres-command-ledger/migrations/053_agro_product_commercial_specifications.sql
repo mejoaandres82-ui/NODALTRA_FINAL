@@ -334,6 +334,10 @@ BEGIN
     RAISE EXCEPTION 'Market quote mapping schema does not match active quote product schema' USING ERRCODE='23514';
   END IF;
   PERFORM public.nodaltra_agro_validate_product_specification(NEW.schema_code,NEW.schema_version,NEW.normalized_specification);
+  IF current_user='nodaltra_app' AND NEW.mapping_status='pending_review'
+     AND NEW.mapped_by::text IS DISTINCT FROM current_setting('app.user_id',true) THEN
+    RAISE EXCEPTION 'Pending quote mapping must be declared by the authenticated data steward' USING ERRCODE='42501';
+  END IF;
   IF NEW.mapping_status IN ('verified','rejected') THEN
     IF NEW.reviewed_by::text IS DISTINCT FROM current_setting('app.user_id',true)
        OR NEW.reviewed_by=NEW.mapped_by THEN
@@ -473,6 +477,10 @@ $rls$;
 CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_ingest_insert
  ON public.nodaltra_agro_ref_market_quote_spec_mappings
  FOR INSERT TO nodaltra_agro_ingest WITH CHECK(mapping_status='pending_review');
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_declare_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_app
+ WITH CHECK(mapping_status='pending_review' AND mapped_by::text=current_setting('app.user_id',true));
 CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_review_insert
  ON public.nodaltra_agro_ref_market_quote_spec_mappings
  FOR INSERT TO nodaltra_app
