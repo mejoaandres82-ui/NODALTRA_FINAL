@@ -354,9 +354,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     );
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
-      "('tenant-a','77777777-7777-4777-8777-777777777777','agent.grant.read')," +
-      "('tenant-a','77777777-7777-4777-8777-777777777777','agent.grant.approve')," +
-      "('tenant-a','77777777-7777-4777-8777-777777777777','agent.grant.execute')"
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.read')," +
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.approve')," +
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.execute')"
     );
     const governanceBaseline = {
       schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
