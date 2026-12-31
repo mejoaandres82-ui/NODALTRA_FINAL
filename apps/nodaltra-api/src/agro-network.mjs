@@ -203,9 +203,13 @@ api.post("/reference/market-quote-spec-mappings/:quoteId",async ctx=>{
   if(!["source_document","manual_review","ingestion_rule"].includes(method))fail("INVALID_MAPPING_METHOD","Método de mapeo no válido.");
   const evidence=str(body.mappingEvidenceReference,"mappingEvidenceReference",240);
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schemaCode,schemaVersion]);
-  const same=await c.query("SELECT revision,mapping_status AS \"mappingStatus\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 AND mapping_status='pending_review' AND mapped_by=$4 AND mapping_method=$5 AND mapping_evidence_reference=$6 AND normalized_specification=$7::jsonb ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion,u.userId,method,evidence,JSON.stringify(normalized)]);
-  if(same.rowCount)return {quoteId,revision:same.rows[0].revision,mappingStatus:"pending_review",replayed:true};
-  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
+  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\",mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
+  if(latest.rowCount&&latest.rows[0].mappingStatus==="pending_review"){
+   const current=latest.rows[0];
+   if(current.mappedBy===u.userId&&current.mappingMethod===method&&current.mappingEvidenceReference===evidence&&JSON.stringify(current.normalizedSpecification)===JSON.stringify(normalized))
+    return {quoteId,revision:current.revision,mappingStatus:"pending_review",replayed:true};
+   fail("QUOTE_MAPPING_PENDING_REVIEW","Ya existe un mapeo pendiente para esta cotización y versión. Debe revisarse antes de crear otra declaración.",409);
+  }
   if(latest.rowCount&&latest.rows[0].mappingStatus==="verified")fail("QUOTE_MAPPING_ALREADY_VERIFIED","Esta cotización ya tiene un mapeo aprobado. La actualización requiere una nueva revisión de fuente.",409);
   const revision=Number(latest.rows[0]?.revision||0)+1;
   const inserted=await c.query(

@@ -299,3 +299,14 @@ test("Agro commercial specification workspace supports declaration and independe
  assert.match(client,/agro-commercial-spec-review-form/);
  assert.match(client,/La persona declarante no puede aprobarla/);
 });
+
+test("product-spec workspace uses its own lot permission and supports independent source-quote mapping",async()=>{
+ const [router,client]=await Promise.all([read("../src/agro-network.mjs"),read("../src/client.mjs")]);
+ assert.match(router,/api\.get\("\/commercial-specification-lots"/);
+ assert.match(router,/api\.get\("\/reference\/market-quote-spec-mappings"/);
+ assert.match(router,/api\.post\("\/reference\/market-quote-spec-mappings\/:quoteId"/);
+ assert.match(router,/api\.post\("\/reference\/market-quote-spec-mappings\/:quoteId\/:schemaCode\/:schemaVersion\/reviews"/);
+ assert.match(client,/commercial-specification-lots/);
+ assert.match(client,/agro-quote-spec-map-form/);
+ assert.match(client,/agro-quote-spec-review-form/);
+});

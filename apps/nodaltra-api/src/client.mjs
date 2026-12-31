@@ -500,14 +500,35 @@ function renderAgroCommercialSpecWorkspace({lots=[],selectedLotId="",schema=null
   capture+
   '<section class="panel"><header><div><span class="eyebrow">HISTORIAL INMUTABLE</span><h2>Declaraciones y verificaciones</h2></div><b>'+(history?.snapshots?.length||0)+'</b></header><div class="panel-list">'+(historyCards||'<p class="empty">No hay declaraciones comerciales para este lote.</p>')+'</div></section>';
 }
+function renderAgroQuoteMappingWorkspace({mappings=[],canMap=false,canVerify=false}={}){
+ const cards=mappings.map(item=>{
+  const status=item.mappingStatus||"unmapped",sameMaker=item.mappedBy&&item.mappedBy===state.user?.userId;
+  const defs=item.schema?.dimensions||[];
+  const controls=defs.map(d=>{
+   const code=d.dimensionCode,prefix="quote_";
+   if(d.valueMode==="controlled")return '<label>'+esc(d.displayName)+'<select name="'+prefix+'controlled_'+esc(code)+'" required><option value="">Selecciona</option>'+(d.values||[]).map(v=>'<option value="'+esc(v.valueCode)+'">'+esc(v.displayLabel)+'</option>').join("")+'</select></label>';
+   if(d.valueMode==="schemed")return '<section class="panel"><strong>'+esc(d.displayName)+'</strong><div class="form-grid"><label>Esquema / emisor<input name="'+prefix+'scheme_'+esc(code)+'" maxlength="80" required></label><label>Código exacto<input name="'+prefix+'code_'+esc(code)+'" maxlength="80" required></label></div></section>';
+   return '<label>'+esc(d.displayName)+' ('+esc(d.unitCode)+')<input type="number" name="'+prefix+'numeric_'+esc(code)+'" min="'+esc(d.minimumValue??"0.000001")+'" '+(d.maximumValue!=null?'max="'+esc(d.maximumValue)+'"':'')+' step="0.000001" required></label>';
+  }).join("");
+  const mapForm=canMap&&["unmapped","rejected"].includes(status)?'<details class="panel"><summary>Normalizar cotización · taxonomía v'+esc(item.schemaVersion)+'</summary><form id="agro-quote-spec-map-form" class="device-form"><input type="hidden" name="quoteId" value="'+esc(item.quoteId)+'"><input type="hidden" name="schemaCode" value="'+esc(item.schemaCode)+'"><input type="hidden" name="schemaVersion" value="'+esc(item.schemaVersion)+'"><input type="hidden" name="dimensionDefinitions" value="'+esc(JSON.stringify(defs))+'"><div class="form-grid">'+controls+'</div><div class="form-grid"><label>Método de mapeo<select name="mappingMethod"><option value="source_document">Documento fuente</option><option value="manual_review">Revisión manual de fuente</option><option value="ingestion_rule">Regla de ingesta documentada</option></select></label><label>Folio / referencia de evidencia<input name="mappingEvidenceReference" maxlength="240" required></label></div><button class="button primary" type="submit">Enviar a revisión independiente →</button><p class="muted">El mapeo no modifica la cotización original y no será comparable hasta que otra identidad lo apruebe.</p></form></details>':"";
+  const reviewForm=canVerify&&status==="pending_review"&&!sameMaker?'<details class="panel"><summary>Revisar mapeo pendiente · revisión '+esc(item.mappingRevision)+'</summary><form id="agro-quote-spec-review-form" class="device-form"><input type="hidden" name="quoteId" value="'+esc(item.quoteId)+'"><input type="hidden" name="schemaCode" value="'+esc(item.schemaCode)+'"><input type="hidden" name="schemaVersion" value="'+esc(item.schemaVersion)+'"><label>Decisión<select name="decision"><option value="verified">Verificar</option><option value="rejected">Rechazar</option></select></label><label>Motivo y evidencia revisada<textarea name="reviewNote" minlength="12" maxlength="1200" rows="2" required></textarea></label><button class="button primary" type="submit">Registrar revisión inmutable →</button></form></details>':sameMaker&&status==="pending_review"?'<p class="muted">La persona que propuso el mapeo no puede aprobarlo.</p>':"";
+  const reviewHistory=item.reviewedAt?'<small>Revisión: '+esc(item.mappingStatus)+' · '+esc(item.reviewedAt)+' · '+esc(item.reviewNote||"")+'</small>':"";
+  return '<article class="list-card"><div><strong>'+esc(item.productCode)+' · '+esc(item.schemaName)+'</strong><small>'+esc(item.sourceName)+' · '+esc(item.marketName)+' · '+esc(item.observedOn)+'</small><small>Origen: '+esc(item.origin||"No indicado")+' · Grado original: '+esc(item.qualityGrade||"No indicado")+' · Presentación original: '+esc(item.presentation||"No indicada")+'</small><small>Referencia: '+esc(item.normalizedModePerKg||"—")+' '+esc(item.currency||"")+' / kg · '+esc(item.schemaCode)+' v'+esc(item.schemaVersion)+'</small><span class="pill">'+esc(status)+'</span>'+reviewHistory+mapForm+reviewForm+'</div></article>';
+ }).join("");
+ return '<section class="panel"><header><div><span class="eyebrow">INTELIGENCIA DE MERCADO · TAXONOMÍA</span><h2>Homologar cotizaciones fuente</h2><p class="muted">La cotización original se conserva. Una identidad propone el mapeo y otra lo revisa. No se aceptan equivalencias inferidas.</p></div><b>'+mappings.length+'</b></header><div class="panel-list">'+(cards||'<p class="empty">No hay cotizaciones pendientes de normalización para los productos con taxonomía activa.</p>')+'</div></section>';
+}
 async function loadAgroProductSpecsTab(page){
  const permissions=new Set(state.scope?.permissions||[]);
  if(!permissions.has("agro.product-spec.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Especificaciones comerciales","Tu membresía no puede consultar estas fichas.");return;}
- const lotsResult=await api("/api/agro/network/lots"),lots=lotsResult.lots||[];
+ const lotsResult=await api("/api/agro/network/commercial-specification-lots"),lots=lotsResult.lots||[];
  if(!lots.length){page.innerHTML=heading("SIN LOTES","No hay lotes productivos","Registra producción y un productCode antes de declarar una ficha comercial.");return;}
  if(!state.selectedCommercialSpecLotId||!lots.some(x=>x.productionLotId===state.selectedCommercialSpecLotId))state.selectedCommercialSpecLotId=lots[0].productionLotId;
  const lot=lots.find(x=>x.productionLotId===state.selectedCommercialSpecLotId);
- let schema=null,history=null,error="";
+ let schema=null,history=null,error="",mappings=[];
+ try{
+  const mapResult=await api("/api/agro/network/reference/market-quote-spec-mappings");
+  mappings=mapResult.mappings||[];
+ }catch(cause){error=cause.message||"No fue posible cargar la cola de normalización de cotizaciones.";}
  if(lot.productCode){
   try{
    const [schemaResult,historyResult]=await Promise.all([
@@ -515,12 +536,12 @@ async function loadAgroProductSpecsTab(page){
     api("/api/agro/network/lots/"+encodeURIComponent(lot.productionLotId)+"/commercial-specifications")
    ]);
    schema=schemaResult.schema||null;history=historyResult;
-  }catch(cause){error=cause.message||"No fue posible leer el esquema o historial del lote.";}
- }else error="El lote no tiene productCode; se necesita identificar el producto antes de normalizar su ficha.";
- page.innerHTML=renderAgroCommercialSpecWorkspace({lots,selectedLotId:state.selectedCommercialSpecLotId,schema,history,canDeclare:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify"),error});
+  }catch(cause){error=error||cause.message||"No fue posible leer el esquema o historial del lote.";}
+ }else error=error||"El lote no tiene productCode; se necesita identificar el producto antes de normalizar su ficha.";
+ page.innerHTML=renderAgroCommercialSpecWorkspace({lots,selectedLotId:state.selectedCommercialSpecLotId,schema,history,canDeclare:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify"),error})+
+  renderAgroQuoteMappingWorkspace({mappings,canMap:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify")});
  $("#updated-at").textContent="Especificación comercial · "+lot.lotCode;
 }
-
 function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
  const rows=costEntries.slice(0,100).map(entry=>'<article class="list-card agro-cost-card"><div><strong>'+esc(agroCostCodeLabel(entry.costCode))+' · '+esc(agroCostDomainLabel(entry.domain))+'</strong><small>'+money(entry.amountMinor,entry.currency)+' · '+esc(agroCostBasisLabel(entry.recordBasis))+' · '+esc(agroCostRecognitionLabel(entry.recognitionBasis))+'</small><small>'+date(entry.incurredAt)+' · '+esc(entry.quantity||"—")+' '+esc(entry.quantityUnit||"")+'</small><small>'+esc(entry.evidenceStatus||"declarado")+' · '+esc(entry.sourceType||"manual")+'</small></div><span class="pill">'+(entry.entryType==="reversal"?"Reversión":"Costo")+'</span></article>').join("");
  const capture=canCaptureCosts?'<section class="panel"><header><div><span class="eyebrow">CAPTURA DE COSTO</span><h2>Registrar un consumo o servicio</h2><p class="muted">No registres una compra, recepción de inventario o pago como costo productivo. Registra el recurso cuando se consume o el servicio cuando se recibe.</p></div></header><form id="agro-cost-entry-form" class="device-form"><div class="form-grid"><label>Dominio<select name="domain" id="agro-cost-domain"><option value="crop">Agrícola</option><option value="livestock">Pecuario</option><option value="shared">Compartido</option><option value="postharvest">Poscosecha</option></select></label><label>Concepto<select name="costCode" id="agro-cost-code">'+agroCostCodeOptionsMarkup("crop")+'</select></label></div><div class="form-grid"><label>Base del registro<select name="recordBasis"><option value="actual">Real incurrido</option><option value="estimated">Estimado</option><option value="budget">Presupuesto</option><option value="forecast">Pronóstico</option></select></label><label>Reconocimiento<select name="recognitionBasis"><option value="consumed_input">Insumo consumido</option><option value="service_received">Servicio recibido</option><option value="capital_service">Servicio de capital</option><option value="imputed_labor">Trabajo propio / familiar</option><option value="opportunity_cost">Costo de oportunidad</option><option value="financing_cost">Costo financiero</option></select></label></div><div class="form-grid"><label>Fecha efectiva<input name="incurredAt" type="datetime-local" required></label><label>Importe (MXN)<input name="amountMxn" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" required></label></div><div class="form-grid"><label>Cantidad (opcional)<input name="quantity" type="number" min="0.000001" step="0.000001" inputmode="decimal"></label><label>Unidad<select name="quantityUnit"><option value="">Sin cantidad</option><option value="kg">Kilogramos</option><option value="g">Gramos</option><option value="t">Toneladas métricas</option><option value="l">Litros</option><option value="m3">Metros cúbicos</option><option value="ha">Hectáreas</option><option value="m2">Metros cuadrados</option><option value="h">Horas</option><option value="day">Días</option><option value="animal_day">Animal-día</option><option value="kWh">kWh</option><option value="unit">Unidades</option><option value="piece">Piezas</option><option value="sack">Sacos</option><option value="bale">Pacas</option><option value="box">Cajas</option><option value="head">Cabezas</option></select></label></div><div class="form-grid"><label>Tipo de evidencia<select name="evidenceType"><option value="invoice">Factura</option><option value="receipt">Recibo</option><option value="work_log">Bitácora de trabajo</option><option value="measurement">Medición</option><option value="other">Otra evidencia</option></select></label><label>Folio o referencia<input name="evidenceRef" maxlength="240" placeholder="Folio del documento o bitácora"></label></div><label>Método de evidencia<input name="evidenceMethod" maxlength="180" placeholder="Bitácora, báscula, recibo, cálculo documentado"></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Guardar costo →</button><p class="muted">Trabajo familiar o imputado es costo económico, no salida de efectivo. Los presupuestos y pronósticos no se mezclan con costos reales. Una evidencia marcada como documentada requiere folio o referencia.</p></form></section>':"";
@@ -1637,6 +1658,34 @@ root.addEventListener("submit",async event=>{
    await loadTab();
   }catch(e){toast(e.message,true);}
  }
+  if(event.target.id==="agro-quote-spec-map-form"){
+   event.preventDefault();
+   if(!state.scope?.permissions?.includes("agro.product-spec.declare")){toast("Tu rol no puede normalizar cotizaciones.",true);return;}
+   const values=Object.fromEntries(new FormData(event.target).entries());
+   try{
+    const defs=JSON.parse(values.dimensionDefinitions||"[]"),dimensions={};
+    for(const definition of defs){
+     const code=definition.dimensionCode,prefix="quote_";
+     if(definition.valueMode==="controlled")dimensions[code]={code:values[prefix+"controlled_"+code]};
+     else if(definition.valueMode==="schemed")dimensions[code]={schemeCode:values[prefix+"scheme_"+code],code:values[prefix+"code_"+code]};
+     else dimensions[code]={value:values[prefix+"numeric_"+code],unit:definition.unitCode};
+    }
+    const body={schemaCode:values.schemaCode,schemaVersion:Number(values.schemaVersion),normalizedSpecification:{schemaCode:values.schemaCode,schemaVersion:Number(values.schemaVersion),dimensions},mappingMethod:values.mappingMethod,mappingEvidenceReference:values.mappingEvidenceReference};
+    const result=await api("/api/agro/network/reference/market-quote-spec-mappings/"+encodeURIComponent(values.quoteId),{method:"POST",body:JSON.stringify(body)});
+    toast(result.mapping?.replayed?"El mapeo ya estaba enviado a revisión.":"Mapeo de cotización enviado a revisión independiente.");
+    await loadTab();
+   }catch(error){toast(error.message,true);}
+  }
+  if(event.target.id==="agro-quote-spec-review-form"){
+   event.preventDefault();
+   if(!state.scope?.permissions?.includes("agro.product-spec.verify")){toast("Tu rol no puede revisar mapeos de cotización.",true);return;}
+   const values=Object.fromEntries(new FormData(event.target).entries());
+   try{
+    await api("/api/agro/network/reference/market-quote-spec-mappings/"+encodeURIComponent(values.quoteId)+"/"+encodeURIComponent(values.schemaCode)+"/"+encodeURIComponent(values.schemaVersion)+"/reviews",{method:"POST",body:JSON.stringify({decision:values.decision,reviewNote:values.reviewNote})});
+    toast("Revisión de mapeo registrada sin modificar la declaración original.");
+    await loadTab();
+   }catch(error){toast(error.message,true);}
+  }
   if(event.target.id==="agro-commercial-spec-lot-form"){
    event.preventDefault();state.selectedCommercialSpecLotId=new FormData(event.target).get("productionLotId");await loadTab();
   }
@@ -1650,7 +1699,7 @@ root.addEventListener("submit",async event=>{
      const code=definition.dimensionCode;
      if(definition.valueMode==="controlled")dimensions[code]={code:values["controlled_"+code]};
      else if(definition.valueMode==="schemed")dimensions[code]={schemeCode:values["scheme_"+code],code:values["code_"+code]};
-     else dimensions[code]={value:Number(values["numeric_"+code]),unit:definition.unitCode};
+     else dimensions[code]={value:values["numeric_"+code],unit:definition.unitCode};
     }
     const observed=new Date(values.observedAt);if(!Number.isFinite(observed.getTime()))throw new Error("Indica una fecha de observación válida.");
     const body={schemaVersion:Number(values.schemaVersion),specification:{schemaCode:values.schemaCode,schemaVersion:Number(values.schemaVersion),dimensions},evidenceType:values.evidenceType,method:values.method,evidenceReference:values.evidenceReference,observedAt:observed.toISOString(),note:values.note,idempotencyKey:values.idempotencyKey||crypto.randomUUID()};
