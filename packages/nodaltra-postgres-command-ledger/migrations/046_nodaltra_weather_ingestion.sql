@@ -1,7 +1,6 @@
 -- NODALTRA owner-authorized public weather ingestion v1.
 -- This migration adds a narrowly-scoped system capability; it does not grant the
 -- runtime general cross-tenant table access or an actor impersonation facility.
-BEGIN;
 
 -- Serialize baseline revision appends, source-slot claims and weather appends
 -- over the same tenant/location/baseline advisory key.
@@ -624,5 +623,3 @@ COMMENT ON FUNCTION public.nodaltra_weather_ingestion_targets() IS
   'Returns a minimized validation snapshot only for current owner-consented weather sites; scheduled NODALTRA weather ingestion uses this instead of bypassing tenant RLS.';
 COMMENT ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) IS
   'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; returns inserted, duplicate, stale_target or provider_not_authorized.';
-
-COMMIT;
