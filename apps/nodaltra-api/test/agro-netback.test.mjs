@@ -274,7 +274,7 @@ test("market quote remains context-only until lot specification and quote mappin
  assert.deepEqual(result.marketReference.comparability.matchedDimensions,[]);
  assert.equal(result.marketReference.comparability.farmGateEquivalent,false);
  assert.equal(result.marketReference.priceComparison,null);
- assert.match(result.marketReference.warning,/tiene entre 15 y 30 días/);
+ assert.match(result.marketReference.warning,/todavía no tiene una especificación comercial declarada/);
 });
 test("future-dated market observations are not treated as current references",async()=>{
  const client=makeClient({marketQuote:{
