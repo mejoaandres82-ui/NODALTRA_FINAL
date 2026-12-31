@@ -48,7 +48,8 @@ jobs:
             "packages/nodaltra-intelligence-contracts/schemas/operating-system-baseline.v1.schema.json",
             "packages/nodaltra-intelligence-contracts/schemas/operational-monitoring-observation.v1.schema.json",
             "packages/nodaltra-intelligence-contracts/schemas/agent-authorization-grant.v1.schema.json",
-            "packages/nodaltra-intelligence-contracts/schemas/network-interconnection-consent.v1.schema.json"
+            "packages/nodaltra-intelligence-contracts/schemas/network-interconnection-consent.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/specialist-agent-profile.v1.schema.json"
           ]) {
             JSON.parse(readFileSync(path, "utf8"));
             console.log("Valid JSON:", path);
