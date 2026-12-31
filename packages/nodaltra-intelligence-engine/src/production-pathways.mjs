@@ -406,10 +406,18 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
     const et0=numericReading(waterGroup.selected.maize_reference_et0_mm_day,"maize_reference_et0_mm_day");
     const kc=numericReading(waterGroup.selected.maize_crop_coefficient_kc,"maize_crop_coefficient_kc","documented");
     const kcStage=categoryReading(waterGroup.selected.maize_kc_stage_code,"maize_kc_stage_code","documented");
+    const et0Refs=waterGroup.selected.maize_reference_et0_mm_day.evidenceRefs||[];
     const stageRefs=waterGroup.selected.maize_crop_coefficient_kc.evidenceRefs||[];
-    const hasSource=stageRefs.some(ref=>ref.startsWith("source:"));
+    const hasEt0Source=et0Refs.some(ref=>ref.startsWith("source:"));
+    const hasKcSource=stageRefs.some(ref=>ref.startsWith("source:"));
     const hasProfile=stageRefs.some(ref=>ref.startsWith("kc_profile:"));
-    if (et0!==null&&kc!==null&&kcStage&&et0>=0&&et0<=20&&kc>0&&kc<=2.5&&hasSource&&hasProfile) {
+    const climateTimestamp=waterGroup.latestAt;
+    const stageAgeMs=stageReading?climateTimestamp-Date.parse(stageReading.observedAt):Number.POSITIVE_INFINITY;
+    const stageFreshnessMs=baseline.monitoringPolicy.freshnessSloMinutes*60*1000;
+    const stageAligned=!!stage&&!!kcStage&&kcStage===stage
+      &&stageAgeMs>=0&&stageAgeMs<=stageFreshnessMs;
+    if (et0!==null&&kc!==null&&kcStage&&et0>=0&&et0<=20&&kc>0&&kc<=2.5
+      &&hasEt0Source&&hasKcSource&&hasProfile&&stageAligned) {
       calculated.push({
         metricId:"maize_standard_crop_evapotranspiration_mm_day",
         value:et0*kc,
@@ -421,7 +429,7 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
         kcStageCode:kcStage,
         interpretation:"ETc bajo condiciones estándar; no es ET real, estrés hídrico ni lámina neta de riego."
       });
-    } else missingInformation.push("ETo observado y Kc documentado con fuente y perfil por etapa, vinculados al mismo climate_day:.");
+    } else missingInformation.push("ETo con fuente, Kc documentado, perfil Kc versionado y etapa fenológica observada coincidente y vigente deben compartir el climate_day:.");
   } else missingInformation.push("ETo, Kc y etapa del Kc vinculados al mismo climate_day:.");
 
   const systemConnected=system&&["connected","owner_confirmed","degraded"].includes(system.connectionStatus);
