@@ -88,31 +88,24 @@ Tampoco se habilita un piso de caja si se detectan registros de reconocimiento `
 - Una merma estimada no cambia el volumen comercializable hasta convertirse en evento de merma registrado.
 - No existe una conversión implícita de kg a cajas, toneladas, piezas o cabezas.
 
-## 6. Efectivo realizado y netback
+## 6. Liquidación B2B y netback neto
 
-Un pedido B2B aceptado no es un ingreso cobrado. El motor consulta:
+Contrato, entrega, liquidación y cobro son eventos distintos. La declaración inmutable del vendedor se desglosa por cada entrega confirmada y lote de producción. Cada línea conserva importe bruto y deducciones explícitas: descuentos, devoluciones, bonificaciones, retenciones, impuestos retenidos, penalizaciones, comisiones, flete y otras deducciones.
 
-1. fulfillment vinculado a lote y pedido;
-2. cantidad ordenada y entregada;
-3. estado de entrega final;
-4. pagos por cobrar vinculados al pedido;
-5. estado `settled` de cada pago;
-6. línea de conciliación con estado `matched`, lote de conciliación `reconciled`, moneda e importes exactos.
+PostgreSQL calcula el neto pagadero como bruto menos deducciones en unidades monetarias menores enteras. Una restricción diferida exige que todas las entregas estén incluidas y que la cantidad y el bruto liquidados reconcilien con la única línea contractual. El netback neto por unidad es neto pagadero dividido entre cantidad efectivamente entregada y liquidada.
 
-Solo si la entrega es completa, unidad y moneda coinciden y el total liquidado/conciliado coincide con el total contractual, se muestra efectivo recibido por unidad entregada.
+El efectivo recibido por unidad solo aparece cuando todos los pagos por cobrar están en estado `settled`, tienen conciliación `matched` en lote `reconciled` y su suma coincide exactamente con el neto pagadero. Una declaración o factura no se trata como cobro.
 
-**Límite actual:** el sistema no clasifica todavía por línea deducciones, descuentos, devoluciones, bonificaciones, retenciones, impuestos y penalizaciones del comprador. Por eso el dato se llama efectivo recibido conciliado, no netback neto definitivo después de todas las deducciones. No se debe presentar como ingreso neto final del productor.
+**Límites v1:** pedido de una sola línea, entrega completa, una moneda y un lote de producción; una declaración por pedido. No admite pedidos multilínea, liquidación parcial, notas de crédito/débito correctivas ni distribución automática de deducciones entre lotes. Una corrección requiere un flujo futuro append-only. La referencia de evidencia es interna: no valida CFDI, SAT, tasas fiscales ni autenticidad externa del estado de cuenta.
 
-## 7. Referencia de mercado
+## 7. Referencia de mercado y puerta de comparabilidad
 
-Si el lote está medido en kg y tiene código de producto, se busca una cotización de referencia que coincida por:
+La consulta obtiene referencias que coinciden por producto, estado, moneda y unidad normalizada por kg. La respuesta conserva fecha observada, fuente, mercado, origen, presentación y grado de calidad que publica la fuente, pero **no infiere que esos atributos correspondan al lote**.
 
-- producto;
-- estado;
-- moneda;
-- unidad normalizada por kg.
+El esquema actual del lote conserva `quality_status`, `attributes` y certificaciones, pero no obliga a un grado de calidad ni una presentación comercial en un contrato normalizado común con las cotizaciones. Por eso la referencia se presenta como `context_only`: no se calcula diferencia porcentual, posición dentro del rango ni recomendación de precio a partir de esa observación. Una fecha posterior a la evaluación se marca `invalid_future_date`; una referencia con más de 30 días es `stale`.
 
-La consulta muestra origen, presentación/calidad disponible, fecha, fuente y etiqueta de frescura. Se prohíbe tratar esa referencia como precio recibido en origen. Una cotización mayorista puede servir para contexto o comparación después de descontar costos comerciales medidos; no sustituye una cotización de comprador del productor.
+La siguiente condición para habilitar comparación competitiva es una taxonomía compartida por producto que normalice grado, calibre/tamaño, variedad, proceso, empaque/presentación, unidad neta, condición de entrega, mercado y fecha. Hasta entonces, una cotización de mercado o mayorista nunca se interpreta como precio pagado al productor ni como oferta disponible para el lote.
+
 
 ## 8. Seguridad y evidencia
 
@@ -140,16 +133,6 @@ La consulta muestra origen, presentación/calidad disponible, fecha, fuente y et
 
 - Recomendación probabilística de precio/demanda, ML/LLM o elasticidad; esta pieza es determinista.
 - Asignación automática de costos padre mediante proxies o promedios no observados.
-- Deducciones por línea de liquidación B2B, cálculo netback final, CFDI/SAT, contabilidad certificada o política NIF/IFRS.
+- Recomendación probabilística de precio/demanda, elasticidad, conversión FX, inferencia de calidad/presentación, liquidación parcial, pedidos multilínea, notas de crédito/débito correctivas, CFDI/SAT, contabilidad certificada o política NIF/IFRS.
 - Conversión FX, conversión dimensional o datos faltantes inferidos.
 
- 
-## Addendum — liquidación B2B y netback neto por entrega
-
-La liquidación separa cuatro conceptos: valor contractual bruto, deducciones documentadas, neto pagadero y efectivo neto recibido. Cada declaración inmutable del vendedor se desglosa por entrega confirmada y lote de producción.
-
-PostgreSQL calcula el neto pagadero como bruto menos descuentos, devoluciones, bonificaciones, retenciones, impuestos retenidos, penalizaciones, comisiones, flete y otras deducciones. Los importes se guardan como unidades monetarias menores enteras. La suma del bruto debe coincidir con el total de la única línea contractual y la cantidad liquidada debe cubrir todas las entregas; una constraint trigger diferida rechaza cualquier declaración incompleta.
-
-El netback neto por unidad procede del neto pagadero dividido entre la cantidad efectivamente entregada y liquidada. El efectivo neto por unidad solo aparece cuando todos los pagos por cobrar están liquidados, cada uno tiene conciliación `matched` en un lote `reconciled`, y la suma coincide exactamente con el neto pagadero. La emisión de un estado de cuenta no se trata como dinero cobrado.
-
-**Límites v1:** pedido de una sola línea, entrega completa, una moneda y un lote de producción; una declaración por pedido. No admite pedidos multilínea, liquidación parcial, notas de crédito/débito correctivas ni distribución automática entre lotes. Las correcciones requerirán otro flujo append-only. La referencia de evidencia es interna: no valida CFDI, SAT, tasas fiscales ni autenticidad externa del estado de cuenta.
