@@ -493,9 +493,21 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
     const hasKcSource=stageRefs.some(ref=>ref.startsWith("source:"));
     const hasProfile=stageRefs.some(ref=>ref.startsWith("kc_profile:"));
     const climateTimestamp=waterGroup.latestAt;
-    const stageAgeMs=stageReading?climateTimestamp-Date.parse(stageReading.observedAt):Number.POSITIVE_INFINITY;
     const stageFreshnessMs=baseline.monitoringPolicy.freshnessSloMinutes*60*1000;
-    const stageAligned=!!stage&&!!kcStage&&kcStage===stage
+    const climateStageReading=readings
+      .filter(item=>item.metricId==="maize_phenological_stage"
+        &&item.classification==="observed"
+        &&Date.parse(item.observedAt)<=climateTimestamp
+        &&climateTimestamp-Date.parse(item.observedAt)<=stageFreshnessMs)
+      .sort((a,b)=>{
+        const observedDelta=Date.parse(b.observedAt)-Date.parse(a.observedAt);
+        return observedDelta || Date.parse(b.recordedAt || 0)-Date.parse(a.recordedAt || 0);
+      })[0] || null;
+    const climateStage=categoryReading(climateStageReading,"maize_phenological_stage");
+    const stageAgeMs=climateStageReading
+      ?climateTimestamp-Date.parse(climateStageReading.observedAt)
+      :Number.POSITIVE_INFINITY;
+    const stageAligned=!!climateStage&&!!kcStage&&kcStage===climateStage
       &&stageAgeMs>=0&&stageAgeMs<=stageFreshnessMs;
     if (et0!==null&&et0SourceKindAllowed&&kc!==null&&kcStage&&et0>=0&&et0<=20&&kc>0&&kc<=2.5
       &&hasEt0Source&&hasKcSource&&hasProfile&&stageAligned) {
@@ -504,10 +516,14 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
         value:et0*kc,
         unit:"mm/day",
         observedAt:new Date(waterGroup.latestAt).toISOString(),
-        evidenceRefs:[waterGroup.token,...new Set(Object.values(waterGroup.selected).flatMap(item=>item.evidenceRefs||[]))],
+        evidenceRefs:[waterGroup.token,...new Set([
+          ...Object.values(waterGroup.selected).flatMap(item=>item.evidenceRefs||[]),
+          ...(climateStageReading?.evidenceRefs || [])
+        ])],
         calculationCode:"ETC_STANDARD_EQUALS_KC_TIMES_FAO56_ETO",
-        inputMetricIds:["maize_reference_et0_mm_day","maize_crop_coefficient_kc","maize_kc_stage_code"],
+        inputMetricIds:["maize_reference_et0_mm_day","maize_crop_coefficient_kc","maize_kc_stage_code","maize_phenological_stage"],
         kcStageCode:kcStage,
+        fieldObservedStageCode:climateStage,
         meteorologicalInputKind:et0Reading.temporalKind || "observed",
         interpretation:"ETc bajo condiciones estándar; no es ET real, estrés hídrico ni lámina neta de riego. Si ETo proviene de NASA POWER, representa una estimación derivada de una cuadrícula regional, no un sensor en la parcela."
       });
