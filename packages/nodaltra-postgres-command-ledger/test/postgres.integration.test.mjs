@@ -518,6 +518,27 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
         [userA]
       );
+      await agentGrantApp.query("SAVEPOINT agent_l4_bypass_check");
+      const agentL4BypassGrant = {
+        ...agentGrantPending,
+        grantId:"agent_l4_bypass",
+        allowedActionLevels:["L4"],
+        actionGrants:[{
+          ...agentGrantPending.actionGrants[0],
+          actionLevel:"L4"
+        }]
+      };
+      await assert.rejects(
+        () => agentGrantApp.query(
+          "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+          "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$5,NULL,NULL,$6,$7::jsonb,$5)",
+          [agentL4BypassGrant.grantId,agentL4BypassGrant.agentId,agentL4BypassGrant.serviceId,
+            agentL4BypassGrant.baselineId,agentL4BypassGrant.issuedByActorId,agentL4BypassGrant.expiresAt,
+            JSON.stringify(agentL4BypassGrant)]
+        ),
+        error=>error.code==='23514'
+      );
+      await agentGrantApp.query("ROLLBACK TO SAVEPOINT agent_l4_bypass_check");
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
         "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$5,NULL,NULL,$6,$7::jsonb,$5)",
