@@ -3,6 +3,103 @@
 -- runtime general cross-tenant table access or an actor impersonation facility.
 BEGIN;
 
+-- Serialize baseline revision appends, source-slot claims and weather appends
+-- over the same tenant/location/baseline advisory key.
+CREATE OR REPLACE FUNCTION public.nodaltra_validate_operating_baseline_append()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog,public
+SET row_security=off
+AS $
+DECLARE
+  previous_version integer;
+  previous_status text;
+  previous_owner uuid;
+  current_actor text;
+  consent_status text;
+BEGIN
+  current_actor := current_setting('app.user_id',true);
+  IF current_actor IS NULL
+    OR NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
+    OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true)
+    OR NEW.owner_actor_id::text IS DISTINCT FROM current_actor
+    OR NEW.created_by::text IS DISTINCT FROM current_actor THEN
+    RAISE EXCEPTION 'Operating baseline scope or owner does not match the authorized actor'
+      USING ERRCODE='42501';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(NEW.tenant_id || ':' || NEW.location_id || ':' || NEW.baseline_id,0)
+  );
+
+  SELECT version,status,owner_actor_id
+    INTO previous_version,previous_status,previous_owner
+  FROM public.nodaltra_operating_system_baselines
+  WHERE tenant_id=NEW.tenant_id
+    AND location_id=NEW.location_id
+    AND baseline_id=NEW.baseline_id
+  ORDER BY version DESC
+  LIMIT 1;
+
+  IF NEW.version IS DISTINCT FROM COALESCE(previous_version,0)+1 THEN
+    RAISE EXCEPTION 'Operating baseline version must append exactly the next version'
+      USING ERRCODE='23514';
+  END IF;
+
+  consent_status := NEW.baseline_json #>> '{monitoringConsent,status}';
+
+  IF previous_version IS NULL THEN
+    IF NEW.status <> 'owner_review_pending'
+      OR consent_status <> 'not_granted'
+      OR NEW.baseline_json->>'approvedAt' IS NOT NULL
+      OR NEW.baseline_json->>'approvedByActorId' IS NOT NULL THEN
+      RAISE EXCEPTION 'A new operating baseline must begin pending owner review without monitoring consent'
+        USING ERRCODE='23514';
+    END IF;
+  ELSE
+    IF previous_status IN ('suspended','retired')
+      OR previous_owner IS DISTINCT FROM NEW.owner_actor_id THEN
+      RAISE EXCEPTION 'A suspended, retired, or reassigned operating baseline cannot be reopened'
+        USING ERRCODE='23514';
+    END IF;
+
+    IF NEW.status='owner_review_pending' THEN
+      IF consent_status <> 'not_granted'
+        OR NEW.baseline_json->>'approvedAt' IS NOT NULL
+        OR NEW.baseline_json->>'approvedByActorId' IS NOT NULL THEN
+        RAISE EXCEPTION 'A pending baseline version cannot carry monitoring consent or approval'
+          USING ERRCODE='23514';
+      END IF;
+    ELSIF NEW.status='approved' THEN
+      IF previous_status <> 'owner_review_pending'
+        OR consent_status <> 'granted'
+        OR NEW.baseline_json->>'approvedByActorId' IS DISTINCT FROM current_actor
+        OR NEW.baseline_json #>> '{monitoringConsent,grantedByActorId}' IS DISTINCT FROM current_actor
+        OR NEW.baseline_json->>'approvedAt' IS NULL
+        OR NEW.baseline_json #>> '{monitoringConsent,grantedAt}' IS NULL
+        OR jsonb_array_length(COALESCE(NEW.baseline_json #> '{monitoringConsent,purposeCodes}','[]'::jsonb))=0 THEN
+        RAISE EXCEPTION 'Only the owner can approve a pending baseline and grant a non-empty monitoring purpose'
+          USING ERRCODE='23514';
+      END IF;
+    ELSIF NEW.status='suspended' THEN
+      IF previous_status NOT IN ('approved','monitoring')
+        OR consent_status <> 'revoked'
+        OR NEW.baseline_json #>> '{monitoringConsent,revokedAt}' IS NULL
+        OR COALESCE(NEW.baseline_json #>> '{monitoringConsent,revocationReason}','')='' THEN
+        RAISE EXCEPTION 'Only an active baseline can be suspended with an explicit revocation reason'
+          USING ERRCODE='23514';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'Unsupported operating baseline state transition'
+        USING ERRCODE='23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$;
+
 CREATE OR REPLACE FUNCTION public.nodaltra_weather_ingestion_targets()
 RETURNS TABLE (
   tenant_id text,
