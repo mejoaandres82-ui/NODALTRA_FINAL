@@ -1622,6 +1622,22 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       [agroReceiptId]
     );
     assert.equal(legacyReceiptMovements.rows[0].count,0,'Agro receipt never writes into the legacy recipe/ingredient inventory');
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_goods_receipt_lines SET unit_cost_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND receipt_id=$1 AND receipt_line_id=$2",[agroReceiptId,agroReceiptLineId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_purchase_order_lines SET unit_price_minor=1 WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1 AND line_id=$2",[agroPurchaseOrderId,agroPurchaseLineId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_purchase_orders SET currency='USD' WHERE tenant_id='tenant-a' AND location_id='location-a' AND purchase_order_id=$1",[agroPurchaseOrderId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_agro_input_items SET base_unit='g' WHERE tenant_id='tenant-a' AND location_id='location-a' AND input_item_id=$1",[agroInputItemId]),
+      error=>error.code==='55000'
+    );
 
     const consumptionClient=await app.connect();
     try {
