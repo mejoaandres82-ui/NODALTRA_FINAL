@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
-import { validateOperatingSystemBaseline } from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
+import {
+  validateOperatingSystemBaseline,
+  validateOperationalMonitoringObservation
+} from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
 import {
   buildNasaPowerDailyUrl,
   fetchNasaPowerDaily,
@@ -178,19 +181,32 @@ function buildMetNorwayObservation(target, row, recordedAt = new Date().toISOStr
   };
 }
 async function appendObservation(pool, target, observation) {
+  const validated = validateOperationalMonitoringObservation(
+    observation,
+    target.validationBaseline
+  );
   return withTransaction(pool, async client => {
     const result = await client.query(
-      "SELECT public.nodaltra_append_weather_observation($1,$2,$3,$4,$5,$6::jsonb) AS inserted",
+      "SELECT public.nodaltra_append_weather_observation($1,$2,$3,$4,$5,$6::jsonb) AS outcome",
       [
         target.tenantId,
         target.locationId,
         target.baselineId,
         Number(target.baselineVersion),
-        observation.sourceRef,
-        JSON.stringify(observation)
+        validated.sourceRef,
+        JSON.stringify(validated)
       ]
     );
-    return result.rows?.[0]?.inserted === true;
+    const outcome = result.rows?.[0]?.outcome;
+    if (outcome === "stale_target" || outcome === "provider_not_authorized") {
+      throw Object.assign(new Error("La línea base, el consentimiento o el proveedor cambió durante la sincronización."), {
+        code: outcome === "stale_target" ? "WEATHER_TARGET_STALE" : "WEATHER_PROVIDER_NOT_AUTHORIZED"
+      });
+    }
+    if (!["inserted", "duplicate"].includes(outcome)) {
+      throw Object.assign(new Error("La función SQL de ingesta devolvió un resultado no reconocido."), { code: "WEATHER_APPEND_RESULT_INVALID" });
+    }
+    return outcome;
   });
 }
 function validateTarget(target) {
@@ -248,7 +264,7 @@ export async function ingestWeatherTarget(target, {
           const observation = buildNasaObservation(target, row, now.toISOString());
           if (!observation) { sourceSkipped++; continue; }
           const inserted = await appendObservation(pool, target, observation);
-          if (inserted) sourceInserted++; else sourceDuplicates++;
+          if (inserted === "inserted") sourceInserted++; else sourceDuplicates++;
         }
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
