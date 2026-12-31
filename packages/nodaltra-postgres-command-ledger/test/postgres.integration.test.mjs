@@ -124,6 +124,43 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
     }
 
+    const weatherCheckpointAcl = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','UPDATE') AS app_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','DELETE') AS app_delete,
+        has_table_privilege('anon','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS authenticated_read,
+        has_function_privilege('nodaltra_app','public.nodaltra_weather_ingestion_targets()','EXECUTE') AS app_targets,
+        has_function_privilege('nodaltra_app','public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)','EXECUTE') AS app_append,
+        has_function_privilege('nodaltra_app','public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text)','EXECUTE') AS app_claim,
+        has_function_privilege('nodaltra_app','public.nodaltra_finish_weather_source_slot(text,text,text,text,text,boolean)','EXECUTE') AS app_finish,
+        has_function_privilege('anon','public.nodaltra_weather_ingestion_targets()','EXECUTE') AS anon_targets,
+        has_function_privilege('authenticated','public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)','EXECUTE') AS authenticated_append
+    `);
+    assert.deepEqual(weatherCheckpointAcl.rows[0], {
+      app_read:false,app_insert:false,app_update:false,app_delete:false,
+      anon_read:false,authenticated_read:false,
+      app_targets:true,app_append:true,app_claim:true,app_finish:true,
+      anon_targets:false,authenticated_append:false
+    }, 'weather retry state is private and only four narrow SQL capabilities are executable by nodaltra_app');
+
+    await assert.rejects(
+      () => app.query("SELECT * FROM public.nodaltra_weather_ingestion_checkpoints"),
+      error => error.code === '42501'
+    );
+    const emptyWeatherTargets = await app.query("SELECT * FROM public.nodaltra_weather_ingestion_targets()");
+    assert.equal(emptyWeatherTargets.rowCount,0,'no weather site is exposed until a current owner-consented baseline exists');
+    const deniedWeatherClaim = await app.query(
+      "SELECT public.nodaltra_claim_weather_source_slot('tenant-a','location-a','unapproved_weather_baseline',1,'qro_field','nasa_power_daily') AS claimed"
+    );
+    assert.equal(deniedWeatherClaim.rows[0].claimed,false,'unapproved or nonexistent weather baseline cannot reserve a source slot');
+    const deniedWeatherFinish = await app.query(
+      "SELECT public.nodaltra_finish_weather_source_slot('tenant-a','location-a','unapproved_weather_baseline','qro_field','nasa_power_daily',true) AS finished"
+    );
+    assert.equal(deniedWeatherFinish.rows[0].finished,false,'a collector cannot finish an unclaimed source slot');
+
     const publicViews = await admin.query(`
       SELECT c.relname, COALESCE(array_to_string(c.reloptions, ','), '') AS options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
