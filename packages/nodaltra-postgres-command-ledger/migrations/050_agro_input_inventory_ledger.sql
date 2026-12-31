@@ -153,7 +153,9 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_rejected_quantity_check
     CHECK (inspection_status<>'rejected' OR accepted_quantity=0),
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_accepted_quantity_check
-    CHECK (inspection_status='rejected' OR accepted_quantity>0);
+    CHECK (inspection_status='rejected' OR accepted_quantity>0),
+  ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_partial_reject_quarantine_check
+    CHECK (accepted_quantity=0 OR rejected_quantity=0 OR inspection_status='quarantined');
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_lot_ref_check
@@ -1006,6 +1008,7 @@ REVOKE ALL ON FUNCTION public.nodaltra_agro_input_status_guard_insert() FROM PUB
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_input_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated;
 
