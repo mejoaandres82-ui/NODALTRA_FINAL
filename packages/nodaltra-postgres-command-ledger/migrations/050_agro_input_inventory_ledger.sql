@@ -154,8 +154,7 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
     CHECK (inspection_status<>'rejected' OR accepted_quantity=0),
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_accepted_quantity_check
     CHECK (inspection_status='rejected' OR accepted_quantity>0),
-  ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_partial_reject_quarantine_check
-    CHECK (accepted_quantity=0 OR rejected_quantity=0 OR inspection_status='quarantined');
+
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_lot_ref_check
@@ -170,6 +169,35 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_certificate_check
   CHECK (certificate_reference IS NULL OR length(trim(certificate_reference)) BETWEEN 1 AND 180);
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_receipt_line_inspection_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  agro_input_item uuid;
+BEGIN
+  IF NEW.accepted_quantity>0 AND NEW.rejected_quantity>0 THEN
+    SELECT agro_input_item_id INTO agro_input_item
+      FROM public.nodaltra_purchase_order_lines
+     WHERE tenant_id=NEW.tenant_id
+       AND location_id=NEW.location_id
+       AND purchase_order_id=NEW.purchase_order_id
+       AND line_id=NEW.purchase_order_line_id;
+    IF agro_input_item IS NOT NULL AND NEW.inspection_status<>'quarantined' THEN
+      RAISE EXCEPTION 'Partially rejected Agro input receipts must be quarantined'
+        USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_receipt_line_inspection_guard
+BEFORE INSERT OR UPDATE ON public.nodaltra_goods_receipt_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_receipt_line_inspection_guard();
 
 CREATE TABLE public.nodaltra_agro_input_lots (
   tenant_id text NOT NULL,
@@ -1009,6 +1037,7 @@ REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,
 REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_input_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_receipt_line_inspection_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated;
 
