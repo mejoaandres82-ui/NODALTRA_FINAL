@@ -214,5 +214,5 @@ test("purchase and receiving UI links supplier item and Agro lot metadata withou
  assert.match(purchaseRoute,/priorHash!==requestHash/);
  assert.match(receiptRoute,/requestSha256\(\{purchaseOrderId,body\}\)/);
  assert.match(receiptRoute,/request_sha256/);
- assert.match(receiptRoute,/prior\[0\]\.requestSha256!==requestHash/);
+ assert.match(receiptRoute,/prior\.rows\[0\]\.requestSha256!==requestHash/);
 });
