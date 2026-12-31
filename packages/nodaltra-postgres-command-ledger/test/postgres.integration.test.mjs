@@ -520,16 +520,18 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       );
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
-        "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$2,NULL,NULL,$5,$6::jsonb,$2)",
-        [agentGrantPending.grantId,agentGrantPending.issuedByActorId,agentGrantPending.serviceId,
-          agentGrantPending.baselineId,agentGrantPending.expiresAt,JSON.stringify(agentGrantPending)]
+        "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$5,NULL,NULL,$6,$7::jsonb,$5)",
+        [agentGrantPending.grantId,agentGrantPending.agentId,agentGrantPending.serviceId,
+          agentGrantPending.baselineId,agentGrantPending.issuedByActorId,agentGrantPending.expiresAt,
+          JSON.stringify(agentGrantPending)]
       );
       await agentGrantApp.query("SELECT set_config('app.user_id',$1,true)",[userB]);
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
-        "VALUES ('tenant-a','location-a',$1,2,$2,$3,1,$4,2,'active',$2,$5,NULL,$6,$7::jsonb,$5)",
-        [agentActiveGrant.grantId,agentActiveGrant.issuedByActorId,agentActiveGrant.serviceId,
-          agentActiveGrant.baselineId,agentActiveGrant.approvedByActorId,agentActiveGrant.expiresAt,JSON.stringify(agentActiveGrant)]
+        "VALUES ('tenant-a','location-a',$1,2,$2,$3,1,$4,2,'active',$5,$6,NULL,$7,$8::jsonb,$6)",
+        [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,
+          agentActiveGrant.baselineId,agentActiveGrant.issuedByActorId,agentActiveGrant.approvedByActorId,
+          agentActiveGrant.expiresAt,JSON.stringify(agentActiveGrant)]
       );
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_tool_call_reservations(tenant_id,location_id,reservation_id,grant_id,grant_version,run_id,agent_id,service_id,service_version,system_id,pathway_id,resource_type,data_class,purpose_code,tool_code,action_code,action_level,record_count,result_bytes,created_by) " +
@@ -585,9 +587,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       );
       await grantRevokeApp.query(
         "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
-        "VALUES ('tenant-a','location-a',$1,3,$2,$3,1,$4,2,'revoked',$2,$5,$6,$7,$8::jsonb,$6)",
-        [agentRevokedGrant.grantId,agentRevokedGrant.issuedByActorId,agentRevokedGrant.serviceId,
-          agentRevokedGrant.baselineId,agentRevokedGrant.approvedByActorId,userA,
+        "VALUES ('tenant-a','location-a',$1,3,$2,$3,1,$4,2,'revoked',$5,$6,$7,$8,$9::jsonb,$7)",
+        [agentRevokedGrant.grantId,agentRevokedGrant.agentId,agentRevokedGrant.serviceId,
+          agentRevokedGrant.baselineId,agentRevokedGrant.issuedByActorId,agentRevokedGrant.approvedByActorId,userA,
           agentRevokedGrant.expiresAt,JSON.stringify(agentRevokedGrant)]
       );
       await grantRevokeApp.query("COMMIT");
