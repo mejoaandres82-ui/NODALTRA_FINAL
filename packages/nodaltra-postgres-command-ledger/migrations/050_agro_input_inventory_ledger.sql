@@ -468,6 +468,156 @@ CREATE TRIGGER nodaltra_agro_input_lot_guard
 BEFORE INSERT ON public.nodaltra_agro_input_lots
 FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_lot_guard_insert();
 
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  source_receipt uuid;
+  source_line uuid;
+BEGIN
+  IF TG_TABLE_NAME='nodaltra_goods_receipt_lines' THEN
+    source_receipt:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_id ELSE NEW.receipt_id END;
+    source_line:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_line_id ELSE NEW.receipt_line_id END;
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=COALESCE(NEW.tenant_id,OLD.tenant_id)
+         AND location_id=COALESCE(NEW.location_id,OLD.location_id)
+         AND receipt_id=source_receipt
+         AND receipt_line_id=source_line
+    ) THEN
+      RAISE EXCEPTION 'Agro input receipt line is immutable after lot creation'
+        USING ERRCODE='55000';
+    END IF;
+  ELSIF TG_TABLE_NAME='nodaltra_goods_receipts' THEN
+    source_receipt:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_id ELSE NEW.receipt_id END;
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=COALESCE(NEW.tenant_id,OLD.tenant_id)
+         AND location_id=COALESCE(NEW.location_id,OLD.location_id)
+         AND receipt_id=source_receipt
+    ) THEN
+      RAISE EXCEPTION 'Agro input receipt document is immutable after lot creation'
+        USING ERRCODE='55000';
+    END IF;
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_input_receipt_line_source_immutable
+BEFORE UPDATE OR DELETE ON public.nodaltra_goods_receipt_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation();
+
+CREATE TRIGGER nodaltra_agro_input_receipt_source_immutable
+BEFORE UPDATE OR DELETE ON public.nodaltra_goods_receipts
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_purchase_line_snapshot_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.nodaltra_agro_input_lots
+     WHERE tenant_id=OLD.tenant_id
+       AND location_id=OLD.location_id
+       AND purchase_order_id=OLD.purchase_order_id
+       AND purchase_order_line_id=OLD.line_id
+  ) THEN
+    IF TG_OP='DELETE'
+       OR NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
+       OR NEW.line_id IS DISTINCT FROM OLD.line_id
+       OR NEW.supplier_item_id IS DISTINCT FROM OLD.supplier_item_id
+       OR NEW.sku_snapshot IS DISTINCT FROM OLD.sku_snapshot
+       OR NEW.name_snapshot IS DISTINCT FROM OLD.name_snapshot
+       OR NEW.quantity_ordered IS DISTINCT FROM OLD.quantity_ordered
+       OR NEW.purchase_unit IS DISTINCT FROM OLD.purchase_unit
+       OR NEW.inventory_ingredient_id IS DISTINCT FROM OLD.inventory_ingredient_id
+       OR NEW.inventory_quantity_per_purchase_unit IS DISTINCT FROM OLD.inventory_quantity_per_purchase_unit
+       OR NEW.unit_price_minor IS DISTINCT FROM OLD.unit_price_minor
+       OR NEW.line_total_minor IS DISTINCT FROM OLD.line_total_minor
+       OR NEW.agro_input_item_id IS DISTINCT FROM OLD.agro_input_item_id
+       OR NEW.agro_input_quantity_per_purchase_unit IS DISTINCT FROM OLD.agro_input_quantity_per_purchase_unit
+       OR NEW.agro_input_base_unit_snapshot IS DISTINCT FROM OLD.agro_input_base_unit_snapshot THEN
+      RAISE EXCEPTION 'Agro purchase line valuation and unit snapshot are immutable after receipt lot creation'
+        USING ERRCODE='55000';
+    END IF;
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_input_purchase_line_snapshot_immutable
+BEFORE UPDATE OR DELETE ON public.nodaltra_purchase_order_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_purchase_line_snapshot_guard();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_purchase_header_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.nodaltra_agro_input_lots
+     WHERE tenant_id=OLD.tenant_id
+       AND location_id=OLD.location_id
+       AND purchase_order_id=OLD.purchase_order_id
+  ) AND (
+    TG_OP='DELETE'
+    OR NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
+    OR NEW.supplier_id IS DISTINCT FROM OLD.supplier_id
+    OR NEW.currency IS DISTINCT FROM OLD.currency
+  ) THEN
+    RAISE EXCEPTION 'Agro purchase supplier and currency are immutable after input lot receipt'
+      USING ERRCODE='55000';
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_input_purchase_header_immutable
+BEFORE UPDATE OR DELETE ON public.nodaltra_purchase_orders
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_purchase_header_guard();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_item_semantic_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF (
+    NEW.input_category IS DISTINCT FROM OLD.input_category
+    OR NEW.domain IS DISTINCT FROM OLD.domain
+    OR NEW.base_unit IS DISTINCT FROM OLD.base_unit
+  ) AND EXISTS (
+    SELECT 1
+      FROM public.nodaltra_agro_input_lots
+     WHERE tenant_id=OLD.tenant_id
+       AND location_id=OLD.location_id
+       AND input_item_id=OLD.input_item_id
+  ) THEN
+    RAISE EXCEPTION 'Agro input category, domain and base unit are immutable after first receipt'
+      USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_input_item_semantic_immutable
+BEFORE UPDATE OF input_category,domain,base_unit
+ON public.nodaltra_agro_input_items
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_input_item_semantic_guard();
+
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_input_reject_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -1048,6 +1198,10 @@ REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM P
 REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_input_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_receipt_line_inspection_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_line_snapshot_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_header_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_item_semantic_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated;
 
