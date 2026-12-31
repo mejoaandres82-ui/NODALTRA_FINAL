@@ -211,12 +211,12 @@ BEGIN
 
   IF (p_source_ref='nasa_power_daily' AND (
         pathway_id <> 'crop_water_demand'
-        OR p_observation->>'temporalKind' <> 'modelled'
+        OR p_observation->>'temporalKind' IS DISTINCT FROM 'modelled'
         OR p_observation->>'validAt' IS NULL
       ))
     OR (p_source_ref='met_norway_locationforecast' AND (
         pathway_id <> 'meteorological_forecast_monitoring'
-        OR p_observation->>'temporalKind' <> 'forecast'
+        OR p_observation->>'temporalKind' IS DISTINCT FROM 'forecast'
         OR p_observation->>'validAt' IS NULL
       )) THEN
     RAISE EXCEPTION 'Weather temporal kind does not match the registered provider'
@@ -299,10 +299,10 @@ BEGIN
       OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('weather_site:' || (site->>'siteId')))
       OR (p_source_ref='nasa_power_daily' AND (
         metric_classification NOT IN ('modelled','derived')
-        OR metric_id='maize_reference_et0_mm_day' AND metric_classification<>'derived'
-        OR metric_id<>'maize_reference_et0_mm_day' AND metric_classification<>'modelled'
+        OR metric_id='maize_reference_et0_mm_day' AND metric_classification IS DISTINCT FROM 'derived'
+        OR metric_id<>'maize_reference_et0_mm_day' AND metric_classification IS DISTINCT FROM 'modelled'
       ))
-      OR (p_source_ref='met_norway_locationforecast' AND metric_classification<>'forecast') THEN
+      OR (p_source_ref='met_norway_locationforecast' AND metric_classification IS DISTINCT FROM 'forecast') THEN
       RAISE EXCEPTION 'Weather metric is outside the provider value, unit, source or temporal allowlist'
         USING ERRCODE='22023';
     END IF;
@@ -400,7 +400,7 @@ DECLARE
 BEGIN
   IF p_tenant_id IS NULL OR p_location_id IS NULL OR p_baseline_id IS NULL
     OR p_baseline_version IS NULL OR p_site_id IS NULL
-    OR p_provider_id NOT IN ('nasa_power_daily','met_norway_locationforecast') THEN
+    OR p_provider_id IS NULL OR p_provider_id NOT IN ('nasa_power_daily','met_norway_locationforecast') THEN
     RAISE EXCEPTION 'Invalid weather source claim scope' USING ERRCODE='22023';
   END IF;
 
