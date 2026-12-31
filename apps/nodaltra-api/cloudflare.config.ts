@@ -42,7 +42,7 @@ export default defineConfig(({ mode, isPreview }) => {
     worker: defineWorker({
       name: target.workerName,
       entrypoint: "./src/index.mjs",
-      triggers: requiresRuntimeBindings ? [
+      triggers: productionOnly ? [
         // Non-hour-boundary execution respects MET Norway's global cadence and cache guidance.
         triggers.scheduled({ schedule: "17 */6 * * *" })
       ] : [],
