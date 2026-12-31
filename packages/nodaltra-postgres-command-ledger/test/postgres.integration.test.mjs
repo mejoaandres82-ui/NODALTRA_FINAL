@@ -1550,6 +1550,16 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "INSERT INTO public.nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,idempotency_key,created_by,submitted_at) VALUES('tenant-a','location-a',$1,$2,'PO-AGRO-INPUT-001','submitted','MXN',150000,0,150000,'integration:agro-input:po:001',$3,now())",
       [agroPurchaseOrderId,agroSupplierId,userA]
     );
+    await admin.query("SAVEPOINT agro_input_generic_route_rejected");
+    await assert.rejects(
+      () => admin.query(
+        "INSERT INTO public.nodaltra_purchase_order_lines(tenant_id,location_id,purchase_order_id,line_id,line_number,supplier_item_id,sku_snapshot,name_snapshot,quantity_ordered,purchase_unit,inventory_ingredient_id,inventory_quantity_per_purchase_unit,unit_price_minor,line_total_minor) VALUES('tenant-a','location-a',$1,'59000000-0000-4000-8000-000000000002',2,$2,'ALF-25','Alfalfa genérica',1,'sack',NULL,25,50000,50000)",
+        [agroPurchaseOrderId,agroSupplierItemId]
+      ),
+      error=>error.code==='23514' && /Agro-linked supplier SKU/.test(error.message)
+    );
+    await admin.query("ROLLBACK TO SAVEPOINT agro_input_generic_route_rejected");
+    await admin.query("RELEASE SAVEPOINT agro_input_generic_route_rejected");
     await admin.query(
       "INSERT INTO public.nodaltra_purchase_order_lines(tenant_id,location_id,purchase_order_id,line_id,line_number,supplier_item_id,sku_snapshot,name_snapshot,quantity_ordered,purchase_unit,inventory_ingredient_id,inventory_quantity_per_purchase_unit,unit_price_minor,line_total_minor,agro_input_item_id,agro_input_quantity_per_purchase_unit,agro_input_base_unit_snapshot) VALUES('tenant-a','location-a',$1,$2,1,$3,'ALF-25','Alfalfa en paca de 25 kg',3,'sack',NULL,25,50000,150000,$4,25,'kg')",
       [agroPurchaseOrderId,agroPurchaseLineId,agroSupplierItemId,agroInputItemId]
