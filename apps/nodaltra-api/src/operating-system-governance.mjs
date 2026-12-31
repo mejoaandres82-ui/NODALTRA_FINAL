@@ -15,6 +15,7 @@ import {
   evaluateMaizeProductionPathway,
   evaluateBovineProductionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
+import { ingestWeatherTarget } from "./weather-ingestion.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
@@ -354,6 +355,65 @@ api.get("/baselines/:baselineId/readiness", context => withScope(context, "opera
   } = readiness;
   return context.json({ ok: true, readiness: publicReadiness });
 }));
+
+/** Owner-only on-demand sync; the SQL capability rechecks the latest consent before every append. */
+api.post("/baselines/:baselineId/weather-ingestion", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const baselineId = routeId(context.req.param("baselineId"));
+  const targets = await withScope(
+    context,
+    "operating_system.monitoring.write",
+    async (client, authorization, user) => {
+      const latest = await latestBaseline(
+        client, authorization.tenantId, authorization.locationId, baselineId
+      );
+      if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+      const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+      if (baseline.ownerActorId !== user.userId) {
+        throw new AuthorizationError("WEATHER_OWNER_ONLY", "Solo el propietario registrado puede solicitar la sincronización meteorológica.", 403);
+      }
+      if (!["approved", "monitoring"].includes(baseline.status)
+        || baseline.monitoringConsent.status !== "granted") {
+        fail("MONITORING_NOT_AUTHORIZED", "La sincronización requiere baseline aprobado y consentimiento vigente.", 403);
+      }
+      if (!Array.isArray(baseline.weatherSites) || baseline.weatherSites.length === 0) {
+        fail("WEATHER_SITE_NOT_CONFIGURED", "Registra y confirma primero un sitio meteorológico y la divulgación de coordenadas.", 409);
+      }
+      return baseline.weatherSites.map(weatherSite => ({
+        tenantId: authorization.tenantId,
+        locationId: authorization.locationId,
+        baselineId,
+        baselineVersion: Number(latest.version),
+        ownerActorId: user.userId,
+        weatherSite,
+        validationBaseline: baseline,
+        lastNasaIngestedAt: null,
+        lastMetIngestedAt: null
+      }));
+    }
+  );
+
+  const pool = createPgPool(env);
+  const results = [];
+  for (const target of targets) {
+    results.push(await ingestWeatherTarget(target, {
+      pool,
+      userAgent: env.MET_NORWAY_USER_AGENT
+    }));
+  }
+  return context.json({
+    ok: true,
+    baselineId,
+    targetCount: targets.length,
+    insertedCount: results.reduce((sum, item) => sum + item.inserted, 0),
+    duplicateCount: results.reduce((sum, item) => sum + item.duplicates, 0),
+    results,
+    execution: "owner_requested_read_only_weather_ingestion",
+    predictionsEnabled: false,
+    executableActions: []
+  });
+});
 
 /** Deterministic read-only analysis over already persisted, owner-authorized observations. */
 api.get("/baselines/:baselineId/production-analysis", context => withScope(
