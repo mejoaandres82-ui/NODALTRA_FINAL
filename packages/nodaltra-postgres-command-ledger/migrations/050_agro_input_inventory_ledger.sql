@@ -87,7 +87,7 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD COLUMN IF NOT EXISTS manufactured_on date,
   ADD COLUMN IF NOT EXISTS expires_on date,
   ADD COLUMN IF NOT EXISTS storage_area text,
-  ADD COLUMN IF NOT EXISTS inspection_status text NOT NULL DEFAULT 'accepted',
+  ADD COLUMN IF NOT EXISTS inspection_status text NOT NULL DEFAULT 'quarantined',
   ADD COLUMN IF NOT EXISTS certificate_reference text;
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
@@ -96,7 +96,9 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_dates_check
-  CHECK (expires_on IS NULL OR manufactured_on IS NULL OR expires_on>=manufactured_on);
+  CHECK (expires_on IS NULL OR manufactured_on IS NULL OR expires_on>=manufactured_on),
+  CHECK (inspection_status<>'rejected' OR accepted_quantity=0),
+  CHECK (inspection_status='rejected' OR accepted_quantity>0)
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_lot_ref_check
