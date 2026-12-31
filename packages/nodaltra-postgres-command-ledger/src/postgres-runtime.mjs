@@ -296,6 +296,16 @@ export async function runMigrations(pool, { appRole = null } = {}) {
      await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
      await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     } else if (appendOnlyTables.has(row.tablename)) {
+     const columns = await client.query(
+      'SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum',
+      [table]
+     );
+     for (const column of columns.rows) {
+      const columnName = quoteIdent(column.attname);
+      for (const privilege of ['SELECT','INSERT','UPDATE','REFERENCES']) {
+       await client.query('REVOKE ' + privilege + ' (' + columnName + ') ON TABLE ' + table + ' FROM ' + role);
+      }
+     }
      await client.query('REVOKE ALL ON TABLE ' + table + ' FROM ' + role);
      await client.query('GRANT SELECT,INSERT ON TABLE ' + table + ' TO ' + role);
     } else {
