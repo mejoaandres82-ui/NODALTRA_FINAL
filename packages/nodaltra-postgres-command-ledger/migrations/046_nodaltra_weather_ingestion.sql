@@ -189,7 +189,6 @@ BEGIN
   pathway_id := p_observation->>'pathwayId';
   IF system_id <> 'nodaltra_public_meteorology'
     OR p_observation->>'tenantId' IS DISTINCT FROM p_tenant_id
-    OR p_observation->>'locationId' IS DISTINCT FROM p_location_id
     OR p_observation->>'baselineId' IS DISTINCT FROM p_baseline_id
     OR (p_observation->>'baselineVersion')::integer IS DISTINCT FROM p_baseline_version
     OR p_observation->>'sourceRef' IS DISTINCT FROM p_source_ref
