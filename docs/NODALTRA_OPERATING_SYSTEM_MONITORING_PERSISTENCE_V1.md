@@ -56,7 +56,7 @@ Outcome-review submission requires `expectedBaselineVersion`, at least one `outc
 
 - **Owner:** baseline read/manage, monitoring read/write, outcome review.
 - **Manager:** baseline read, monitoring read/write; cannot approve the baseline or confirm owner outcome.
-- **Operator:** monitoring read only.
+- **Operator:** baseline read and monitoring read only; no baseline management, observation writes or owner review.
 - **Viewer:** no operating-system governance permission by default.
 
 The same permission codes are attached during the platform bootstrap for new organizations. Migration 044 also adds them to existing owner/manager/operator role records where those roles already exist.
@@ -83,3 +83,13 @@ Observations can be recorded through the authenticated API, but the connector/co
 The API CI verifies Hono module syntax, edge mutation rate limiting, authenticated route boundaries, Worker build and package tests. The PostgreSQL integration suite exercises migration 044, table RLS/FORCE RLS, scoped owner writes, tenant/location isolation, runtime-role privilege limits and append-only mutation rejection. The intelligence contracts suite verifies real NODALTRA prefixed organization/location identifiers as well as UUID actor identities.
 
 A successful CI result validates these repository checks. It does not mean migration 044 has been applied to the hosted database or that production has been deployed.
+
+## Owner and operations console
+
+The authenticated application includes a dedicated **Mi operación** workspace. It renders only when the selected membership has baseline-read or monitoring-read permission.
+
+- The owner can create a process baseline, review it, explicitly approve and consent, submit a human outcome review, or suspend/revoke monitoring. Each command is checked again by the API against the active membership, scope and owner actor.
+- The manager can read the declared systems and record manual observations but cannot approve/revoke the baseline or attest owner outcomes.
+- The operator can view baselines, readiness and observation history; it receives no write or approval controls.
+- Each baseline maps one primary operating process, one existing system and one metric/control at a time. A different process gets a separate baseline ID, so its metrics and evidence are not mixed. Later versions can expand the mapping contract without silently overwriting old evidence.
+- The initial observation workflow is explicitly manual and marked `declared`. It does not claim a live integration, sensor feed or automated collection.
