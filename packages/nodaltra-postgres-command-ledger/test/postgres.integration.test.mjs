@@ -118,7 +118,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
       [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_operating_system_baselines','nodaltra_operational_monitoring_observations','nodaltra_operating_outcome_assessments']]
     );
-    assert.equal(fieldRls.rowCount,4,'Acompana and producer evidence tables exist');
+    assert.equal(fieldRls.rowCount,7,'Acompana, producer evidence and operating-system monitoring tables exist');
     for(const row of fieldRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
