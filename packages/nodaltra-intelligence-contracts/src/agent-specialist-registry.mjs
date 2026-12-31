@@ -76,7 +76,7 @@ const profiles = [
         monitoredVariables: ["maize_grain_mass_kg", "maize_harvest_sample_area_m2", "maize_grain_moisture_pct"]
       }
     ],
-    decisionOutputs: ["cycle_deviation_alert", "yield_range_scenario", "harvest_window_assessment", "loss_alert", "input_variance_report"],
+    decisionOutputs: ["measured_phenological_stage", "sampled_stand_density", "sampled_grain_yield_at_14pct", "standard_crop_et_demand", "input_variance_report"],
     humanApprovalRequiredFor: ["changing a production plan", "purchasing or applying inputs", "harvest commitments", "sale or delivery commitments"],
     toolMappings: [],
     boundaries: {
@@ -125,7 +125,7 @@ const profiles = [
         monitoredVariables: ["lot_head_count", "lot_live_weight_kg", "origin_reference", "movement_event_status", "quality_status"]
       }
     ],
-    decisionOutputs: ["cycle_variance_alert", "feed_efficiency_trend", "weight_range_summary", "lot_availability_context", "missing_record_alert"],
+    decisionOutputs: ["measured_average_daily_gain", "dry_matter_intake_per_head_day", "feed_to_gain_ratio", "mortality_per_1000_animal_days", "lot_availability_context", "missing_record_alert"],
     humanApprovalRequiredFor: ["veterinary diagnosis or treatment", "medication or withdrawal-period decisions", "animal movement authorization", "purchase, sale or transport commitments"],
     toolMappings: [],
     boundaries: {
