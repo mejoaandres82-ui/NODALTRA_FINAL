@@ -308,7 +308,7 @@ const profiles = [
     grantable: false,
     intendedRoles: ["supplier", "seller", "producer", "service_provider"],
     requiredSystemTypes: ["nodaltra_native", "inventory", "erp", "spreadsheet"],
-    requiredDataClasses: ["inventory_availability", "commercial_quote", "logistics_capacity", "delivery_status"],
+    requiredDataClasses: ["inventory_availability", "commercial_quote", "logistics_capacity", "delivery_status", "product_specification"],
     purposeCodes: ["availability_monitoring", "supplier_performance"],
     processes: [
       {
