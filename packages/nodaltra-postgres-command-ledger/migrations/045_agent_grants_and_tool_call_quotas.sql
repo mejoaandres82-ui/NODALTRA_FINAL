@@ -344,9 +344,10 @@ BEGIN
       WHERE NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements(baseline_snapshot->'systems') AS configured(system)
         WHERE configured.system->>'systemId'=requested.value
+          AND configured.system->>'accessMode'='read_only'
       )
     ) THEN
-      RAISE EXCEPTION 'Agent grant references a system outside the approved baseline'
+      RAISE EXCEPTION 'Agent grant requires an explicitly read-only system in the approved baseline'
         USING ERRCODE='23514';
     END IF;
   
@@ -370,12 +371,62 @@ BEGIN
     IF EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,dataClasses}') AS requested(value)
       WHERE NOT (COALESCE(baseline_snapshot #> '{dataPolicy,permittedDataClasses}','[]'::jsonb) @> jsonb_build_array(requested.value))
+         OR NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(baseline_snapshot->'systems') AS configured(system)
+           WHERE configured.system->>'systemId' IN (
+             SELECT jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}')
+           )
+             AND COALESCE(configured.system->'dataClasses','[]'::jsonb) @> jsonb_build_array(requested.value)
+         )
+         OR NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(baseline_snapshot->'pathways') AS configured(pathway)
+           WHERE configured.pathway->>'pathwayId' IN (
+             SELECT jsonb_array_elements_text(NEW.grant_json #> '{scope,pathwayIds}')
+           )
+             AND COALESCE(configured.pathway->'dataClasses','[]'::jsonb) @> jsonb_build_array(requested.value)
+             AND EXISTS (
+               SELECT 1 FROM jsonb_array_elements_text(configured.pathway->'systemRefs') AS system_ref(value)
+               WHERE system_ref.value IN (
+                 SELECT jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}')
+               )
+             )
+         )
     ) OR EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json->'purposeCodes') AS requested(value)
       WHERE NOT (COALESCE(baseline_snapshot #> '{dataPolicy,permittedPurposes}','[]'::jsonb) @> jsonb_build_array(requested.value))
          OR NOT (COALESCE(baseline_snapshot #> '{monitoringConsent,purposeCodes}','[]'::jsonb) @> jsonb_build_array(requested.value))
     ) THEN
-      RAISE EXCEPTION 'Agent grant exceeds the owner-approved purpose or data class policy'
+      RAISE EXCEPTION 'Agent grant exceeds the owner-approved system, pathway, purpose or data class policy'
+        USING ERRCODE='23514';
+    END IF;
+
+    IF jsonb_typeof(NEW.grant_json->'actionGrants') IS DISTINCT FROM 'array'
+      OR jsonb_array_length(NEW.grant_json->'actionGrants')=0
+      OR EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(NEW.grant_json->'actionGrants') AS delegated(item)
+        WHERE delegated.item->>'actionLevel' IN ('L4','L5')
+          OR delegated.item->>'toolCode' IS NULL
+          OR NOT (COALESCE(NEW.grant_json->'toolCodes','[]'::jsonb) @> jsonb_build_array(delegated.item->>'toolCode'))
+          OR NOT (COALESCE(NEW.grant_json->'allowedActionLevels','[]'::jsonb) @> jsonb_build_array(delegated.item->>'actionLevel'))
+          OR NOT (COALESCE(NEW.grant_json->'purposeCodes','[]'::jsonb) @> jsonb_build_array(delegated.item->>'purposeCode'))
+          OR NOT (COALESCE(NEW.grant_json #> '{scope,resourceTypes}','[]'::jsonb) @> COALESCE(delegated.item->'resourceTypes','[]'::jsonb))
+      )
+      OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json->'allowedActionLevels') AS level(value)
+        WHERE level.value IN ('L4','L5')
+      )
+      OR (EXISTS (
+        SELECT 1 FROM jsonb_array_elements(NEW.grant_json->'actionGrants') AS delegated(item)
+        WHERE delegated.item->>'actionLevel'='L3'
+      ) AND jsonb_array_length(COALESCE(NEW.grant_json->'requiredHumanRoles','[]'::jsonb))=0)
+      OR NEW.grant_json #>> '{sharingPolicy,crossTenantAccess}' IS DISTINCT FROM 'false'
+      OR NEW.grant_json #>> '{sharingPolicy,externalDisclosure}' IS DISTINCT FROM 'false'
+      OR NEW.grant_json #>> '{sharingPolicy,modelTraining}' IS DISTINCT FROM 'false'
+    THEN
+      RAISE EXCEPTION 'Agent grant contains an invalid delegated action, missing human role, or expanded data boundary'
         USING ERRCODE='23514';
     END IF;
   
