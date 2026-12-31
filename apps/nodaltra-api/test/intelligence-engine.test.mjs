@@ -590,7 +590,7 @@ function productionBaselineFixture() {
   const livestock = blueprints.livestock_operations;
   const systems = [
     { ...crop.system },
-    ...(crop.supportingSystems || []).map(system => ({ ...system })),
+    ...(crop.supportingSystems || []).map(system => ({ ...system, connectionStatus: "connected" })),
     { ...livestock.system }
   ];
   const pathways = [
@@ -609,6 +609,17 @@ function productionBaselineFixture() {
     businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production","livestock_production"]},
     systems,
     pathways,
+    weatherSites:[{
+      siteId:"qro_maize_field",
+      displayName:"Parcela de maíz — Querétaro",
+      latitude:20.5888,
+      longitude:-100.3899,
+      elevationMeters:1820,
+      providerIds:["nasa_power_daily","met_norway_locationforecast"],
+      externalDisclosureAcknowledged:true,
+      confirmedByActorId:ACTOR,
+      confirmedAt:"2026-12-01T11:30:00Z"
+    }],
     monitoringPolicy:{
       minimumObservationWindowDays:7,
       minimumObservationsPerCriticalPathway:2,
