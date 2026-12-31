@@ -39,6 +39,136 @@ function routeId(value) {
   return value;
 }
 function nowIso() { return new Date().toISOString(); }
+async function sha256Hex(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,"0")).join("");
+}
+
+const CSV_MAX_BYTES = 32 * 1024;
+const CSV_MAX_ROWS = 100;
+const CSV_MAX_COLUMNS = 50;
+
+export function parseOperatingCsv(input, delimiterName = "comma") {
+  if (typeof input !== "string" || !input.length) {
+    throw new HttpInputError("CSV_CONTENT_REQUIRED", "Selecciona un CSV con encabezados y al menos un registro.", 400);
+  }
+  if (new TextEncoder().encode(input).byteLength > CSV_MAX_BYTES) {
+    throw new HttpInputError("CSV_TOO_LARGE", "El CSV supera el límite de 32 KiB.", 413);
+  }
+  const delimiter = ({ comma: ",", semicolon: ";", tab: "\t" })[delimiterName];
+  if (!delimiter) throw new HttpInputError("CSV_DELIMITER_INVALID", "El separador del CSV no es válido.", 400);
+  const source = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  let closedQuote = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quoted) {
+      if (character === '"') {
+        if (source[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          quoted = false;
+          closedQuote = true;
+        }
+      } else {
+        field += character;
+      }
+      continue;
+    }
+    if (closedQuote && character !== delimiter && character !== "\r" && character !== "\n" && character !== " " && character !== "\t") {
+      throw new HttpInputError("CSV_QUOTE_INVALID", "El CSV contiene texto después de cerrar un campo entre comillas.", 400);
+    }
+    if (character === delimiter) {
+      row.push(field.trim());
+      field = "";
+      closedQuote = false;
+      continue;
+    }
+    if (character === "\r" || character === "\n") {
+      if (character === "\r" && source[index + 1] === "\n") index += 1;
+      row.push(field.trim());
+      if (row.some(cell => cell !== "")) rows.push(row);
+      row = [];
+      field = "";
+      closedQuote = false;
+      if (rows.length > CSV_MAX_ROWS + 1) {
+        throw new HttpInputError("CSV_ROW_LIMIT", "El CSV admite hasta 100 registros más el encabezado.", 413);
+      }
+      continue;
+    }
+    if (character === '"') {
+      if (field.length || closedQuote) {
+        throw new HttpInputError("CSV_QUOTE_INVALID", "Las comillas deben delimitar el campo completo.", 400);
+      }
+      quoted = true;
+      continue;
+    }
+    if (closedQuote && character === " ") continue;
+    field += character;
+  }
+  if (quoted) throw new HttpInputError("CSV_QUOTE_UNCLOSED", "El CSV contiene un campo con comillas sin cerrar.", 400);
+  row.push(field.trim());
+  if (row.some(cell => cell !== "")) rows.push(row);
+  if (rows.length < 2) throw new HttpInputError("CSV_ROWS_REQUIRED", "El CSV necesita encabezados y al menos un registro.", 400);
+
+  const headers = rows.shift().map(value => value.trim());
+  if (!headers.length || headers.length > CSV_MAX_COLUMNS || headers.some(value => !value)) {
+    throw new HttpInputError("CSV_HEADERS_INVALID", "El CSV necesita entre 1 y 50 encabezados no vacíos.", 400);
+  }
+  if (new Set(headers.map(value => value.toLocaleLowerCase("es-MX"))).size !== headers.length) {
+    throw new HttpInputError("CSV_HEADERS_DUPLICATE", "El CSV tiene encabezados repetidos. Renómbralos antes de importar.", 400);
+  }
+  const records = rows.filter(record => record.some(value => value !== ""));
+  if (!records.length || records.length > CSV_MAX_ROWS) {
+    throw new HttpInputError("CSV_ROW_LIMIT", "El CSV necesita entre 1 y 100 registros no vacíos.", 413);
+  }
+  for (let index = 0; index < records.length; index += 1) {
+    if (records[index].length !== headers.length) {
+      throw new HttpInputError("CSV_COLUMN_COUNT_MISMATCH", "La fila " + (index + 2) + " no tiene el mismo número de columnas que el encabezado.", 400);
+    }
+  }
+  return { headers, records };
+}
+
+export function parseOperatingCsvDate(value, rowNumber = 1) {
+  const raw = String(value || "").trim();
+  const dateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(raw);
+  const normalized = dateOnly ? raw + "T00:00:00.000Z" : raw;
+  const datePart = normalized.slice(0,10);
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(datePart);
+  if (!match || !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(normalized) || !Number.isFinite(Date.parse(normalized))) {
+    throw new HttpInputError("CSV_TIMESTAMP_INVALID", "La fecha de la fila " + rowNumber + " debe ser ISO 8601 con zona horaria o YYYY-MM-DD.", 400);
+  }
+  const [year,month,day] = match.slice(1).map(Number);
+  const candidate = new Date(Date.UTC(year,month-1,day));
+  if (year < 100 || candidate.getUTCFullYear()!==year || candidate.getUTCMonth()!==month-1 || candidate.getUTCDate()!==day) {
+    throw new HttpInputError("CSV_TIMESTAMP_INVALID", "La fecha de la fila " + rowNumber + " no existe en el calendario.", 400);
+  }
+  return new Date(normalized).toISOString();
+}
+
+function parseCsvMetric(value, decimalSeparator, metricId, rowNumber) {
+  let normalized = String(value ?? "").trim().replace(/\u00a0/g, "");
+  if (!normalized) throw new HttpInputError("CSV_METRIC_EMPTY", "Falta el valor de " + metricId + " en la fila " + rowNumber + ".", 400);
+  if (decimalSeparator === "comma") {
+    if (normalized.includes(".")) throw new HttpInputError("CSV_DECIMAL_AMBIGUOUS", "El valor " + metricId + " mezcla separadores decimales y de miles en la fila " + rowNumber + ".", 400);
+    normalized = normalized.replace(",", ".");
+  } else if (decimalSeparator !== "dot") {
+    throw new HttpInputError("CSV_DECIMAL_INVALID", "El separador decimal no es válido.", 400);
+  }
+  if (!/^-?(?:\d+|\d*\.\d+)$/.test(normalized)) {
+    throw new HttpInputError("CSV_METRIC_NOT_NUMERIC", "El valor de " + metricId + " en la fila " + rowNumber + " no es numérico. No uses separadores de miles.", 400);
+  }
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) throw new HttpInputError("CSV_METRIC_NOT_FINITE", "El valor de " + metricId + " no es finito.", 400);
+  return parsed;
+}
 
 async function withScope(context, permission, handler) {
   const env = context.env || {};
@@ -92,7 +222,7 @@ async function insertBaseline(client, authorization, user, baseline) {
   return saved.rows[0].baseline;
 }
 
-api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
+api.get("/baselines", context => withScope(context, "operating_system.monitoring.read", async (client, authorization) => {
   const result = await client.query(
     "SELECT DISTINCT ON (baseline_id) baseline_json AS baseline" +
     " FROM " + BASELINE_TABLE +
@@ -303,6 +433,148 @@ api.post("/baselines/:baselineId/observations", async context => {
   });
 });
 
+
+/**
+ * Bounded, read-only spreadsheet import. The raw CSV is processed in memory
+ * and discarded; only normalized observations and a SHA-256 source reference
+ * are persisted. Re-importing the exact file is idempotently rejected.
+ */
+api.post("/baselines/:baselineId/imports/csv", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const body = ensureObject(await readJson(context, 72 * 1024), "CSV import");
+  exactKeys(body, [
+    "expectedBaselineVersion","fileName","csvText","delimiter","decimalSeparator",
+    "systemId","pathwayId","sourceRef","observedAtColumn","metricColumns"
+  ], "CSV import");
+  if (!Number.isSafeInteger(body.expectedBaselineVersion) || body.expectedBaselineVersion < 1) {
+    fail("BASELINE_REVISION_REQUIRED", "Indica la versión aprobada exacta para esta importación.");
+  }
+  if (typeof body.fileName !== "string" || !body.fileName.trim() || body.fileName.length > 120 || /[\u0000-\u001f]/.test(body.fileName)) {
+    fail("CSV_FILE_NAME_INVALID", "El nombre del archivo no es válido.");
+  }
+  if (typeof body.csvText !== "string" || body.csvText.length > CSV_MAX_BYTES) {
+    fail("CSV_TOO_LARGE", "El CSV supera el límite permitido.", 413);
+  }
+  if (!Array.isArray(body.metricColumns) || body.metricColumns.length < 1 || body.metricColumns.length > 50) {
+    fail("CSV_METRIC_MAPPING_REQUIRED", "Mapea al menos una columna numérica a una métrica del baseline.");
+  }
+  const parsed = parseContract(() => parseOperatingCsv(body.csvText, body.delimiter));
+  const headerIndex = new Map(parsed.headers.map((name,index)=>[name,index]));
+  if (typeof body.observedAtColumn !== "string" || !headerIndex.has(body.observedAtColumn)) {
+    fail("CSV_TIMESTAMP_COLUMN_REQUIRED", "Selecciona la columna de fecha/periodo que existe en el archivo.");
+  }
+  const mappings = body.metricColumns.map((mapping,index)=>{
+    ensureObject(mapping,"metricColumns["+index+"]");
+    exactKeys(mapping,["metricId","columnName"],"metricColumns["+index+"]");
+    if (typeof mapping.metricId!=="string" || !CODE.test(mapping.metricId)
+      || typeof mapping.columnName!=="string" || !headerIndex.has(mapping.columnName)) {
+      fail("CSV_METRIC_MAPPING_INVALID","Una métrica o una columna de origen no existe en el baseline/archivo.");
+    }
+    return { metricId:mapping.metricId,columnName:mapping.columnName,columnIndex:headerIndex.get(mapping.columnName) };
+  });
+  if (new Set(mappings.map(item=>item.metricId)).size!==mappings.length
+    || new Set(mappings.map(item=>item.columnName)).size!==mappings.length) {
+    fail("CSV_METRIC_MAPPING_DUPLICATE","Cada métrica y columna CSV solo puede mapearse una vez.");
+  }
+
+  const baselineId = routeId(context.req.param("baselineId"));
+  return withScope(context, "operating_system.monitoring.write", async (client, authorization, user) => {
+    const latest = await latestBaseline(client,authorization.tenantId,authorization.locationId,baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND","No existe ese baseline en esta organización y sucursal.",404);
+    const baseline = latest.baselineJson;
+    if (Number(latest.version)!==body.expectedBaselineVersion) {
+      fail("BASELINE_VERSION_CONFLICT","El baseline cambió desde que abriste la importación.",409);
+    }
+    if (!["approved","monitoring"].includes(baseline.status) || baseline.monitoringConsent.status!=="granted") {
+      fail("MONITORING_NOT_AUTHORIZED","El propietario debe aprobar el baseline y consentir el monitoreo antes de importar.",403);
+    }
+    const system = baseline.systems.find(item=>item.systemId===body.systemId);
+    if (!system || system.integrationMode!=="file_ingest" || system.accessMode!=="read_only"
+      || !["owner_confirmed","connected","degraded"].includes(system.connectionStatus)) {
+      fail("CSV_SYSTEM_NOT_ELIGIBLE","La importación CSV requiere un sistema tipo hoja de cálculo confirmado y de solo lectura.");
+    }
+    if (!system.sourceRefs.includes(body.sourceRef)) {
+      fail("CSV_SOURCE_NOT_REGISTERED","La fuente indicada no está registrada en el sistema del baseline.");
+    }
+    const pathway = baseline.pathways.find(item=>item.pathwayId===body.pathwayId);
+    if (!pathway || !pathway.systemRefs.includes(system.systemId)) {
+      fail("CSV_PATHWAY_SYSTEM_MISMATCH","La ruta operativa no está vinculada al sistema seleccionado.");
+    }
+    const mappedMetrics = mappings.map(mapping=>{
+      const definition=pathway.metrics.find(metric=>metric.metricId===mapping.metricId);
+      if (!definition) fail("CSV_METRIC_OUTSIDE_PATHWAY","La métrica "+mapping.metricId+" no pertenece a la ruta operativa seleccionada.");
+      return {...mapping,unit:definition.unit};
+    });
+    const sourceHash=await sha256Hex(body.csvText);
+    const importIdentity=await sha256Hex([
+      sourceHash,authorization.tenantId,authorization.locationId,baselineId,
+      String(latest.version),system.systemId,pathway.pathwayId,body.sourceRef
+    ].join("|"));
+    const recordedAt=nowIso();
+    const observations=[];
+    for(let index=0;index<parsed.records.length;index+=1){
+      const row=parsed.records[index];
+      const rowNumber=index+2;
+      const observedAt=parseContract(()=>parseOperatingCsvDate(row[headerIndex.get(body.observedAtColumn)],rowNumber));
+      const metrics=mappedMetrics.map(mapping=>({
+        metricId:mapping.metricId,
+        value:parseContract(()=>parseCsvMetric(row[mapping.columnIndex],body.decimalSeparator,mapping.metricId,rowNumber)),
+        unit:mapping.unit,
+        classification:"documented",
+        observedAt,
+        evidenceRefs:["csv_sha256:"+sourceHash+":row:"+rowNumber]
+      }));
+      const completenessPercent=Math.round((metrics.length/Math.max(1,pathway.metrics.length))*10000)/100;
+      const observation={
+        schemaVersion:1,
+        observationId:"csv_"+importIdentity.slice(0,16)+"_"+String(index+1).padStart(3,"0"),
+        baselineId,
+        baselineVersion:Number(latest.version),
+        tenantId:authorization.tenantId,
+        systemId:system.systemId,
+        pathwayId:pathway.pathwayId,
+        sourceRef:body.sourceRef,
+        observedAt,
+        recordedAt,
+        healthStatus:completenessPercent>=baseline.monitoringPolicy.minimumDataCompletenessPercent
+          ?"healthy":"degraded",
+        dataCompletenessPercent:completenessPercent,
+        sourceAvailabilityPercent:100,
+        metrics,
+        anomalies:[],
+        evidenceRefs:["csv_sha256:"+sourceHash,"csv_record:"+String(index+1)]
+      };
+      observations.push(parseContract(()=>validateOperationalMonitoringObservation(observation,baseline)));
+    }
+
+    for(const observation of observations){
+      const inserted=await client.query(
+        "INSERT INTO "+OBSERVATION_TABLE+
+        " (tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by)"+
+        " VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)"+
+        " ON CONFLICT (tenant_id,location_id,observation_id) DO NOTHING RETURNING observation_id",
+        [authorization.tenantId,authorization.locationId,observation.observationId,baselineId,
+          observation.baselineVersion,observation.systemId,observation.pathwayId,
+          observation.observedAt,observation.recordedAt,JSON.stringify(observation),user.userId]
+      );
+      if(!inserted.rowCount) fail("CSV_ALREADY_IMPORTED","Este archivo ya se importó a esta versión, sistema y ruta. La importación se revirtió sin duplicar registros.",409);
+    }
+    return context.json({
+      ok:true,
+      importMode:"read_only",
+      rawFileStored:false,
+      fileFingerprint:sourceHash,
+      fileName:body.fileName.trim(),
+      importedCount:observations.length,
+      baselineId,
+      baselineVersion:Number(latest.version),
+      sourceRef:body.sourceRef,
+      observationIds:observations.map(item=>item.observationId)
+    },201);
+  });
+});
+
 api.get("/baselines/:baselineId/readiness", context => withScope(context, "operating_system.monitoring.read", async (client, authorization) => {
   const baselineId = routeId(context.req.param("baselineId"));
   const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
@@ -318,10 +590,17 @@ api.get("/baselines/:baselineId/readiness", context => withScope(context, "opera
     [authorization.tenantId,authorization.locationId,baselineId,Number(latest.version)]
   );
   const evidence = previousAssessment.rows[0];
+  const storedOwnerReview = evidence?.ownerReview || null;
+  const ownerOutcomeReview = storedOwnerReview ? {
+    actorId: storedOwnerReview.actorId,
+    decision: storedOwnerReview.decision,
+    reviewedAt: storedOwnerReview.reviewedAt,
+    evidenceRefs: storedOwnerReview.evidenceRefs
+  } : null;
   const readiness = parseContract(() => evaluateOperatingTrustReadiness({
     baseline, observations,
     outcomeEvidence: evidence?.outcomeEvidence || [],
-    ownerOutcomeReview: evidence?.ownerReview || null,
+    ownerOutcomeReview,
     now: nowIso()
   }));
   const {
@@ -337,7 +616,10 @@ api.post("/baselines/:baselineId/outcome-review", async context => {
   const env = context.env || {};
   requireOrigin(context, env);
   const body = ensureObject(await readJson(context, 16 * 1024), "owner outcome review");
-  exactKeys(body, ["expectedBaselineVersion","outcomeEvidence","decision","evidenceRefs"], "owner outcome review");
+  exactKeys(body, ["expectedBaselineVersion","outcomeEvidence","decision","evidenceRefs","ownerStatement"], "owner outcome review");
+  if (typeof body.ownerStatement !== "string" || body.ownerStatement.trim().length < 10 || body.ownerStatement.trim().length > 1500) {
+    fail("OWNER_STATEMENT_REQUIRED", "Describe qué registro verificaste y por qué confirmas o cuestionas el resultado (10 a 1,500 caracteres).");
+  }
   if (!Number.isSafeInteger(body.expectedBaselineVersion) || body.expectedBaselineVersion < 1) {
     fail("BASELINE_REVISION_REQUIRED", "Indica la versión exacta del baseline evaluado.");
   }
@@ -377,6 +659,10 @@ api.post("/baselines/:baselineId/outcome-review", async context => {
       reviewedAt: assessedAt,
       evidenceRefs: body.evidenceRefs
     };
+    const ownerReviewRecord = {
+      ...ownerOutcomeReview,
+      statement: body.ownerStatement.trim()
+    };
     const readiness = parseContract(() => evaluateOperatingTrustReadiness({
       baseline, observations, outcomeEvidence, ownerOutcomeReview, now: assessedAt
     }));
@@ -386,7 +672,7 @@ api.post("/baselines/:baselineId/outcome-review", async context => {
       " (tenant_id,location_id,assessment_id,baseline_id,baseline_version,outcome_evidence,owner_review,readiness_snapshot,created_by)" +
       " VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9)",
       [authorization.tenantId,authorization.locationId,assessmentId,baselineId,Number(latest.version),
-        JSON.stringify(outcomeEvidence),JSON.stringify(ownerOutcomeReview),JSON.stringify(readiness),user.userId]
+        JSON.stringify(outcomeEvidence),JSON.stringify(ownerReviewRecord),JSON.stringify(readiness),user.userId]
     );
     return context.json({ ok: true, assessmentId, readiness }, 201);
   });
