@@ -475,7 +475,8 @@ BEGIN
     next_allowed_at=clock_timestamp()+source_interval,
     last_outcome='started',
     updated_at=clock_timestamp()
-  WHERE checkpoint.next_allowed_at <= clock_timestamp()
+  WHERE checkpoint.baseline_version IS DISTINCT FROM EXCLUDED.baseline_version
+    OR checkpoint.next_allowed_at <= clock_timestamp()
   RETURNING 1 INTO reserved;
 
   RETURN FOUND;
