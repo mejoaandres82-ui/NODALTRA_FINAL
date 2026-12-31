@@ -44,3 +44,19 @@ recommendationReady is true only if the available cost and price records satisfy
 - The lot snapshot describes NODALTRA's operational ledger; it is not independent proof of physical existence, certification or counterparty identity.
 
 Run npm run check from this package to syntax-check the engine and execute its focused tests.
+
+## Measured crop and livestock pathways v1
+
+The dependency-free module src/production-pathways.mjs reuses the append-only operating-system observation contract. It provides tenant-local read-only analysis for sampled maize production and bovine cohort records.
+
+- Maize: field-observed phenological stage, sampled plant stand density, harvested grain yield normalized to 14% moisture, and standard-condition ETc only when ETo and a stage-specific Kc have matching source/profile evidence.
+- Bovine: average daily gain, dry-matter intake per head/day, feed-to-gain, and deaths per 1,000 animal-days. Weights, feed balance, animal-days and deaths must use the same cohort and evidence period; scale and weighing protocol must match.
+- Categorical, text, date and boolean measurements are supported by the operating-system monitoring contract; existing numeric-only metrics continue to default to numeric.
+
+These are deterministic measurement calculations, not trained or validated forecasts. The module returns missing information and limitations, sets predictionEnabled=false, runtimeGrantable=false and executableActions=[]. Crop and livestock remain catalog-only; no grants or business side effects are created.
+
+Authenticated API surfaces:
+- GET /api/intelligence/operating-system/production-pathways — pathway templates and method references; system connection remains discovered until the owner confirms it.
+- GET /api/intelligence/operating-system/baselines/:baselineId/production-analysis — read-only calculation over observations for the latest authorized baseline version.
+
+See docs/NODALTRA_CROP_AND_LIVESTOCK_MEASURED_PATHWAYS_V1.md for the variable/evidence dictionary, grouping keys, formulas and limitations.
