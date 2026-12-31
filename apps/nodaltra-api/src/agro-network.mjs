@@ -8,6 +8,7 @@ import { assertBusinessModelModule } from "../../../packages/nodaltra-business-m
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
 import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
 import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
+import { readAgroLotNetback, validateAgroCostCoverageAttestation } from "./agro-netback.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -719,6 +720,57 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
  return ctx.json({ok:true,...result},result.replayed?200:201);
 });
 
+
+api.post("/costs/coverage-attestations",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,16*1024));
+ const normalized=validateAgroCostCoverageAttestation(body);
+ const requestHash=hashAgroCostRequest({...normalized,evidence:normalized.evidence});
+ const saved=await scoped(ctx,"agro.cost.coverage.attest","agro_production",async(c,a,u)=>{
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_coverage_idempotency:'||$1||':'||$2||':'||$3,0))",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  const prior=await c.query(
+   "SELECT attestation_id,request_sha256 FROM public.nodaltra_agro_cost_coverage_attestations WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,normalized.idempotencyKey]
+  );
+  if(prior.rowCount){
+   if(prior.rows[0].request_sha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave ya se usó con otra declaración de cobertura.",409);
+   return{attestationId:prior.rows[0].attestation_id,replayed:true};
+  }
+  const lot=await c.query(
+   "SELECT production_lot_id FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3",
+   [a.tenantId,a.locationId,normalized.productionLotId]
+  );
+  if(!lot.rowCount)fail("LOT_NOT_FOUND","Lote productivo no encontrado en esta sucursal.",404);
+  const inserted=await c.query(
+   "INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::text[],$10::text[],$11::jsonb,$12,$13,$14,$15) RETURNING attestation_id AS \"attestationId\",production_lot_id AS \"productionLotId\",coverage_status AS \"coverageStatus\",cost_scope AS \"costScope\",period_start AS \"periodStart\",period_end AS \"periodEnd\",created_at AS \"createdAt\"",
+   [a.tenantId,a.locationId,randomUUID(),normalized.productionLotId,normalized.coverageStatus,
+    normalized.costScope,normalized.periodStart,normalized.periodEnd,normalized.includedCostCodes,
+    normalized.excludedCostCodes,JSON.stringify(normalized.evidence),normalized.note,
+    normalized.idempotencyKey,requestHash,u.userId]
+  );
+  return{...inserted.rows[0],replayed:false};
+ });
+ return ctx.json({ok:true,...saved},saved.replayed?200:201);
+});
+
+api.get("/economics/netback/:lotId",async ctx=>{
+ const productionLotId=id(ctx.req.param("lotId"),"productionLotId");
+ const rawMargin=ctx.req.query("targetMarginBps");
+ let targetMarginBps=null;
+ if(rawMargin!==undefined&&rawMargin!==""){
+  if(!/^\d{1,4}$/.test(rawMargin))fail("INVALID_TARGET_MARGIN_BPS","targetMarginBps debe ser un entero entre 100 y 9000.");
+  targetMarginBps=Number(rawMargin);
+  if(!Number.isInteger(targetMarginBps)||targetMarginBps<100||targetMarginBps>9000)
+   fail("INVALID_TARGET_MARGIN_BPS","targetMarginBps debe ser un entero entre 100 y 9000.");
+ }
+ const result=await scoped(ctx,"agro.economics.read","agro_production",async(c,a)=>
+  readAgroLotNetback(c,{tenantId:a.tenantId,locationId:a.locationId,productionLotId,targetMarginBps})
+ );
+ return ctx.json(result);
+});
 
 api.get("/inputs",async ctx=>{
  const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
