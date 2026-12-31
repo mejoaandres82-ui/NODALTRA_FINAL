@@ -46,7 +46,7 @@ The first private customer-data tool wired to this runtime is the producer lot d
 | Action | `inventory_read` |
 | Level | `L1` |
 
-An owner-approved baseline must explicitly include that system, pathway, data class and purpose before such a grant can be issued. The tool remains unavailable until a separate maker-checker grant is active.
+An owner-approved baseline must explicitly include that system, pathway, data class and purpose before such a grant can be issued. The tool remains unavailable until a separate maker-checker grant is active. The approved baseline must mark the system access mode `read_only`.
 
 Acompaña's public/anonymized buyer-demand and official economic/livestock reference reads retain their existing narrow RBAC checks; they do not read private tenant records. The `get_my_field_requests` tool remains self-scoped to the authenticated actor. These tools are not claimed to be governed by a baseline-bound agent grant in this first integration. They must be separately registered before an autonomous specialist may use them under this capability model.
 
@@ -72,7 +72,7 @@ Each successful call is bounded by:
 - `maxRecordsPerRead`
 - `maxResultBytes`
 
-The API checks current usage under a grant-specific transaction advisory lock. After a read-only handler returns, it measures the result and appends a reservation record containing the grant/version, run, actor, service, system, pathway, resource, purpose, tool/action, action level, record count, byte count and timestamp. No customer result body, prompt, credential or token is stored in the reservation table.
+The API checks current usage under a grant-specific transaction advisory lock. After a read-only handler returns, it measures the result and appends a reservation record—even when the measured result is over a record/byte limit and is therefore withheld from the agent—containing the grant/version, run, actor, service, system, pathway, resource, purpose, tool/action, action level, record count, byte count and timestamp. No customer result body, prompt, credential or token is stored in the reservation table.
 
 A call fails closed if the grant/baseline is missing, stale, expired, revoked, suspended, out of scope, over quota, or the policy lookup is unavailable.
 
