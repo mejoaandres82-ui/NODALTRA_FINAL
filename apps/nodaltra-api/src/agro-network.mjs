@@ -159,6 +159,81 @@ api.post("/lots/:lotId/commercial-specifications/:snapshotId/reviews",async ctx=
  return ctx.json({ok:true,review:result},201);
 });
 
+
+api.get("/reference/market-quote-spec-mappings",async ctx=>{
+ const result=await scoped(ctx,"agro.product-spec.read","agro_traceability",async(c)=>{
+  const quotes=await c.query(
+   "SELECT q.quote_id AS \"quoteId\",q.source_code AS \"sourceCode\",src.source_name AS \"sourceName\",src.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.product_code AS \"productCode\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,s.schema_code AS \"schemaCode\",s.schema_version AS \"schemaVersion\",s.product_category AS \"productCategory\",s.schema_name AS \"schemaName\",m.revision AS \"mappingRevision\",m.mapping_status AS \"mappingStatus\",m.mapping_method AS \"mappingMethod\",m.mapping_evidence_reference AS \"mappingEvidenceReference\",m.normalized_specification AS \"normalizedSpecification\",m.mapped_by AS \"mappedBy\" FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources src USING(source_code) JOIN public.nodaltra_agro_ref_product_spec_schemas s ON s.product_category='crop' AND s.product_code=q.product_code AND s.schema_status='active' LEFT JOIN LATERAL (SELECT x.* FROM public.nodaltra_agro_ref_market_quote_spec_mappings x WHERE x.quote_id=q.quote_id AND x.schema_code=s.schema_code AND x.schema_version=s.schema_version ORDER BY x.revision DESC LIMIT 1) m ON true WHERE q.normalized_mode_per_kg IS NOT NULL AND (m.mapping_status IS NULL OR m.mapping_status<>'verified') ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 150"
+  );
+  const schemaCache=new Map();
+  const mappings=[];
+  for(const row of quotes.rows){
+   const key=row.schemaCode+":"+row.schemaVersion;
+   if(!schemaCache.has(key))schemaCache.set(key,await loadAgroProductSpecSchema(c,row.productCategory,row.productCode,row.schemaVersion));
+   mappings.push({...row,schema:schemaCache.get(key)});
+  }
+  return mappings;
+ });
+ return ctx.json({ok:true,mappings:result});
+});
+
+api.post("/reference/market-quote-spec-mappings/:quoteId",async ctx=>{
+ origin(ctx);
+ const quoteId=id(ctx.req.param("quoteId"),"quoteId");
+ const body=obj(await readJson(ctx,24*1024));
+ const result=await scoped(ctx,"agro.product-spec.declare","agro_traceability",async(c,a,u)=>{
+  const quote=await c.query("SELECT quote_id AS \"quoteId\",product_code AS \"productCode\" FROM public.nodaltra_agro_ref_market_quotes WHERE quote_id=$1",[quoteId]);
+  if(!quote.rowCount)fail("MARKET_QUOTE_NOT_FOUND","Cotización de referencia no encontrada.",404);
+  const schema=await loadAgroProductSpecSchema(c,str(body.productCategory||"crop","productCategory",40),quote.rows[0].productCode,str(body.schemaCode,"schemaCode",120)?Number(body.schemaVersion):null);
+  if(schema.schemaCode!==body.schemaCode||Number(schema.schemaVersion)!==Number(body.schemaVersion))fail("SPEC_SCHEMA_MISMATCH","El esquema activo no coincide con el mapeo solicitado.",409);
+  let normalized;
+  try{normalized=normalizeAgroCommercialSpecification(body.normalizedSpecification,schema);}catch(error){fail(error.code||"INVALID_COMMERCIAL_SPECIFICATION",error.message);}
+  const method=str(body.mappingMethod,"mappingMethod",40);
+  if(!["source_document","manual_review","ingestion_rule"].includes(method))fail("INVALID_MAPPING_METHOD","Método de mapeo no válido.");
+  const evidence=str(body.mappingEvidenceReference,"mappingEvidenceReference",240);
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schema.schemaCode,schema.schemaVersion]);
+  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\",mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schema.schemaCode,schema.schemaVersion]);
+  if(latest.rowCount&&latest.rows[0].mappingStatus==="verified")fail("QUOTE_MAPPING_ALREADY_VERIFIED","Esta cotización ya tiene un mapeo aprobado. Una corrección requiere el flujo de nueva revisión de fuente.",409);
+  if(latest.rowCount&&latest.rows[0].mappingStatus==="pending_review"&&latest.rows[0].mappedBy===u.userId&&latest.rows[0].mappingMethod===method&&latest.rows[0].mappingEvidenceReference===evidence&&JSON.stringify(latest.rows[0].normalizedSpecification)===JSON.stringify(normalized)){
+   return {quoteId,revision:latest.rows[0].revision,mappingStatus:"pending_review",replayed:true};
+  }
+  const revision=Number(latest.rows[0]?.revision||0)+1;
+  const inserted=await c.query(
+   "INSERT INTO public.nodaltra_agro_ref_market_quote_spec_mappings(quote_id,revision,schema_code,schema_version,normalized_specification,mapping_status,mapping_method,mapping_evidence_reference,mapped_by) VALUES($1,$2,$3,$4,$5::jsonb,'pending_review',$6,$7,$8) RETURNING quote_id AS \"quoteId\",revision,mapping_status AS \"mappingStatus\",mapped_at AS \"mappedAt\"",
+   [quoteId,revision,schema.schemaCode,schema.schemaVersion,JSON.stringify(normalized),method,evidence,u.userId]
+  );
+  return {...inserted.rows[0],replayed:false};
+ });
+ return ctx.json({ok:true,mapping:result},result.replayed?200:201);
+});
+
+api.post("/reference/market-quote-spec-mappings/:quoteId/:schemaCode/:schemaVersion/reviews",async ctx=>{
+ origin(ctx);
+ const quoteId=id(ctx.req.param("quoteId"),"quoteId");
+ const schemaCode=str(ctx.req.param("schemaCode"),"schemaCode",120);
+ const schemaVersion=Number(ctx.req.param("schemaVersion"));
+ if(!Number.isInteger(schemaVersion)||schemaVersion<1||schemaVersion>32767)fail("INVALID_SCHEMA_VERSION","Versión de esquema no válida.");
+ const body=obj(await readJson(ctx,12*1024));
+ if(!["verified","rejected"].includes(body.decision))fail("INVALID_MAPPING_DECISION","La decisión debe ser verified o rejected.");
+ const note=str(body.reviewNote,"reviewNote",1200);
+ if(note.length<12)fail("INVALID_REVIEW_NOTE","La nota de revisión debe contener al menos 12 caracteres.");
+ const result=await scoped(ctx,"agro.product-spec.verify","agro_traceability",async(c,a,u)=>{
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schemaCode,schemaVersion]);
+  const pending=await c.query("SELECT revision,mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\",mapped_at AS \"mappedAt\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 AND mapping_status='pending_review' ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
+  if(!pending.rowCount)fail("PENDING_QUOTE_MAPPING_NOT_FOUND","No existe un mapeo pendiente para esta cotización y esquema.",404);
+  const mapping=pending.rows[0];
+  if(mapping.mappedBy===u.userId)fail("MAKER_CHECKER_VIOLATION","La persona que declaró el mapeo no puede aprobarlo o rechazarlo.",409);
+  const latest=await c.query("SELECT COALESCE(max(revision),0)::integer AS revision FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3",[quoteId,schemaCode,schemaVersion]);
+  const revision=Number(latest.rows[0].revision)+1;
+  const inserted=await c.query(
+   "INSERT INTO public.nodaltra_agro_ref_market_quote_spec_mappings(quote_id,revision,schema_code,schema_version,normalized_specification,mapping_status,mapping_method,mapping_evidence_reference,mapped_by,mapped_at,reviewed_by,reviewed_at,review_note) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,now(),$12) RETURNING quote_id AS \"quoteId\",revision,mapping_status AS \"mappingStatus\",reviewed_at AS \"reviewedAt\"",
+   [quoteId,revision,schemaCode,schemaVersion,JSON.stringify(mapping.normalizedSpecification),body.decision,mapping.mappingMethod,mapping.mappingEvidenceReference,mapping.mappedBy,mapping.mappedAt,u.userId,note]
+  );
+  return inserted.rows[0];
+ });
+ return ctx.json({ok:true,mapping:result},201);
+});
+
 api.post("/lots/:lotId/losses",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,12000));const result=await scoped(ctx,"operations.manage","agro_production",async(c,a,u)=>{const lot=id(ctx.req.param("lotId"),"lotId"),q=qty(b.quantity,"quantity"),key=str(b.idempotencyKey,"idempotencyKey",180),prior=await c.query("SELECT loss_event_id AS \"lossEventId\",quantity::text FROM nodaltra_agro_loss_events WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[a.tenantId,a.locationId,key]);if(prior.rowCount)return{...prior.rows[0],replayed:true};const lr=await c.query("SELECT quantity_available::text,quantity_unit FROM nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 FOR UPDATE",[a.tenantId,a.locationId,lot]);if(!lr.rowCount)fail("LOT_NOT_FOUND","Lote no encontrado.",404);if(lr.rows[0].quantity_unit!==str(b.quantityUnit,"quantityUnit",40))fail("UNIT_MISMATCH","Unidad distinta a la del lote.",409);const offered=await c.query("SELECT COALESCE(sum(quantity_available),0)::text q FROM nodaltra_agro_supply_offers WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND production_lot_id=$3 AND status IN ('draft','published','paused')",[a.tenantId,a.locationId,lot]);if(Number(q)>Number(lr.rows[0].quantity_available)-Number(offered.rows[0].q))fail("LOT_QUANTITY_COMMITTED","Primero reduce ofertas que comprometen este volumen.",409);const inserted=await c.query("INSERT INTO nodaltra_agro_loss_events(tenant_id,location_id,loss_event_id,production_lot_id,event_type,quantity,quantity_unit,estimated_value_minor,currency,root_cause,corrective_action,occurred_at,evidence,idempotency_key,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15) RETURNING loss_event_id AS \"lossEventId\",quantity::text",[a.tenantId,a.locationId,randomUUID(),lot,b.eventType||"other",q,b.quantityUnit,b.estimatedValueMinor==null?null:money(b.estimatedValueMinor),ccy(b.currency),str(b.rootCause,"rootCause",500,true),str(b.correctiveAction,"correctiveAction",500,true),dt(b.occurredAt||new Date().toISOString(),"occurredAt"),js(b.evidence,[]),key,u.userId]);const updated=await c.query("UPDATE nodaltra_agro_lots SET quantity_available=quantity_available-$4::numeric,quantity_lost=quantity_lost+$4::numeric,updated_at=now() WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 RETURNING quantity_available::text,quantity_lost::text",[a.tenantId,a.locationId,lot,q]);await appendTrace(c,a,u,lot,"loss_recorded",{lossEventId:inserted.rows[0].lossEventId,quantity:q,eventType:b.eventType||"other"});return{...inserted.rows[0],quantityAvailable:updated.rows[0].quantity_available,quantityLost:updated.rows[0].quantity_lost,replayed:false};});return ctx.json({ok:true,loss:result},201);});
 api.post("/lots/:lotId/quality-checks",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,16000));const result=await scoped(ctx,"operations.manage","agro_traceability",async(c,a,u)=>{const lot=id(ctx.req.param("lotId"),"lotId");if(!["passed","failed","conditional","pending"].includes(b.status))fail("INVALID_QUALITY_STATUS","Resultado de calidad no válido.");const lotContext=await c.query("SELECT product_category FROM nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 FOR UPDATE",[a.tenantId,a.locationId,lot]);if(!lotContext.rowCount)fail("LOT_NOT_FOUND","Lote no encontrado.",404);let qualityResults=js(b.results,{});if(b.results&&typeof b.results==="object"&&Object.hasOwn(b.results,"schemaVersion")){try{qualityResults=normalizeAgroQualityResults(b.results,lotContext.rows[0].product_category);}catch(error){fail(error.code||"INVALID_QUALITY_RESULTS",error.message);}}const check=await c.query(`INSERT INTO nodaltra_agro_quality_checks(
 tenant_id,location_id,quality_check_id,production_lot_id,check_type,status,checked_by,method,results,evidence,notes
