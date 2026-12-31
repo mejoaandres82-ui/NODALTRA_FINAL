@@ -292,66 +292,70 @@ BEGIN
       USING ERRCODE='23514';
   END IF;
 
-  SELECT baseline_json INTO baseline_snapshot
-  FROM public.nodaltra_operating_system_baselines b
-  WHERE b.tenant_id=NEW.tenant_id
-    AND b.location_id=NEW.location_id
-    AND b.baseline_id=NEW.baseline_id
-    AND b.version=NEW.baseline_version
-    AND b.version=(
-      SELECT MAX(latest.version)
-      FROM public.nodaltra_operating_system_baselines latest
-      WHERE latest.tenant_id=b.tenant_id
-        AND latest.location_id=b.location_id
-        AND latest.baseline_id=b.baseline_id
-    )
-    AND b.status IN ('approved','monitoring')
-    AND b.baseline_json #>> '{monitoringConsent,status}'='granted';
-
-  IF baseline_snapshot IS NULL THEN
-    RAISE EXCEPTION 'Agent grant must reference the latest owner-approved baseline with active consent'
-      USING ERRCODE='23514';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}') AS requested(value)
-    WHERE NOT EXISTS (
-      SELECT 1 FROM jsonb_array_elements(baseline_snapshot->'systems') AS configured(system)
-      WHERE configured.system->>'systemId'=requested.value
-    )
-  ) THEN
-    RAISE EXCEPTION 'Agent grant references a system outside the approved baseline'
-      USING ERRCODE='23514';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,pathwayIds}') AS requested(value)
-    WHERE NOT EXISTS (
-      SELECT 1 FROM jsonb_array_elements(baseline_snapshot->'pathways') AS configured(pathway)
-      WHERE configured.pathway->>'pathwayId'=requested.value
-        AND EXISTS (
-          SELECT 1 FROM jsonb_array_elements_text(configured.pathway->'systemRefs') AS system_ref(value)
-          WHERE system_ref.value IN (
-            SELECT jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}')
+  -- Revocation must remain available even if the owner has since suspended or revised the baseline.
+  IF NEW.status <> 'revoked' THEN
+    SELECT baseline_json INTO baseline_snapshot
+    FROM public.nodaltra_operating_system_baselines b
+    WHERE b.tenant_id=NEW.tenant_id
+      AND b.location_id=NEW.location_id
+      AND b.baseline_id=NEW.baseline_id
+      AND b.version=NEW.baseline_version
+      AND b.version=(
+        SELECT MAX(latest.version)
+        FROM public.nodaltra_operating_system_baselines latest
+        WHERE latest.tenant_id=b.tenant_id
+          AND latest.location_id=b.location_id
+          AND latest.baseline_id=b.baseline_id
+      )
+      AND b.status IN ('approved','monitoring')
+      AND b.baseline_json #>> '{monitoringConsent,status}'='granted';
+  
+    IF baseline_snapshot IS NULL THEN
+      RAISE EXCEPTION 'Agent grant must reference the latest owner-approved baseline with active consent'
+        USING ERRCODE='23514';
+    END IF;
+  
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}') AS requested(value)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(baseline_snapshot->'systems') AS configured(system)
+        WHERE configured.system->>'systemId'=requested.value
+      )
+    ) THEN
+      RAISE EXCEPTION 'Agent grant references a system outside the approved baseline'
+        USING ERRCODE='23514';
+    END IF;
+  
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,pathwayIds}') AS requested(value)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(baseline_snapshot->'pathways') AS configured(pathway)
+        WHERE configured.pathway->>'pathwayId'=requested.value
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(configured.pathway->'systemRefs') AS system_ref(value)
+            WHERE system_ref.value IN (
+              SELECT jsonb_array_elements_text(NEW.grant_json #> '{scope,systemIds}')
+            )
           )
-        )
-    )
-  ) THEN
-    RAISE EXCEPTION 'Agent grant references a pathway outside the approved system scope'
-      USING ERRCODE='23514';
-  END IF;
-
-  IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,dataClasses}') AS requested(value)
-    WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedDataClasses}') @> jsonb_build_array(requested.value)
-  ) OR EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json->'purposeCodes') AS requested(value)
-    WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedPurposes}') @> jsonb_build_array(requested.value)
-       OR NOT (baseline_snapshot #> '{monitoringConsent,purposeCodes}') @> jsonb_build_array(requested.value)
-  ) THEN
-    RAISE EXCEPTION 'Agent grant exceeds the owner-approved purpose or data class policy'
-      USING ERRCODE='23514';
-  END IF;
+      )
+    ) THEN
+      RAISE EXCEPTION 'Agent grant references a pathway outside the approved system scope'
+        USING ERRCODE='23514';
+    END IF;
+  
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,dataClasses}') AS requested(value)
+      WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedDataClasses}') @> jsonb_build_array(requested.value)
+    ) OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json->'purposeCodes') AS requested(value)
+      WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedPurposes}') @> jsonb_build_array(requested.value)
+         OR NOT (baseline_snapshot #> '{monitoringConsent,purposeCodes}') @> jsonb_build_array(requested.value)
+    ) THEN
+      RAISE EXCEPTION 'Agent grant exceeds the owner-approved purpose or data class policy'
+        USING ERRCODE='23514';
+    END IF;
+  
+    END IF;
 
   IF previous_version IS NULL THEN
     IF NEW.status<>'pending'
