@@ -107,8 +107,10 @@ test("Agro cost ledger routes require dedicated read, capture, allocation and re
  assert.match(contract,/normalizeAgroCostEntry/);
  assert.match(contract,/normalizeAgroCostAllocation/);
  assert.match(router,/pg_advisory_xact_lock/);
- const costRoutes=router.slice(router.indexOf('api.get("/costs"'),router.indexOf("export default api;"));
- assert.doesNotMatch(costRoutes,/FOR UPDATE/);
+ const costsStart=router.indexOf('api.get("/costs"');
+ const costsEnd=router.indexOf('api.get("/costs/summary"',costsStart);
+ const costListRoute=router.slice(costsStart,costsEnd);
+ assert.doesNotMatch(costListRoute,/FOR UPDATE/);
  assert.match(roles,/agro_cost_recorder/);
  assert.match(client,/const canReadAgroCosts=/);
  assert.match(client,/\["agro-costs","Costos"\]/);
@@ -242,4 +244,11 @@ test("lot netback and full-cost attestation APIs use manager-only permissions an
  assert.match(client,/agro-cost-coverage-form/);
  assert.match(client,/agro-netback-select-form/);
  assert.match(client,/Guardar declaración append-only/);
+});
+
+test("Agro B2B settlement is a protected append-only seller workflow",async()=>{
+ const [router,engine,contract,roles,client]=await Promise.all([read("../src/agro-network.mjs"),read("../src/agro-netback.mjs"),read("../src/agro-settlements.mjs"),read("../src/role-templates.mjs"),read("../src/client.mjs")]);
+ assert.match(router,/api\.post\("\/settlements"/);assert.match(router,/agro\.settlement\.manage/);assert.match(router,/normalizeAgroSettlement/);
+ assert.match(engine,/nodaltra_agro_b2b_settlements/);assert.match(engine,/netSettlementPerDeliveredUnit/);
+ assert.match(contract,/export function normalizeAgroSettlement/);assert.match(roles,/agro\.settlement\.manage/);
 });

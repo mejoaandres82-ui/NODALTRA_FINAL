@@ -1,4 +1,5 @@
 import test from "node:test";
+import { normalizeAgroSettlement } from "../src/agro-settlements.mjs";
 import assert from "node:assert/strict";
 import {
   calculateAgroTargetPrice,
@@ -31,7 +32,7 @@ function attestation(overrides={}) {
     ,...overrides
   };
 }
-function makeClient({coverageStatus="complete",sales=true}={}) {
+function makeClient({coverageStatus="complete",sales=true,settlement=true}={}) {
   const calls=[];
   return {
     calls,
@@ -69,10 +70,16 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
           orderLineCount:1,orderUnit:"kg",deliveredQuantity:"90.000000",fulfillmentCount:1
         }]}:{rowCount:0,rows:[]};
       }
+      if(sql.includes("FROM public.nodaltra_agro_b2b_settlements h")) {
+        return settlement&&sales?{rowCount:1,rows:[{settlementId:"66666666-6666-4666-8666-666666666666",statementReference:"LIQ-2026-001",issuedOn:"2026-12-20",currency:"MXN",productionLotId:lotId,expectedFulfillmentCount:1,expectedQuantity:"90.000000",expectedGrossMinor:"1125000",lineCount:1,settledQuantity:"90.000000",grossAmountMinor:"1125000",discountMinor:"25000",returnsMinor:"0",rebateMinor:"0",withholdingMinor:"0",taxWithheldMinor:"20000",penaltyMinor:"0",commissionMinor:"0",freightMinor:"0",otherDeductionMinor:"0",netPayableMinor:"1080000",lines:[]}]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_fulfillments WHERE")) {
+        return sales?{rowCount:1,rows:[{fulfillmentId:"77777777-7777-4777-8777-777777777777",productionLotId:lotId,quantity:"90.000000",quantityUnit:"kg",status:"delivered"}]}:{rowCount:0,rows:[]};
+      }
       if(sql.includes("FROM public.nodaltra_payment_records p")) {
         return {rowCount:1,rows:[{
           paymentCount:1,settledPaymentCount:1,matchedSettledPaymentCount:1,
-          settledAmountMinor:"1125000",reconciledAmountMinor:"1125000"
+          settledAmountMinor:"1080000",reconciledAmountMinor:"1080000"
         }]};
       }
       if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rowCount:0,rows:[]};
@@ -122,7 +129,9 @@ test("partial cost coverage blocks break-even price even when actual costs exist
  assert.equal(result.decisionStatus,"blocked");
  assert.equal(result.priceFloor,null);
  assert.ok(result.blockers.some(x=>x.code==="COST_COVERAGE_NOT_ATTESTED"));
- assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"125.000000");
+ assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"120.000000");
+ assert.equal(result.realizedSales[0].netSettlementPerDeliveredUnit,"120.000000");
+ assert.equal(result.realizedSales[0].settlementStatus,"complete");
  assert.equal(result.marketReference.status,"missing");
 });
 
@@ -137,8 +146,10 @@ test("full coverage, one currency and saleable output enable break-even and targ
  assert.equal(result.priceFloor.currency,"MXN");
  assert.equal(result.priceFloor.quantityUnit,"kg");
  assert.equal(result.targetMarginScenario.minimumAskPricePerUnit,"125.000000");
- assert.equal(result.realizedSales[0].readiness,"verified_cash_realization");
- assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"125.000000");
+ assert.equal(result.realizedSales[0].readiness,"verified_net_settlement");
+ assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"120.000000");
+ assert.equal(result.realizedSales[0].netSettlementPerDeliveredUnit,"120.000000");
+ assert.equal(result.realizedSales[0].settlement.totalDeductionsMinor,"45000");
  assert.ok(!result.priceFloor.method.includes("wholesale"));
 });
 
@@ -212,4 +223,21 @@ test("no actual costs and mixed currencies keep price floor blocked",async()=>{
  const mixedResult=await readAgroLotNetback(mixed,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
  assert.equal(mixedResult.priceFloor,null);
  assert.ok(mixedResult.blockers.some(x=>x.code==="MIXED_COST_CURRENCIES"));
+});
+
+test("B2B settlement derives net payable from explicit minor-unit deductions",()=>{
+ const payload={orderId:"55555555-5555-4555-8555-555555555555",statementReference:"LIQ-2026-001",issuedOn:"2026-12-20",note:"Estado de cuenta revisado contra entregas confirmadas.",idempotencyKey:"settlement:order-001:2026",lines:[{fulfillmentId:"77777777-7777-4777-8777-777777777777",grossAmountMinor:1125000,discountMinor:25000,returnsMinor:0,rebateMinor:0,withholdingMinor:0,taxWithheldMinor:20000,penaltyMinor:0,commissionMinor:0,freightMinor:0,otherDeductionMinor:0}]};
+ const value=normalizeAgroSettlement(payload);assert.equal(value.grossTotalMinor,1125000);assert.equal(value.totalDeductionsMinor,45000);assert.equal(value.netPayableMinor,1080000);
+ assert.throws(()=>normalizeAgroSettlement({...payload,extra:true}),{code:"UNKNOWN_SETTLEMENT_FIELD"});
+ assert.throws(()=>normalizeAgroSettlement({...payload,lines:[{...payload.lines[0],grossAmountMinor:"1.25"}]}),{code:"INVALID_GROSSAMOUNTMINOR"});
+ assert.throws(()=>normalizeAgroSettlement({...payload,lines:[{...payload.lines[0],taxWithheldMinor:2000000}]}),{code:"DEDUCTIONS_EXCEED_GROSS"});
+ assert.throws(()=>normalizeAgroSettlement({...payload,lines:[payload.lines[0],payload.lines[0]]}),{code:"DUPLICATE_FULFILLMENT"});
+ const incomplete={...payload.lines[0]};delete incomplete.freightMinor;
+ assert.throws(()=>normalizeAgroSettlement({...payload,lines:[incomplete]}),{code:"MISSING_DEDUCTION_FIELD"});
+});
+test("an order without a seller statement cannot be netback verified",async()=>{
+ const client=makeClient({coverageStatus:"complete",sales:true,settlement:false});
+ const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
+ assert.equal(result.realizedSales[0].settlementStatus,"missing");assert.equal(result.realizedSales[0].readiness,"settlement_statement_missing");
+ assert.equal(result.realizedSales[0].netSettlementPerDeliveredUnit,null);assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,null);
 });

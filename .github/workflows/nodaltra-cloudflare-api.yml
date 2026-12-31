@@ -2,7 +2,7 @@ name: NODALTRA Cloudflare Edge API
 
 on:
   pull_request:
-    branches: [feat/nodaltra-authenticated-command-ingress, main, security/p0-b2b-and-role-minimum-privilege, security/p1-resource-assignments-audit, security/p2-maker-checker-audit-mfa, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230, feat/agro-netback-price-decision-v1-20261230]
+    branches: [feat/nodaltra-authenticated-command-ingress, main, security/p0-b2b-and-role-minimum-privilege, security/p1-resource-assignments-audit, security/p2-maker-checker-audit-mfa, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230, feat/agro-netback-price-decision-v1-20261230, feat/agro-b2b-net-settlement-v1-20261230]
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
