@@ -57,16 +57,23 @@ const profiles = [
       {
         activityCode: "crop_cycle_monitoring",
         pathwayId: "crop_cycle_monitoring",
-        sequence: ["cycle_registration", "stage_observation", "input_usage_review", "yield_update"],
+        sequence: ["cycle_registration", "stage_observation", "plant_stand_sampling"],
         requiredDataClasses: ["operational_metric"],
-        monitoredVariables: ["cultivated_area_ha", "sowing_date", "phenological_stage", "input_usage_by_cycle", "expected_yield_kg_ha", "observed_yield_kg_ha"]
+        monitoredVariables: ["maize_phenological_stage", "maize_stand_count_plants", "maize_stand_sample_area_m2"]
       },
       {
-        activityCode: "harvest_readiness",
-        pathwayId: "harvest_readiness",
-        sequence: ["forecast_validation", "preharvest_quality_review", "harvest_window_assessment", "postharvest_loss_review"],
+        activityCode: "crop_water_demand",
+        pathwayId: "crop_water_demand",
+        sequence: ["meteorological_source_validation", "reference_et0_observation", "crop_coefficient_source_review", "stage_alignment"],
+        requiredDataClasses: ["operational_metric"],
+        monitoredVariables: ["maize_reference_et0_mm_day", "maize_crop_coefficient_kc", "maize_kc_stage_code"]
+      },
+      {
+        activityCode: "maize_harvest_sampling",
+        pathwayId: "maize_harvest_sampling",
+        sequence: ["sample_area_measurement", "net_grain_mass_measurement", "grain_moisture_measurement", "yield_normalization"],
         requiredDataClasses: ["operational_metric", "quality_summary", "inventory_availability"],
-        monitoredVariables: ["expected_harvest_date", "harvested_quantity_kg", "postharvest_loss_kg", "quality_grade", "available_quantity_kg"]
+        monitoredVariables: ["maize_grain_mass_kg", "maize_harvest_sample_area_m2", "maize_grain_moisture_pct"]
       }
     ],
     decisionOutputs: ["cycle_deviation_alert", "yield_range_scenario", "harvest_window_assessment", "loss_alert", "input_variance_report"],
@@ -99,9 +106,16 @@ const profiles = [
       {
         activityCode: "livestock_cycle_monitoring",
         pathwayId: "livestock_cycle_monitoring",
-        sequence: ["herd_or_batch_registration", "weight_and_count_observation", "feed_usage_review", "cycle_result_assessment"],
+        sequence: ["herd_or_batch_registration", "matched_start_and_end_weighing", "cohort_identity_check", "average_daily_gain_calculation"],
         requiredDataClasses: ["operational_metric", "inventory_availability"],
-        monitoredVariables: ["animal_count", "live_weight_kg", "average_daily_gain_kg", "daily_feed_kg", "feed_conversion_ratio", "mortality_rate_pct"]
+        monitoredVariables: ["bovine_growth_cohort_id", "bovine_start_weight_kg", "bovine_end_weight_kg", "bovine_start_scale_id", "bovine_end_scale_id", "bovine_start_weighing_protocol", "bovine_end_weighing_protocol"]
+      },
+      {
+        activityCode: "livestock_feed_efficiency",
+        pathwayId: "livestock_feed_efficiency",
+        sequence: ["cohort_feed_balance", "dry_matter_evidence", "animal_days_calculation", "mortality_and_feed_efficiency_calculation"],
+        requiredDataClasses: ["operational_metric"],
+        monitoredVariables: ["bovine_feed_cohort_id", "bovine_feed_offered_kg_as_fed", "bovine_feed_refused_kg_as_fed", "bovine_feed_dry_matter_fraction", "bovine_animal_days", "bovine_deaths_count"]
       },
       {
         activityCode: "livestock_lot_traceability",
