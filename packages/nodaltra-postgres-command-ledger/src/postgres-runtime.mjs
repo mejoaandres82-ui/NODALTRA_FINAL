@@ -17,7 +17,7 @@ export const MIGRATION_FILES=Object.freeze([
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
  '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_role_template_version_and_minimum_privilege.sql',
- '045_resource_assignments_and_security_audit.sql','046_procurement_maker_checker_and_audit_expansion.sql','047_security_audit_operations_coverage.sql','048_agro_quality_public_evidence.sql','049_agro_cost_ledger.sql','050_agro_input_inventory_ledger.sql','051_agro_cost_coverage_attestations.sql','052_agro_b2b_line_settlements.sql'
+ '045_resource_assignments_and_security_audit.sql','046_procurement_maker_checker_and_audit_expansion.sql','047_security_audit_operations_coverage.sql','048_agro_quality_public_evidence.sql','049_agro_cost_ledger.sql','050_agro_input_inventory_ledger.sql','051_agro_cost_coverage_attestations.sql','052_agro_b2b_line_settlements.sql','053_agro_product_commercial_specifications.sql'
 ]);
 
 export async function createPostgresPool({
@@ -291,7 +291,9 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations',
     'nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events',
     'nodaltra_agro_cost_coverage_attestations',
-    'nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines'
+    'nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines',
+    'nodaltra_agro_lot_spec_snapshots','nodaltra_agro_lot_spec_reviews',
+    'nodaltra_agro_ref_market_quote_spec_mappings'
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);
@@ -308,13 +310,16 @@ export async function runMigrations(pool, { appRole = null } = {}) {
    }
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_reserve_order(text,text,uuid,uuid,numeric,uuid,uuid) TO ' + role);
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_apply_order_transition(text,text,uuid) TO ' + role);
-   const agroReferenceTables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_'");
-   for (const row of agroReferenceTables.rows) {
-    const table = 'public.' + quoteIdent(row.tablename);
-    await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
-    await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
-   }
-   await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO ' + role);
+    const agroReferenceTables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_' AND tablename<>'nodaltra_agro_ref_market_quote_spec_mappings'");
+    for (const row of agroReferenceTables.rows) {
+     const table = 'public.' + quoteIdent(row.tablename);
+     await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
+     await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
+    }
+    // Reviewed quote mappings are the append-only write exception to the reference catalog.
+    await client.query('GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO ' + role);
+    await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings FROM ' + role);
+    await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO ' + role);
    const sequences = await client.query("SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND left(sequencename,9)='nodaltra_'");
    for (const row of sequences.rows) await client.query('GRANT USAGE,SELECT ON SEQUENCE public.' + quoteIdent(row.sequencename) + ' TO ' + role);
   }

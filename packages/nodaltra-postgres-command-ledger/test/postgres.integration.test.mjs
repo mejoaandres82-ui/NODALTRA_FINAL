@@ -143,9 +143,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const assignmentRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events','nodaltra_agro_cost_coverage_attestations','nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines']]
+      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events','nodaltra_agro_cost_coverage_attestations','nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines','nodaltra_agro_lot_spec_snapshots','nodaltra_agro_lot_spec_reviews']]
     );
-    assert.equal(assignmentRls.rowCount,14,'all assignment, security audit, cost ledger and Agro input inventory tables exist');
+    assert.equal(assignmentRls.rowCount,16,'all assignment, security audit, cost ledger and Agro input inventory tables exist');
     for(const row of assignmentRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
@@ -188,6 +188,31 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
              has_table_privilege('nodaltra_app','public.nodaltra_agro_b2b_settlement_lines','DELETE') AS app_line_delete
     `);
     assert.deepEqual(settlementAcl.rows[0],{anon_read:false,authenticated_insert:false,app_header_read:true,app_header_insert:true,app_header_update:false,app_line_read:true,app_line_insert:true,app_line_delete:false},'Settlement tables are participant-readable and append-only');
+
+    const commercialSpecAcl=await admin.query(`
+      SELECT has_table_privilege('anon','public.nodaltra_agro_ref_product_spec_schemas','SELECT') AS anon_schema_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_product_spec_schemas','SELECT') AS app_schema_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_product_spec_schemas','INSERT') AS app_schema_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','SELECT') AS app_snapshot_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','INSERT') AS app_snapshot_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','UPDATE') AS app_snapshot_update,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','SELECT') AS app_review_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','INSERT') AS app_review_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','DELETE') AS app_review_delete,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS app_mapping_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','UPDATE') AS app_mapping_update,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','DELETE') AS app_mapping_delete,
+             has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS ingest_mapping_insert
+    `);
+    assert.deepEqual(commercialSpecAcl.rows[0],{
+      anon_schema_read:false,app_schema_read:true,app_schema_insert:false,
+      app_snapshot_read:true,app_snapshot_insert:true,app_snapshot_update:false,
+      app_review_read:true,app_review_insert:true,app_review_delete:false,
+      app_mapping_insert:true,app_mapping_update:false,app_mapping_delete:false,ingest_mapping_insert:true
+    },'commercial specs are append-only and market mappings are ingestor-owned');
+    assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_product_spec_schemas WHERE schema_status='active'")).rows[0].count),11,'v1 taxonomy is seeded only for the eleven known reference product codes');
+    assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE mapping_status='verified'")).rows[0].count),0,'raw market quotes are never silently mapped or auto-approved');
+
     const problemRls = await admin.query(`
       SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -214,8 +239,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind='v'
         AND c.relname=ANY($1)
-    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings','nodaltra_agro_public_quality_evidence']]);
-    assert.equal(publicViews.rowCount,4,'all public projections exist including quality evidence');
+    `,[['nodaltra_agro_public_supply','nodaltra_agro_public_demand','nodaltra_b2b_public_listings','nodaltra_agro_public_quality_evidence','nodaltra_agro_public_lot_spec_evidence']]);
+    assert.equal(publicViews.rowCount,5,'all public projections exist including quality evidence');
     for (const view of publicViews.rows) {
       assert.ok(view.options.includes('security_invoker=true'), view.relname + ' must use security_invoker');
     }
@@ -234,6 +259,29 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(qualityProjection.rows[0].anon_execute,true);
     assert.equal(qualityProjection.rows[0].authenticated_execute,true);
     assert.equal(qualityProjection.rows[0].app_execute,true);
+
+    const specProjection=await admin.query(`
+      SELECT p.prosecdef,array_to_string(p.proconfig,',') AS config,
+             has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+             has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
+             has_function_privilege('nodaltra_app',p.oid,'EXECUTE') AS app_execute
+      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='nodaltra_agro_public_lot_spec_evidence_read'
+    `);
+    assert.equal(specProjection.rowCount,1,'lot specification public projection function exists');
+    assert.equal(specProjection.rows[0].prosecdef,true,'lot specification projection uses a narrow SECURITY DEFINER');
+    assert.match(specProjection.rows[0].config||"",/search_path=pg_catalog, public/);
+    assert.equal(specProjection.rows[0].anon_execute,true);
+    assert.equal(specProjection.rows[0].authenticated_execute,true);
+    assert.equal(specProjection.rows[0].app_execute,true);
+     const projectionExecution=await admin.query("SELECT count(*)::integer AS rows FROM public.nodaltra_agro_public_lot_spec_evidence_read()");
+     assert.equal(projectionExecution.rowCount,1,"public specification projection SQL executes, including schema metadata joins");
+
+    const specColumns=await admin.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_lot_spec_evidence'");
+    const exposedSpecColumns=specColumns.rows.map(row=>row.column_name);
+    for(const privateColumn of ['tenant_id','location_id','production_lot_id','seller_tenant_id','seller_location_id','actor_id','evidence_reference'])assert.equal(exposedSpecColumns.includes(privateColumn),false,'public lot specification projection must not expose '+privateColumn);
+    assert.equal(exposedSpecColumns.includes('schema_definition'),true,'public projection includes only the versioned public schema definition');
+
     const qualityProjectionColumns = await admin.query(
       "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_quality_evidence'"
     );
@@ -302,7 +350,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events','nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events','nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines','nodaltra_agro_lot_spec_snapshots','nodaltra_agro_lot_spec_reviews'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {

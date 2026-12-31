@@ -253,11 +253,67 @@ test("Agro B2B settlement is a protected append-only seller workflow",async()=>{
  assert.match(contract,/export function normalizeAgroSettlement/);assert.match(roles,/agro\.settlement\.manage/);
 });
 
-test("Agro market quotes stay context-only until quality and presentation are normalized",async()=>{
+test("Agro market quotes stay context-only until lot and quote specifications are independently verified",async()=>{
  const [engine,client]=await Promise.all([read("../src/agro-netback.mjs"),read("../src/client.mjs")]);
- assert.match(engine,/qualityGrade:"unmatched"/);
- assert.match(engine,/presentation:"unmatched"/);
- assert.match(engine,/priceComparison:null/);
+ assert.match(engine,/lotSpecificationStatus:lotSpec\?\.reviewDecision\?\?"missing"/);
+ assert.match(engine,/quoteMappingStatus:mapping\?\.mappingStatus\?\?"missing"/);
+ assert.match(engine,/priceComparison:null/);assert.match(engine,/nodaltra_agro_ref_market_quote_spec_mappings/);
  assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
- assert.match(client,/No se calcula una brecha ni una recomendación/);
+ assert.match(client,/Dimensiones faltantes/);
+});
+
+test("Agro commercial specifications are versioned, reviewed independently and gate B2B matches",async()=>{
+ const [router,contract,migration,roles]=await Promise.all([
+  read("../src/agro-network.mjs"),read("../src/agro-product-specs.mjs"),
+  read("../../../packages/nodaltra-postgres-command-ledger/migrations/053_agro_product_commercial_specifications.sql"),
+  read("../src/role-templates.mjs")
+ ]);
+ assert.match(router,/api\.post\("\/lots\/:lotId\/commercial-specifications"/);
+ assert.match(router,/api\.post\("\/lots\/:lotId\/commercial-specifications\/:snapshotId\/reviews"/);
+ assert.match(router,/normalizeAgroCommercialRequirements/);
+ assert.match(router,/commercialSpecExclusions/);
+ assert.match(contract,/compareAgroCommercialSpecifications/);
+ assert.match(migration,/nodaltra_agro_lot_spec_reviews/);
+ assert.match(migration,/schema_definition jsonb/);
+ assert.match(roles,/ROLE_TEMPLATE_VERSION = 9/);
+});
+
+test("B2B market matching includes verified commercial specification diagnostics",async()=>{
+ const [router,contract,migration]=await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/agro-product-specs.mjs"),
+  read("../../../packages/nodaltra-postgres-command-ledger/migrations/053_agro_product_commercial_specifications.sql")
+ ]);
+ assert.match(router,/commercial_requirements/);
+ assert.match(router,/commercialSpecExclusions/);
+ assert.match(router,/commercial_spec_status/);
+ assert.match(contract,/status:"insufficient_evidence"/);
+ assert.match(migration,/nodaltra_agro_public_lot_spec_evidence/);
+ assert.match(migration,/schema_definition jsonb/);
+});
+
+test("Agro commercial specification workspace supports declaration and independent review",async()=>{
+ const client=await read("../src/client.mjs");
+ assert.match(client,/agro-product-specs/);
+ assert.match(client,/agro-commercial-spec-form/);
+ assert.match(client,/agro-commercial-spec-review-form/);
+ assert.match(client,/La persona declarante no puede aprobar su propia especificación/);
+});
+
+test("product-spec workspace uses its own lot permission and supports independent source-quote mapping",async()=>{
+ const [router,client]=await Promise.all([read("../src/agro-network.mjs"),read("../src/client.mjs")]);
+ assert.match(router,/api\.get\("\/commercial-specification-lots"/);
+ assert.match(router,/api\.get\("\/reference\/market-quote-spec-mappings"/);
+ assert.match(router,/api\.post\("\/reference\/market-quote-spec-mappings\/:quoteId"/);
+ assert.match(router,/api\.post\("\/reference\/market-quote-spec-mappings\/:quoteId\/:schemaCode\/:schemaVersion\/reviews"/);
+ assert.match(client,/commercial-specification-lots/);
+ assert.match(client,/agro-quote-spec-map-form/);
+ assert.match(client,/agro-quote-spec-review-form/);
+});
+
+test("quote mapping review queue remains available when a branch has no own production lots",async()=>{
+ const client=await read("../src/client.mjs");
+ assert.match(client,/if\(!lots\.length\)\{/);
+ assert.match(client,/Cola de revisión de mercado/);
+ assert.match(client,/renderAgroQuoteMappingWorkspace\(\{mappings,canMap,canVerify\}\)/);
 });

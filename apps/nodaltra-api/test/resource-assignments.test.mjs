@@ -7,14 +7,14 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 test("P1 workforce templates grant only their assigned-read domain", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 8);
+  assert.equal(ROLE_TEMPLATE_VERSION, 9);
   const roles = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...roles.get("procurement_clerk").permissions], ["procurement.assigned.read"]);
   assert.deepEqual([...roles.get("procurement_approver").permissions].sort(), ["procurement.assigned.read", "procurement.order.approve"]);
   assert.equal(roles.get("procurement_preparer").permissions.includes("procurement.order.approve"), false);
   assert.deepEqual([...roles.get("logistics_dispatcher").permissions], ["logistics.assigned.read"]);
   assert.deepEqual([...roles.get("field_advisor").permissions], ["field.assigned.read"]);
-  assert.deepEqual([...roles.get("quality_inspector").permissions], ["field.assigned.read"]);
+  assert.deepEqual([...roles.get("quality_inspector").permissions].sort(), ["agro.product-spec.read","agro.product-spec.verify","field.assigned.read"]);
   assert.deepEqual([...roles.get("auditor_readonly").permissions], ["security.audit.read"]);
   for (const code of ["procurement_clerk", "logistics_dispatcher", "field_advisor", "quality_inspector"]) {
     const permissions = roles.get(code).permissions;
@@ -23,6 +23,7 @@ test("P1 workforce templates grant only their assigned-read domain", () => {
     assert.equal(permissions.includes("logistics.read"), false);
     assert.equal(permissions.includes("operations.read"), false);
     assert.equal(permissions.some(permission => permission.endsWith(".manage")), false);
+    assert.equal(permissions.includes("agro.product-spec.declare"), false, "quality inspector can review but cannot declare the evidence being reviewed");
   }
 });
 
