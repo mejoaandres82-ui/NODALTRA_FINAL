@@ -448,7 +448,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     `);
     assert.deepEqual(agroInputRoles.rows,[
       {code:'agro_input_controller',permissions:['agro.inventory.adjust','agro.inventory.item.manage','agro.inventory.quarantine','agro.inventory.read']},
-      {code:'agro_input_storekeeper',permissions:['agro.cost.capture','agro.inventory.issue','agro.inventory.read','agro.inventory.receive']}
+      {code:'agro_input_storekeeper',permissions:['agro.inventory.issue','agro.inventory.read','agro.inventory.receive']}
     ],'Agro input storekeeper and controller have distinct least-privilege permissions');
 
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
