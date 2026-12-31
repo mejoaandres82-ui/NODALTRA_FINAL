@@ -812,7 +812,7 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
       fail("OBSERVATION_TEMPORAL_KIND_MISMATCH", field + " no puede etiquetar un pronóstico o dato modelado como observación.");
     }
     return {
-      metricId, value, unit, valueType: definition.valueType, classification,
+      metricId, value, unit, classification,
       observedAt: metricObservedAt,
       evidenceRefs: uniqueTexts(metric.evidenceRefs, field + ".evidenceRefs", 1, 20, 240)
     };
