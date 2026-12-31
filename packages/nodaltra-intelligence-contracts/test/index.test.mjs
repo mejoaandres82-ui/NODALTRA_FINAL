@@ -485,6 +485,59 @@ test("stale monitoring and unresolved critical anomalies block trust readiness",
   assert.equal(readiness.crossTenantAccessGranted, false);
 });
 
+
+test("fresh ingestion timestamps do not disguise stale source observations", () => {
+  const baseline = trustBaseline();
+  const observations = [
+    trustObservation("old_one", "01", baseline, { recordedAt: "2026-12-28T12:05:00Z" }),
+    trustObservation("old_two", "05", baseline, { recordedAt: "2026-12-28T12:05:00Z" }),
+    trustObservation("old_three", "10", baseline, { recordedAt: "2026-12-28T12:05:00Z" })
+  ];
+  const readiness = evaluateOperatingTrustReadiness({
+    baseline, observations,
+    outcomeEvidence: [trustOutcomeEvidence("old_three")],
+    ownerOutcomeReview: trustOwnerReview(baseline),
+    now: trustNow
+  });
+  assert.equal(readiness.status, "monitoring_degraded");
+  assert.equal(readiness.degradedPathways.includes("inventory_to_sale"), true);
+});
+
+test("a later resolved anomaly closes an earlier immutable critical anomaly observation", () => {
+  const baseline = trustBaseline();
+  const observations = trustObservationSet(baseline);
+  observations[0] = trustObservation("obs_one", "20", baseline, {
+    anomalies: [{
+      code: "stock_reconciliation_failed",
+      severity: "critical",
+      status: "open",
+      summary: "No coincide el volumen del lote.",
+      evidenceRefs: ["anomaly_open_evidence"]
+    }]
+  });
+  observations[2] = trustObservation("obs_three", "28", baseline, {
+    anomalies: [{
+      code: "stock_reconciliation_failed",
+      severity: "critical",
+      status: "resolved",
+      summary: "La diferencia se corrigió y verificó.",
+      evidenceRefs: ["anomaly_resolution_evidence"]
+    }]
+  });
+  const readiness = evaluateOperatingTrustReadiness({
+    baseline, observations, outcomeEvidence: [trustOutcomeEvidence()],
+    ownerOutcomeReview: trustOwnerReview(baseline), now: trustNow
+  });
+  assert.equal(readiness.status, "individual_value_validated");
+  assert.deepEqual(readiness.openCriticalAnomalies, []);
+});
+
+test("monitoring consent cannot authorize purposes outside the owner-approved data policy", () => {
+  const baseline = trustBaseline();
+  baseline.monitoringConsent.purposeCodes.push("external_marketing");
+  assert.throws(() => validateOperatingSystemBaseline(baseline), { code: "CONSENT_PURPOSE_OUTSIDE_DATA_POLICY" });
+});
+
 test("owner outcome review is mandatory and a contested result cannot establish trust", () => {
   const baseline = trustBaseline();
   const observations = trustObservationSet(baseline);
@@ -582,6 +635,8 @@ test("agent grants allow only the exact tenant-local read action and never autho
   assert.equal(result.toolCallPermitted, true);
   assert.equal(result.businessSideEffectPermitted, false);
   assert.equal(result.canExecute, false);
+  assert.equal(result.preflightOnly, true);
+  assert.equal(result.runtimeEnforcementRequired, true);
 });
 
 test("agent grants deny another tenant, unlisted purpose, expired grants and non-delegable actions", () => {
@@ -732,6 +787,33 @@ test("interconnection denies before bilateral trust, on expired consent, directi
   }));
   assert.equal(fieldEscalation.decision, "deny");
   assert.equal(fieldEscalation.reasonCode, "INTERCONNECTION_SCOPE_EXCEEDED");
+});
+
+
+test("bidirectional consent cannot be used to exchange data with a third organization", () => {
+  const result = evaluateNetworkInterconnectionGate(interconnectionRequest({
+    consent: networkConsent({ direction: "bidirectional" }),
+    request: {
+      ...interconnectionRequest().request,
+      fromTenantId: "99999999-9999-4999-8999-999999999999",
+      toTenantId: trustCounterparty.tenantId
+    }
+  }));
+  assert.equal(result.decision, "deny");
+  assert.equal(result.reasonCode, "INTERCONNECTION_DIRECTION_DENIED");
+});
+
+test("bilateral field allowlists still reject personal and credential data classes by field name", () => {
+  const consent = networkConsent({
+    fieldAllowlist: ["producer_email"]
+  });
+  const request = interconnectionRequest({
+    consent,
+    request: { ...interconnectionRequest().request, fields: ["producer_email"] }
+  });
+  const result = evaluateNetworkInterconnectionGate(request);
+  assert.equal(result.decision, "deny");
+  assert.equal(result.reasonCode, "SENSITIVE_FIELD_NOT_SHAREABLE");
 });
 
 test("bilateral consent rejects the same person approving for both organizations", () => {
