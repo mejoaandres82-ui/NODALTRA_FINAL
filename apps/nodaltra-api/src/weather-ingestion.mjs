@@ -16,8 +16,6 @@ const WEATHER_SYSTEM_ID = "nodaltra_public_meteorology";
 const NASA_SOURCE_ID = "nasa_power_daily";
 const MET_SOURCE_ID = "met_norway_locationforecast";
 const SYSTEM_ACTOR_ID = "00000000-0000-4000-8000-000000000046";
-const NASA_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const MET_MIN_INTERVAL_MS = 5 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NASA_API_BASE = "https://power.larc.nasa.gov/api/temporal/daily/point";
 const MET_API_BASE = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
@@ -33,11 +31,6 @@ function dayTimestamp(date, hour = 12) {
 }
 function finite(value) {
   return typeof value === "number" && Number.isFinite(value);
-}
-function sourceDue(lastIngestedAt, minimumIntervalMs, nowMs) {
-  if (!lastIngestedAt) return true;
-  const lastMs = Date.parse(lastIngestedAt);
-  return !Number.isFinite(lastMs) || nowMs - lastMs >= minimumIntervalMs;
 }
 function requiredWeatherIdentity(target) {
   const baseline = validateOperatingSystemBaseline(target?.validationBaseline);
@@ -180,6 +173,38 @@ function buildMetNorwayObservation(target, row, recordedAt = new Date().toISOStr
     evidenceRefs
   };
 }
+async function claimWeatherSourceSlot(pool, target, providerId) {
+  return withTransaction(pool, async client => {
+    const result = await client.query(
+      "SELECT public.nodaltra_claim_weather_source_slot($1,$2,$3,$4,$5,$6) AS claimed",
+      [
+        target.tenantId,
+        target.locationId,
+        target.baselineId,
+        Number(target.baselineVersion),
+        target.weatherSite.siteId,
+        providerId
+      ]
+    );
+    return result.rows?.[0]?.claimed === true;
+  });
+}
+async function finishWeatherSourceSlot(pool, target, providerId, success) {
+  return withTransaction(pool, async client => {
+    const result = await client.query(
+      "SELECT public.nodaltra_finish_weather_source_slot($1,$2,$3,$4,$5,$6) AS finished",
+      [
+        target.tenantId,
+        target.locationId,
+        target.baselineId,
+        target.weatherSite.siteId,
+        providerId,
+        success === true
+      ]
+    );
+    return result.rows?.[0]?.finished === true;
+  });
+}
 async function appendObservation(pool, target, observation) {
   const validated = validateOperationalMonitoringObservation(
     observation,
@@ -247,7 +272,8 @@ export async function ingestWeatherTarget(target, {
   };
 
   if (providerIds.has(NASA_SOURCE_ID)) {
-    if (!sourceDue(target.lastNasaIngestedAt ?? target.last_nasa_ingested_at, NASA_MIN_INTERVAL_MS, nowMs)) {
+    const claimed = await claimWeatherSourceSlot(pool, target, NASA_SOURCE_ID);
+    if (!claimed) {
       report.providers[NASA_SOURCE_ID] = { status: "not_due" };
     } else {
       try {
@@ -269,6 +295,7 @@ export async function ingestWeatherTarget(target, {
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
         report.skipped += sourceSkipped;
+        await finishWeatherSourceSlot(pool, target, NASA_SOURCE_ID, true);
         report.providers[NASA_SOURCE_ID] = {
           status: "processed",
           startDate,
@@ -279,6 +306,7 @@ export async function ingestWeatherTarget(target, {
           skipped: sourceSkipped
         };
       } catch (error) {
+        try { await finishWeatherSourceSlot(pool, target, NASA_SOURCE_ID, false); } catch {}
         report.providers[NASA_SOURCE_ID] = {
           status: "failed",
           errorCode: typeof error?.code === "string" ? error.code : "WEATHER_PROVIDER_ERROR"
@@ -288,7 +316,8 @@ export async function ingestWeatherTarget(target, {
   }
 
   if (providerIds.has(MET_SOURCE_ID)) {
-    if (!sourceDue(target.lastMetIngestedAt ?? target.last_met_ingested_at, MET_MIN_INTERVAL_MS, nowMs)) {
+    const claimed = await claimWeatherSourceSlot(pool, target, MET_SOURCE_ID);
+    if (!claimed) {
       report.providers[MET_SOURCE_ID] = { status: "not_due" };
     } else {
       try {
@@ -303,6 +332,7 @@ export async function ingestWeatherTarget(target, {
         }
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
+        await finishWeatherSourceSlot(pool, target, MET_SOURCE_ID, true);
         report.providers[MET_SOURCE_ID] = {
           status: "processed",
           forecastPeriodsReceived: rows.length,
@@ -311,6 +341,7 @@ export async function ingestWeatherTarget(target, {
           attribution: "MET Norway Locationforecast — CC BY 4.0"
         };
       } catch (error) {
+        try { await finishWeatherSourceSlot(pool, target, MET_SOURCE_ID, false); } catch {}
         report.providers[MET_SOURCE_ID] = {
           status: "failed",
           errorCode: typeof error?.code === "string" ? error.code : "WEATHER_PROVIDER_ERROR"
