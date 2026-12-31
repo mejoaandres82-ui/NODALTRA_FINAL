@@ -32,7 +32,7 @@ function attestation(overrides={}) {
     ,...overrides
   };
 }
-function makeClient({coverageStatus="complete",sales=true,settlement=true}={}) {
+function makeClient({coverageStatus="complete",sales=true,settlement=true,marketQuote=null}={}) {
   const calls=[];
   return {
     calls,
@@ -82,7 +82,7 @@ function makeClient({coverageStatus="complete",sales=true,settlement=true}={}) {
           settledAmountMinor:"1080000",reconciledAmountMinor:"1080000"
         }]};
       }
-      if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rowCount:0,rows:[]};
+      if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return marketQuote?{rowCount:1,rows:[marketQuote]}:{rowCount:0,rows:[]};
       throw new Error("Unexpected SQL in test stub: "+sql.slice(0,120));
     }
   };
@@ -240,4 +240,40 @@ test("an order without a seller statement cannot be netback verified",async()=>{
  const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
  assert.equal(result.realizedSales[0].settlementStatus,"missing");assert.equal(result.realizedSales[0].readiness,"settlement_statement_missing");
  assert.equal(result.realizedSales[0].netSettlementPerDeliveredUnit,null);assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,null);
+});
+
+test("market quote remains context-only until lot quality and presentation can be matched",async()=>{
+ const client=makeClient({marketQuote:{
+  sourceCode:"SNIIM_QRO",sourceName:"Sistema Nacional de Información e Integración de Mercados",
+  authority:"Secretaría de Economía",observedOn:"2026-12-01",marketCode:"QRO_ABASTO",
+  marketName:"Mercado de Abasto de Querétaro",origin:"Nacional",qualityGrade:"Primera",
+  presentation:"Caja 10 kg",normalizedMinPerKg:"18.000000",normalizedMaxPerKg:"24.000000",
+  normalizedModePerKg:"21.000000",currency:"MXN",normalizationMethod:"declared net content",
+  sourceUrl:"https://example.invalid/source",notes:"Referencia de prueba"
+ }});
+ const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
+ assert.equal(result.marketReference.status,"context_only");
+ assert.equal(result.marketReference.freshness,"aging");
+ assert.equal(result.marketReference.comparability.productCode,"matched");
+ assert.equal(result.marketReference.comparability.state,"matched");
+ assert.equal(result.marketReference.comparability.qualityGrade,"unmatched");
+ assert.equal(result.marketReference.comparability.presentation,"unmatched");
+ assert.equal(result.marketReference.comparability.farmGateEquivalent,false);
+ assert.equal(result.marketReference.priceComparison,null);
+ assert.match(result.marketReference.warning,/no tiene grado de calidad ni presentación comercial normalizados/);
+});
+test("future-dated market observations are not treated as current references",async()=>{
+ const client=makeClient({marketQuote:{
+  sourceCode:"SNIIM_QRO",sourceName:"Sistema Nacional de Información e Integración de Mercados",
+  authority:"Secretaría de Economía",observedOn:"2026-12-31",marketCode:"QRO_ABASTO",
+  marketName:"Mercado de Abasto de Querétaro",origin:"Nacional",qualityGrade:"Primera",
+  presentation:"Caja 10 kg",normalizedMinPerKg:"18.000000",normalizedMaxPerKg:"24.000000",
+  normalizedModePerKg:"21.000000",currency:"MXN",normalizationMethod:"declared net content",
+  sourceUrl:"https://example.invalid/source",notes:"Referencia futura de prueba"
+ }});
+ const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
+ assert.equal(result.marketReference.status,"invalid_date");
+ assert.equal(result.marketReference.freshness,"invalid_future_date");
+ assert.equal(result.marketReference.priceComparison,null);
+ assert.match(result.marketReference.warning,/posterior a la fecha de evaluación/);
 });

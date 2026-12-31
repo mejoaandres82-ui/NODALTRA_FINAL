@@ -252,3 +252,12 @@ test("Agro B2B settlement is a protected append-only seller workflow",async()=>{
  assert.match(engine,/nodaltra_agro_b2b_settlements/);assert.match(engine,/netSettlementPerDeliveredUnit/);
  assert.match(contract,/export function normalizeAgroSettlement/);assert.match(roles,/agro\.settlement\.manage/);
 });
+
+test("Agro market quotes stay context-only until quality and presentation are normalized",async()=>{
+ const [engine,client]=await Promise.all([read("../src/agro-netback.mjs"),read("../src/client.mjs")]);
+ assert.match(engine,/qualityGrade:"unmatched"/);
+ assert.match(engine,/presentation:"unmatched"/);
+ assert.match(engine,/priceComparison:null/);
+ assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
+ assert.match(client,/No se calcula una brecha ni una recomendación/);
+});

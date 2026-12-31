@@ -58,7 +58,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     throw new TypeError("targetMarginBps debe estar entre 100 y 9000.");
 
   const lotResult=await client.query(
-    "SELECT production_lot_id AS \"productionLotId\",production_unit_id AS \"productionUnitId\",production_cycle_id AS \"productionCycleId\",lot_code AS \"lotCode\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_produced::text AS \"quantityProduced\",quantity_lost::text AS \"quantityLost\",quantity_unit AS \"quantityUnit\",currency,state_code AS \"stateCode\",municipality_code AS \"municipalityCode\",municipality_name AS \"municipalityName\",produced_on AS \"producedOn\",harvest_on AS \"harvestOn\",status FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3",
+    "SELECT production_lot_id AS \"productionLotId\",production_unit_id AS \"productionUnitId\",production_cycle_id AS \"productionCycleId\",lot_code AS \"lotCode\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_produced::text AS \"quantityProduced\",quantity_lost::text AS \"quantityLost\",quantity_unit AS \"quantityUnit\",quality_status AS \"qualityStatus\",currency,state_code AS \"stateCode\",municipality_code AS \"municipalityCode\",municipality_name AS \"municipalityName\",produced_on AS \"producedOn\",harvest_on AS \"harvestOn\",status FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3",
     [tenantId,locationId,productionLotId]
   );
   if(!lotResult.rowCount) {
@@ -183,10 +183,20 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     const latest=quote.rows[0]??null;
     if(latest) {
       const ageDays=dayDistance(latest.observedOn,now.toISOString());
+      const futureDated=ageDays<0;
+      const freshness=futureDated?"invalid_future_date":ageDays<=14?"current":ageDays<=30?"aging":"stale";
       output.marketReference={
-        ...latest,ageDays,freshness:ageDays<=14?"current":ageDays<=30?"aging":"stale",
+        ...latest,ageDays,freshness,status:futureDated?"invalid_date":"context_only",
+        comparability:{
+          productCode:"matched",state:"matched",currency:"matched",normalizedUnit:"kg",
+          lotQualityStatus:lot.qualityStatus||"unknown",qualityGrade:"unmatched",
+          presentation:"unmatched",farmGateEquivalent:false
+        },
+        priceComparison:null,
         useAsFarmGatePrice:false,
-        warning:"Referencia mayorista/mercado normalizada por kg. No es oferta en origen ni precio liquidado al productor."
+        warning:futureDated
+          ?"La fecha de la cotización es posterior a la fecha de evaluación; se conserva como referencia sin uso decisorio."
+          :"Coincide en producto, estado, moneda y normalización por kg, pero el lote no tiene grado de calidad ni presentación comercial normalizados para validar equivalencia. Se muestra solo como contexto; no se calcula brecha contra el precio piso ni una recomendación de precio."
       };
     } else output.marketReference={status:"missing",warning:"No se encontró cotización comparable por producto, estado, moneda y kg."};
   } else output.marketReference={status:"not_comparable",warning:"La unidad o el código de producto no permite comparar esta cotización por kg sin una conversión explícita."};
