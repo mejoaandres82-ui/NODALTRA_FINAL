@@ -55,12 +55,13 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
           createdAt:"2026-12-20T12:00:00.000Z"
         }]};
       }
-      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")) {
+      if(sql.includes("GROUP BY e.currency")) {
         return {rowCount:1,rows:[{
           currency:"MXN",netAllocatedMinor:"900000",costEntryCount:12,
           firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"],recognitionBases:["consumed_input"]
         }]};
       }
+      if(sql.includes("GROUP BY a.target_type"))return {rowCount:0,rows:[]};
       if(sql.includes("FROM public.nodaltra_agro_fulfillments f")) {
         return sales?{rowCount:1,rows:[{
           orderId:"55555555-5555-4555-8555-555555555555",orderStatus:"completed",
@@ -74,10 +75,6 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
           settledAmountMinor:"1125000",reconciledAmountMinor:"1125000"
         }]};
       }
-      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")&&sql.includes("targetType"))return {rowCount:0,rows:[]};
-      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")&&sql.includes("target_type AS"))return {rowCount:0,rows:[]};
-      if(sql.includes("GROUP BY a.target_type"))return {rowCount:0,rows:[]};
-      if(sql.includes("nodaltra_agro_cost_allocations a")&&sql.includes("production_cycle_id"))return {rowCount:0,rows:[]};
       if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rowCount:0,rows:[]};
       throw new Error("Unexpected SQL in test stub: "+sql.slice(0,120));
     }
@@ -113,7 +110,7 @@ test("cash operating coverage cannot include imputed family labor, depreciation 
 test("attestation evidence only accepts references and hashes, not arbitrary payloads",()=>{
  assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
   evidence:[{type:"invoice",reference:"EXP-1",password:"secret"}]
- })),{code:"INVALID_COVERAGE_EVIDENCE"});
+ })),{code:"UNKNOWN_EVIDENCE_FIELD"});
 });
 
 test("partial cost coverage blocks break-even price even when actual costs exist",async()=>{
