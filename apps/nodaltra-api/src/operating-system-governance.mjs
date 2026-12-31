@@ -10,6 +10,8 @@ import {
   evaluateOperatingTrustReadiness
 } from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
 import {
+  getProductionPathwayBlueprints,
+  getProductionMethodReferences,
   evaluateMaizeProductionPathway,
   evaluateBovineProductionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
@@ -95,6 +97,23 @@ async function insertBaseline(client, authorization, user, baseline) {
   );
   return saved.rows[0].baseline;
 }
+
+/** Authenticated templates only; discovered systems are not treated as connected and create no grants. */
+api.get("/production-pathways", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => context.json({
+    ok: true,
+    schemaVersion: 1,
+    tenantId: authorization.tenantId,
+    locationId: authorization.locationId,
+    templates: getProductionPathwayBlueprints(),
+    methodReferences: getProductionMethodReferences(),
+    defaultGrantsCreated: false,
+    systemsConnected: false,
+    message: "Estas son plantillas de medición. La organización debe registrar sus sistemas, validar cada fuente y aprobar explícitamente el monitoreo antes de enviar observaciones."
+  })
+));
 
 api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
   const result = await client.query(
