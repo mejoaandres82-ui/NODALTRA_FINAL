@@ -473,9 +473,13 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
       const isAgroInput=Boolean(poLine.rows[0].agro_input_item_id);
       if(auth.grantedPermission==="agro.inventory.receive"&&!isAgroInput)inputError("AGRO_RECEIVER_SCOPE_ONLY","El almacenista de insumos solo puede recibir líneas Agro.",403);
       if(isAgroInput&&poLine.rows[0].inventory_ingredient_id)inputError("MIXED_INVENTORY_VERTICALS","La línea no puede afectar dos inventarios.",409);
-      const inspectionStatus=line.inspectionStatus??"accepted";
+      const acceptedNumber=Number(accepted),rejectedNumber=Number(rejected);
+      const inspectionStatus=line.inspectionStatus??(
+        acceptedNumber===0&&rejectedNumber>0?"rejected":isAgroInput?"quarantined":"accepted"
+      );
       if(!["accepted","quarantined","rejected"].includes(inspectionStatus))inputError("INVALID_INSPECTION_STATUS","Estado de inspección no válido.");
-      if(inspectionStatus==="rejected"&&Number(accepted)>0)inputError("REJECTED_QUANTITY_NOT_ACCEPTABLE","Una línea rechazada no puede aumentar existencias.");
+      if(inspectionStatus==="rejected"&&acceptedNumber>0)inputError("REJECTED_QUANTITY_NOT_ACCEPTABLE","Una línea rechazada no puede aumentar existencias.");
+      if(isAgroInput&&acceptedNumber>0&&rejectedNumber>0&&inspectionStatus!=="quarantined")inputError("PARTIAL_RECEIPT_REQUIRES_QUARANTINE","Una recepción parcialmente rechazada debe quedar en cuarentena hasta resolver la inspección.");
       if(!isAgroInput&&["supplierLotCode","manufacturedOn","expiresOn","storageArea","inspectionStatus","certificateReference"].some(key=>line[key]!=null))inputError("AGRO_RECEIPT_FIELDS_REQUIRE_AGRO_ITEM","Los datos de lote Agro requieren un artículo Agro.");
       await client.query(
         "INSERT INTO nodaltra_goods_receipt_lines(tenant_id,location_id,receipt_id,receipt_line_id,purchase_order_id,purchase_order_line_id,accepted_quantity,rejected_quantity,rejection_reason,unit_cost_minor,supplier_lot_code,manufactured_on,expires_on,storage_area,inspection_status,certificate_reference) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
