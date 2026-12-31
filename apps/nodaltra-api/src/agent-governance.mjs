@@ -400,10 +400,10 @@ export async function executeAuthorizedAgentTool(client, {
   }
 
   const usage = await client.query(
-    "SELECT COUNT(*) FILTER (WHERE run_id=$5) AS run_calls,COUNT(*) AS hour_calls " +
+    "SELECT COUNT(*) FILTER (WHERE run_id=$5) AS run_calls," +
+    "COUNT(*) FILTER (WHERE created_at>=now()-interval '1 hour') AS hour_calls " +
     "FROM " + RESERVATION_TABLE +
-    " WHERE tenant_id=$1 AND location_id=$2 AND grant_id=$3 AND grant_version=$4 " +
-    "AND created_at>=now()-interval '1 hour'",
+    " WHERE tenant_id=$1 AND location_id=$2 AND grant_id=$3 AND grant_version=$4",
     [authorization.tenantId, authorization.locationId, grant.grantId, grant.version, runId]
   );
   const runCalls = Number(usage.rows[0]?.run_calls || 0);
