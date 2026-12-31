@@ -507,8 +507,10 @@ export function evaluateBovineProductionPathway({baseline,observations}={}) {
     const dmFraction=numericReading(selected.bovine_feed_dry_matter_fraction,"bovine_feed_dry_matter_fraction","documented");
     const animalDays=numericReading(selected.bovine_animal_days,"bovine_animal_days");
     const deaths=numericReading(selected.bovine_deaths_count,"bovine_deaths_count");
-    if (!sameCohort || (cohort&&feedCohort!==cohort) || (weightGroup && feedGroup.token!==weightGroup.token)) {
+    if (!sameCohort || (cohort&&feedCohort!==cohort)) {
       missingInformation.push("Los registros de alimento y pesajes no pertenecen a la misma cohorte.");
+    } else if (weightGroup && feedGroup.token!==weightGroup.token) {
+      missingInformation.push("El balance de alimento y los pesajes no cubren el mismo periodo.");
     } else if (offered!==null&&refused!==null&&dmFraction!==null&&animalDays!==null&&deaths!==null
       &&offered>=refused&&refused>=0&&dmFraction>0&&dmFraction<=1&&animalDays>0
       &&Number.isInteger(deaths)&&deaths>=0) {
