@@ -2,6 +2,8 @@
  * Deterministic netback and break-even preflight for a single Agro output lot.
  * It never treats wholesale quotes as farm-gate prices or missing costs as zero.
  */
+import { normalizeAgroCostEvidence } from "./agro-costs.mjs";
+
 const COST_CODES = Object.freeze([
   "seed","fertilizer","crop_protection","feed","veterinary","medicine","breeding",
   "labor","family_labor","water","energy","fuel","machinery_rental",
@@ -104,7 +106,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
   }
 
   const salesResult=await client.query(
-    "SELECT o.order_id AS \"orderId\",o.status AS \"orderStatus\",o.quantity::text AS \"orderedQuantity\",o.total_minor::text AS \"contractTotalMinor\",o.currency,count(DISTINCT ol.line_id)::integer AS \"orderLineCount\",min(ol.unit) AS \"orderUnit\",COALESCE(sum(CASE WHEN f.status='delivered' THEN f.quantity ELSE 0 END),0)::text AS \"deliveredQuantity\",count(f.fulfillment_id)::integer AS \"fulfillmentCount\" FROM public.nodaltra_agro_fulfillments f JOIN public.nodaltra_b2b_orders o ON o.buyer_tenant_id=f.buyer_tenant_id AND o.buyer_location_id=f.buyer_location_id AND o.order_id=f.order_id AND o.seller_tenant_id=f.seller_tenant_id AND o.seller_location_id=f.seller_location_id JOIN public.nodaltra_b2b_order_lines ol ON ol.buyer_tenant_id=o.buyer_tenant_id AND ol.buyer_location_id=o.buyer_location_id AND ol.order_id=o.order_id WHERE f.seller_tenant_id=$1 AND f.seller_location_id=$2 AND f.production_lot_id=$3 GROUP BY o.order_id,o.status,o.quantity,o.total_minor,o.currency ORDER BY o.created_at DESC",
+    "SELECT o.order_id AS \"orderId\",o.status AS \"orderStatus\",o.quantity::text AS \"orderedQuantity\",o.total_minor::text AS \"contractTotalMinor\",o.currency,count(DISTINCT ol.line_id)::integer AS \"orderLineCount\",min(ol.unit) AS \"orderUnit\",COALESCE(sum(CASE WHEN f.status='delivered' THEN f.quantity ELSE 0 END),0)::text AS \"deliveredQuantity\",count(f.fulfillment_id)::integer AS \"fulfillmentCount\" FROM public.nodaltra_agro_fulfillments f JOIN public.nodaltra_b2b_orders o ON o.buyer_tenant_id=f.buyer_tenant_id AND o.buyer_location_id=f.buyer_location_id AND o.order_id=f.order_id AND o.seller_tenant_id=f.seller_tenant_id AND o.seller_location_id=f.seller_location_id JOIN public.nodaltra_b2b_order_lines ol ON ol.buyer_tenant_id=o.buyer_tenant_id AND ol.buyer_location_id=o.buyer_location_id AND ol.order_id=o.order_id WHERE f.seller_tenant_id=$1 AND f.seller_location_id=$2 AND f.production_lot_id=$3 GROUP BY o.order_id,o.status,o.quantity,o.total_minor,o.currency ORDER BY max(o.created_at) DESC",
     [tenantId,locationId,productionLotId]
   );
   for(const order of salesResult.rows) {
@@ -114,7 +116,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     );
     const p=payment.rows[0];
     const fullDelivery=order.orderLineCount===1&&order.orderUnit===lot.quantityUnit&&
-      scaled(order.deliveredQuantity)===scaled(order.orderedQuantity)&&order.orderStatus==="completed";
+      scaled(order.deliveredQuantity)===scaled(order.orderedQuantity)&&["delivered","completed"].includes(order.orderStatus);
     const fullyReconciled=Number(p.paymentCount)>0&&p.paymentCount===p.settledPaymentCount&&
       p.paymentCount===p.matchedSettledPaymentCount&&BigInt(p.reconciledAmountMinor)===BigInt(order.contractTotalMinor);
     const cashPrice=fullDelivery&&fullyReconciled?unitMajorPrice(p.reconciledAmountMinor,order.deliveredQuantity):null;
@@ -196,10 +198,9 @@ export function validateAgroCostCoverageAttestation(input) {
   if(typeof key!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._:-]{11,179}$/.test(key))throw Object.assign(new TypeError("idempotencyKey no válida."),{code:"INVALID_IDEMPOTENCY_KEY"});
   const lot=input.productionLotId;
   if(typeof lot!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lot))throw Object.assign(new TypeError("productionLotId no válido."),{code:"INVALID_PRODUCTION_LOT_ID"});
-  const evidence=input.evidence??[];
-  const evidenceKeys=new Set(["type","reference","sha256","observedAt","method"]);
-  if(!Array.isArray(evidence)||evidence.length>20||evidence.some(x=>!x||typeof x!=="object"||Array.isArray(x)||Object.keys(x).some(k=>!evidenceKeys.has(k))||((!x.reference||typeof x.reference!=="string")&&(!x.sha256||typeof x.sha256!=="string"))))
-    throw Object.assign(new TypeError("evidence debe contener referencias tipadas con folio o hash."),{code:"INVALID_COVERAGE_EVIDENCE"});
+  let evidence;
+  try { evidence=normalizeAgroCostEvidence(input.evidence??[],8192); }
+  catch(error) { throw Object.assign(new TypeError(error.message),{code:error.code||"INVALID_COVERAGE_EVIDENCE"}); }
   return Object.freeze({
     productionLotId:lot,coverageStatus:input.coverageStatus,costScope:input.costScope,
     periodStart:input.periodStart,periodEnd:input.periodEnd,
