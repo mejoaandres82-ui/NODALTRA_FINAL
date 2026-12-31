@@ -121,7 +121,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
       output.blockers.push({code:"NONCASH_RECOGNITION_IN_CASH_SCOPE",message:"Hay costos imputados o de oportunidad asignados al lote. Separa la base de caja de la base económica antes de calcular."});
   }
   const parentCostResult=await client.query(
-    "SELECT a.target_type AS \\"targetType\\",count(DISTINCT a.cost_entry_id)::integer AS \\"costEntryCount\\",COALESCE(sum(a.allocated_amount_minor),0)::text AS \\"allocatedMinor\\" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND e.entry_type='cost' AND e.record_basis='actual' AND a.allocation_type='allocation' AND ((a.target_type='production_cycle' AND a.production_cycle_id=$3::uuid) OR (a.target_type='production_unit' AND a.production_unit_id=$4::uuid)) GROUP BY a.target_type",
+    \`SELECT a.target_type AS "targetType",count(DISTINCT a.cost_entry_id)::integer AS "costEntryCount",COALESCE(sum(a.allocated_amount_minor),0)::text AS "allocatedMinor" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND e.entry_type='cost' AND e.record_basis='actual' AND a.allocation_type='allocation' AND ((a.target_type='production_cycle' AND a.production_cycle_id=$3::uuid) OR (a.target_type='production_unit' AND a.production_unit_id=$4::uuid)) GROUP BY a.target_type\`,
     [tenantId,locationId,lot.productionCycleId,lot.productionUnitId]
   );
   if(parentCostResult.rowCount)
