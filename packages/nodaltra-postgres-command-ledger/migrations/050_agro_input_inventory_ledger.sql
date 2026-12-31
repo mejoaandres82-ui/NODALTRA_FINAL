@@ -82,6 +82,59 @@ ALTER TABLE public.nodaltra_purchase_order_lines
       AND inventory_ingredient_id IS NULL)
   );
 
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_purchase_line_input_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  item public.nodaltra_agro_input_items%ROWTYPE;
+  supplier_item public.nodaltra_supplier_items%ROWTYPE;
+BEGIN
+  IF NEW.agro_input_item_id IS NULL THEN
+    IF NEW.agro_input_quantity_per_purchase_unit IS NOT NULL
+       OR NEW.agro_input_base_unit_snapshot IS NOT NULL THEN
+      RAISE EXCEPTION 'Agro purchase line snapshot requires an Agro input item' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.inventory_ingredient_id IS NOT NULL OR NEW.supplier_item_id IS NULL THEN
+    RAISE EXCEPTION 'Agro purchase lines require one linked supplier SKU and cannot also use generic inventory' USING ERRCODE='23514';
+  END IF;
+
+  SELECT * INTO item
+    FROM public.nodaltra_agro_input_items
+   WHERE tenant_id=NEW.tenant_id
+     AND location_id=NEW.location_id
+     AND input_item_id=NEW.agro_input_item_id
+     AND status='active';
+  IF NOT FOUND OR item.base_unit<>NEW.agro_input_base_unit_snapshot THEN
+    RAISE EXCEPTION 'Agro purchase line requires an active input item with matching base unit' USING ERRCODE='23514';
+  END IF;
+
+  SELECT * INTO supplier_item
+    FROM public.nodaltra_supplier_items
+   WHERE tenant_id=NEW.tenant_id
+     AND location_id=NEW.location_id
+     AND supplier_item_id=NEW.supplier_item_id
+     AND status='active';
+  IF NOT FOUND
+     OR supplier_item.agro_input_item_id IS DISTINCT FROM NEW.agro_input_item_id
+     OR supplier_item.base_unit<>NEW.agro_input_base_unit_snapshot
+     OR supplier_item.inventory_quantity_per_purchase_unit<>NEW.agro_input_quantity_per_purchase_unit
+     OR NEW.inventory_quantity_per_purchase_unit<>NEW.agro_input_quantity_per_purchase_unit THEN
+    RAISE EXCEPTION 'Agro purchase line must freeze the linked supplier SKU, base unit and conversion factor' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER nodaltra_agro_purchase_line_input_guard
+BEFORE INSERT OR UPDATE ON public.nodaltra_purchase_order_lines
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_purchase_line_input_guard();
+
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD COLUMN IF NOT EXISTS supplier_lot_code text,
   ADD COLUMN IF NOT EXISTS manufactured_on date,
@@ -987,6 +1040,14 @@ SELECT r.tenant_id,r.role_id,p.permission_code
  WHERE r.is_system=true
    AND r.code IN ('owner','manager')
 ON CONFLICT DO NOTHING;
+
+DELETE FROM public.nodaltra_role_permissions rp
+ USING public.nodaltra_roles r
+ WHERE rp.tenant_id=r.tenant_id
+   AND rp.role_id=r.role_id
+   AND r.is_system=true
+   AND r.code='agro_input_storekeeper'
+   AND rp.permission_code='agro.cost.capture';
 
 INSERT INTO public.nodaltra_role_permissions(tenant_id,role_id,permission_code)
 SELECT r.tenant_id,r.role_id,p.permission_code
