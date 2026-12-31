@@ -147,6 +147,7 @@ function insertPool(insertedRows, { claimAllowed = true, calls = [] } = {}) {
           assert.match(sql, /nodaltra_append_weather_observation/);
           const observation = JSON.parse(args[5]);
           insertedRows.push(observation);
+          calls.push({ type: "append", sourceRef: observation.sourceRef });
           return { rows: [{ outcome: "inserted" }] };
         },
         async release() {}
@@ -179,6 +180,8 @@ test("weather ingestion persists NASA modelled daily inputs and MET forecast per
     "nasa_power_daily", "met_norway_locationforecast"
   ]);
   assert.equal(poolCalls.filter(call => call.type === "finish" && call.success === true).length, 2);
+  assert.equal(poolCalls.filter(call => call.type === "append").length, 2,
+    "one transaction batch should append all daily rows from each provider, not reconnect per forecast period");
   assert.equal(result.providers.nasa_power_daily.status, "processed");
   assert.equal(result.providers.met_norway_locationforecast.status, "processed");
   assert.equal(fetchCalls.length, 2);
