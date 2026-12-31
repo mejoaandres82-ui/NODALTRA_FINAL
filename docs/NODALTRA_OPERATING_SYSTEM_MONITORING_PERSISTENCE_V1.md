@@ -35,12 +35,14 @@ All routes require an authenticated user and the existing organization/location 
 
 | Method | Route | Permission | Effect |
 |---|---|---|---|
-| GET | `/baselines` | `operating_system.baseline.read` | Latest version of each baseline in the current scope |
+| GET | `/baselines` | `operating_system.monitoring.read` | Latest version of each baseline in the current scope |
 | POST | `/baselines` | `operating_system.baseline.manage` | Append pending baseline version; requires `expectedVersion` (0 for new) |
 | POST | `/baselines/:baselineId/approve` | `operating_system.baseline.manage` | Owner approves the exact pending version; appends approved version and grants read-only monitoring consent |
 | POST | `/baselines/:baselineId/suspend` | `operating_system.baseline.manage` | Owner revokes monitoring consent; appends a suspended version with a reason |
 | GET | `/baselines/:baselineId/observations` | `operating_system.monitoring.read` | Full observation history across baseline versions |
 | POST | `/baselines/:baselineId/observations` | `operating_system.monitoring.write` | Append one observation to the exact latest approved version |
+| POST | `/baselines/:baselineId/imports/csv` | `operating_system.monitoring.write` | Import a bounded CSV export into normalized read-only observations |
+
 | GET | `/baselines/:baselineId/readiness` | `operating_system.monitoring.read` | Recompute trust readiness from persisted evidence |
 | POST | `/baselines/:baselineId/outcome-review` | `operating_system.outcome.review` | Owner-attested outcome assessment; never an agent approval |
 
@@ -50,7 +52,7 @@ Baseline approval requires the exact current `expectedVersion` and a non-empty p
 
 Observation submission does not accept a client-provided tenant, location, actor or recording timestamp. The API derives scope from the authenticated context and sets `recordedAt` itself. Contract validation checks the exact baseline version, connected system, pathway references, allowed metrics, unit consistency and evidence references.
 
-Outcome-review submission requires `expectedBaselineVersion`, at least one `outcomeEvidence` item, a `decision` of `confirmed` or `contested`, and owner evidence references. The API derives `assessedByActorId`, `assessedAt`, `actorId` and `reviewedAt` from the authenticated owner.
+Outcome-review submission requires `expectedBaselineVersion`, at least one `outcomeEvidence` item, a `decision` of `confirmed` or `contested`, evidence references, and a written `ownerStatement` (10–1,500 characters) recording what the owner verified. The API derives `assessedByActorId`, `assessedAt`, `actorId` and `reviewedAt` from the authenticated owner. The statement is preserved in the immutable assessment record; the readiness engine receives only its contracted decision/identity/evidence fields.
 
 ## Role permissions
 
@@ -65,11 +67,26 @@ The same permission codes are attached during the platform bootstrap for new org
 
 NODALTRA’s live organization and location keys are text identifiers such as `tenant-<uuid>` and `location-<uuid>`. The intelligence contracts now validate these as stable, bounded tenant references. User/actor identities and approver identities remain UUIDs. This change avoids forcing identity migrations or substituting pseudonyms for the existing organization/location keys.
 
+## First read-only file connector
+
+The initial connector supports owner-confirmed spreadsheet exports through the authenticated CSV import route:
+`POST /baselines/:baselineId/imports/csv`.
+
+- CSV only; up to 32 KiB and 100 non-empty rows per batch.
+- The user explicitly selects the registered file-ingest system, pathway, source reference, date column, metric-to-column mapping, delimiter and decimal separator.
+- Timestamps must be ISO 8601 with timezone or `YYYY-MM-DD` (interpreted as the start of that UTC date); metric cells must be unambiguous finite numbers with no thousands separators.
+- The import must target the latest approved baseline version and an owner-granted monitoring purpose.
+- The server validates all rows and inserts the batch in one transaction. Duplicate file fingerprints are rejected; one invalid row or duplicate aborts the full batch.
+- The raw file is processed in memory and discarded. The database stores normalized observations, per-row source references and a SHA-256 fingerprint, not the uploaded spreadsheet.
+- Import idempotency is scoped to tenant, location, baseline/version, system, pathway, source and exact file contents. Re-importing the same file is blocked within that version/path; a later baseline version can be independently measured with the same export. Idempotency is scoped to tenant, location, baseline/version, system, pathway, source and exact file contents: the same file may be reimported only after a new baseline version or in a different registered operating path.
+- The connector has read-only semantics and cannot update the customer's spreadsheet or ERP. It is a manual export/import adapter, not a scheduled synchronization or direct OAuth/API integration.
+- A successful file upload attests the file was available at import time; it is not a continuous uptime measurement of the source system.
+
 ## Explicit non-capabilities in v1
 
 This slice does **not** claim or enable:
-- live ERP, accounting, inventory, scale, sensor, spreadsheet, carrier or bank connectors;
-- scheduled external collection, automatic source polling or an operational dashboard/alert delivery system;
+- direct/live ERP, accounting, inventory, scale, sensor, spreadsheet, carrier or bank connectors. The CSV export/import adapter above is manual, bounded and read-only, not scheduled synchronization;
+- scheduled external collection, automatic source polling, or alert/email/SMS dispatch. The authenticated operating-systems workspace shows persisted evidence and readiness, but it is not a real-time alerting/incident platform;
 - storage or resolution of raw OAuth/API credentials (only opaque secret references may appear in a baseline);
 - agent grants, tool invocation, quota counters, live revocation enforcement or autonomous business actions;
 - bilateral interconnection, cross-tenant projections, marketplace exposure or agent access to another organization;
@@ -80,6 +97,6 @@ Observations can be recorded through the authenticated API, but the connector/co
 
 ## Validation
 
-The API CI verifies Hono module syntax, edge mutation rate limiting, authenticated route boundaries, Worker build and package tests. The PostgreSQL integration suite exercises migration 044, table RLS/FORCE RLS, scoped owner writes, tenant/location isolation, runtime-role privilege limits and append-only mutation rejection. The intelligence contracts suite verifies real NODALTRA prefixed organization/location identifiers as well as UUID actor identities.
+The API CI verifies Hono module syntax, the operating-systems workspace and its role-specific templates, CSV parser/header/date handling, edge mutation rate limiting, authenticated route boundaries, Worker build and package tests. The PostgreSQL integration suite exercises migration 044, table RLS/FORCE RLS, scoped owner writes, tenant/location isolation, runtime-role privilege limits and append-only mutation rejection. The intelligence contracts suite verifies real NODALTRA prefixed organization/location identifiers as well as UUID actor identities.
 
 A successful CI result validates these repository checks. It does not mean migration 044 has been applied to the hosted database or that production has been deployed.
