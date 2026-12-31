@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_agent_authorization_grants (
   CHECK ((grant_json->>'baselineVersion')::integer=baseline_version),
   CHECK (grant_json->>'status'=status),
   CHECK (grant_json->>'issuedByActorId'=issued_by_actor_id::text),
-  CHECK (NULLIF(grant_json->>'expiresAt','')::timestamptz=expires_at),
+  CHECK (NULLIF(grant_json->>'expiresAt','')::timestamptz IS NOT DISTINCT FROM expires_at),
   CHECK (
     (status='pending' AND approved_by_actor_id IS NULL AND revoked_by_actor_id IS NULL
       AND grant_json->>'approvedByActorId' IS NULL AND grant_json->>'approvedAt' IS NULL
