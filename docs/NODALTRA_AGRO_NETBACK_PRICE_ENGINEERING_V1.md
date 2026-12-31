@@ -80,7 +80,7 @@ Tampoco se habilita un piso de caja si se detectan registros de reconocimiento `
 ## 5. Reglas conservadoras que bloquean el cálculo
 
 - No hay precio piso si (Q_cleq0), no hay costos reales netos o no existe declaración completa.
-- Los costos se toman solo cuando están asignados **directamente al lote**. Costos en ciclo o unidad padre bloquean el cálculo hasta que se distribuyan con un driver medido y una asignación auditable. El motor no los distribuye de forma arbitraria.
+- Los costos se toman solo cuando están asignados **directamente al lote**. Costos en ciclo o unidad padre dentro del periodo atestado bloquean el cálculo hasta que se distribuyan con un driver medido y una asignación auditable. El motor no los distribuye de forma arbitraria ni arrastra costos de otros periodos.
 - Si una categoría se declaró “no aplica” pero sí existen costos reales asignados de esa categoría, la declaración no es consistente y el precio queda bloqueado.
 - No se suman monedas distintas ni se convierten divisas implícitamente.
 - La atestación debe cubrir las fechas de todos los costos incluidos.
