@@ -1,0 +1,311 @@
+-- NODALTRA owner-authorized public weather ingestion v1.
+-- This migration adds a narrowly-scoped system capability; it does not grant the
+-- runtime general cross-tenant table access or an actor impersonation facility.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.nodaltra_weather_ingestion_targets()
+RETURNS TABLE (
+  tenant_id text,
+  location_id text,
+  baseline_id text,
+  baseline_version integer,
+  owner_actor_id uuid,
+  weather_site jsonb,
+  validation_baseline jsonb,
+  last_nasa_ingested_at timestamptz,
+  last_met_ingested_at timestamptz
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog,public
+SET row_security=off
+AS $$
+  WITH current_baselines AS (
+    SELECT DISTINCT ON (b.tenant_id,b.location_id,b.baseline_id)
+      b.tenant_id,b.location_id,b.baseline_id,b.version,b.owner_actor_id,b.status,b.baseline_json
+    FROM public.nodaltra_operating_system_baselines b
+    ORDER BY b.tenant_id,b.location_id,b.baseline_id,b.version DESC
+  )
+  SELECT
+    b.tenant_id,
+    b.location_id,
+    b.baseline_id,
+    b.version,
+    b.owner_actor_id,
+    site.value AS weather_site,
+    jsonb_build_object(
+      'schemaVersion', b.baseline_json->'schemaVersion',
+      'baselineId', b.baseline_json->'baselineId',
+      'version', b.baseline_json->'version',
+      'tenantId', b.baseline_json->'tenantId',
+      'locationId', b.baseline_json->'locationId',
+      'ownerActorId', b.baseline_json->'ownerActorId',
+      'status', b.baseline_json->'status',
+      'jurisdiction', b.baseline_json->'jurisdiction',
+      'businessProfile', b.baseline_json->'businessProfile',
+      'systems', (
+        SELECT jsonb_agg(jsonb_build_object(
+          'systemId', configured.value->>'systemId',
+          'systemType', configured.value->>'systemType',
+          'displayName', configured.value->>'displayName',
+          'ownerRole', configured.value->>'ownerRole',
+          'integrationMode', configured.value->>'integrationMode',
+          'accessMode', configured.value->>'accessMode',
+          'credentialReference', NULL,
+          'sourceRefs', configured.value->'sourceRefs',
+          'dataClasses', configured.value->'dataClasses',
+          'criticality', configured.value->'criticality',
+          'expectedIntervalMinutes', configured.value->'expectedIntervalMinutes',
+          'connectionStatus', configured.value->>'connectionStatus'
+        ) ORDER BY configured.value->>'systemId')
+        FROM jsonb_array_elements(b.baseline_json->'systems') AS configured(value)
+        WHERE configured.value->>'systemId' IN ('nodaltra_agro_production','nodaltra_public_meteorology')
+      ),
+      'pathways', (
+        SELECT jsonb_agg(pathway.value ORDER BY pathway.value->>'pathwayId')
+        FROM jsonb_array_elements(b.baseline_json->'pathways') AS pathway(value)
+        WHERE pathway.value->>'pathwayId' IN ('crop_water_demand','meteorological_forecast_monitoring')
+      ),
+      'weatherSites', jsonb_build_array(site.value),
+      'monitoringPolicy', b.baseline_json->'monitoringPolicy',
+      'monitoringConsent', b.baseline_json->'monitoringConsent',
+      'dataPolicy', b.baseline_json->'dataPolicy',
+      'createdAt', b.baseline_json->'createdAt',
+      'approvedAt', b.baseline_json->'approvedAt',
+      'approvedByActorId', b.baseline_json->'approvedByActorId'
+    ) AS validation_baseline,
+    (
+      SELECT max(o.recorded_at)
+      FROM public.nodaltra_operational_monitoring_observations o
+      WHERE o.tenant_id=b.tenant_id
+        AND o.location_id=b.location_id
+        AND o.baseline_id=b.baseline_id
+        AND o.baseline_version=b.version
+        AND o.system_id='nodaltra_public_meteorology'
+        AND o.observation_json->>'sourceRef'='nasa_power_daily'
+        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || site.value->>'siteId')
+    ) AS last_nasa_ingested_at,
+    (
+      SELECT max(o.recorded_at)
+      FROM public.nodaltra_operational_monitoring_observations o
+      WHERE o.tenant_id=b.tenant_id
+        AND o.location_id=b.location_id
+        AND o.baseline_id=b.baseline_id
+        AND o.baseline_version=b.version
+        AND o.system_id='nodaltra_public_meteorology'
+        AND o.observation_json->>'sourceRef'='met_norway_locationforecast'
+        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || site.value->>'siteId')
+    ) AS last_met_ingested_at
+  FROM current_baselines b
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(b.baseline_json->'weatherSites','[]'::jsonb)) AS site(value)
+  WHERE b.status IN ('approved','monitoring')
+    AND b.baseline_json #>> '{monitoringConsent,status}'='granted'
+    AND b.baseline_json #>> '{dataPolicy,modelTrainingAllowed}'='false'
+    AND b.baseline_json #>> '{dataPolicy,crossTenantSharingAllowed}'='false'
+    AND COALESCE(b.baseline_json #> '{dataPolicy,permittedPurposes}','[]'::jsonb) @> '["operational_monitoring"]'::jsonb
+    AND COALESCE(b.baseline_json #> '{dataPolicy,permittedDataClasses}','[]'::jsonb) @> '["geospatial_location"]'::jsonb
+    AND site.value->>'externalDisclosureAcknowledged'='true'
+    AND site.value->>'confirmedByActorId'=b.owner_actor_id::text
+    AND EXISTS (
+      SELECT 1
+      FROM jsonb_array_elements(b.baseline_json->'systems') AS configured(value)
+      WHERE configured.value->>'systemId'='nodaltra_public_meteorology'
+        AND configured.value->>'integrationMode'='public_api_read'
+        AND configured.value->>'accessMode'='read_only'
+        AND configured.value->>'connectionStatus' IN ('owner_confirmed','connected')
+        AND configured.value->'dataClasses' @> '["geospatial_location"]'::jsonb
+        AND configured.value->'sourceRefs' @> site.value->'providerIds'
+    )
+    AND EXISTS (
+      SELECT 1 FROM jsonb_array_elements(b.baseline_json->'pathways') AS pathway(value)
+      WHERE pathway.value->>'pathwayId'='crop_water_demand'
+        AND pathway.value->'systemRefs' @> '["nodaltra_public_meteorology"]'::jsonb
+    )
+  ORDER BY b.tenant_id,b.location_id,b.baseline_id,site.value->>'siteId'
+  LIMIT 500;
+$$;
+
+CREATE OR REPLACE FUNCTION public.nodaltra_append_weather_observation(
+  p_tenant_id text,
+  p_location_id text,
+  p_baseline_id text,
+  p_baseline_version integer,
+  p_source_ref text,
+  p_observation jsonb
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog,public
+SET row_security=off
+AS $$
+DECLARE
+  current_baseline public.nodaltra_operating_system_baselines%ROWTYPE;
+  site jsonb;
+  system_config jsonb;
+  pathway_id text;
+  system_id text;
+  observation_id text;
+  observed_at timestamptz;
+  recorded_at timestamptz;
+  metric_item jsonb;
+  metric_id text;
+  metric_classification text;
+  expected_source_metric text[];
+  inserted_count integer;
+  system_actor constant uuid := '00000000-0000-4000-8000-000000000046';
+BEGIN
+  IF p_tenant_id IS NULL OR p_location_id IS NULL OR p_baseline_id IS NULL
+    OR p_baseline_version IS NULL OR p_source_ref NOT IN ('nasa_power_daily','met_norway_locationforecast')
+    OR jsonb_typeof(p_observation) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Invalid weather observation envelope' USING ERRCODE='22023';
+  END IF;
+
+  SELECT * INTO current_baseline
+  FROM public.nodaltra_operating_system_baselines b
+  WHERE b.tenant_id=p_tenant_id
+    AND b.location_id=p_location_id
+    AND b.baseline_id=p_baseline_id
+    AND b.version=p_baseline_version
+    AND b.version=(
+      SELECT max(latest.version)
+      FROM public.nodaltra_operating_system_baselines latest
+      WHERE latest.tenant_id=b.tenant_id
+        AND latest.location_id=b.location_id
+        AND latest.baseline_id=b.baseline_id
+    )
+    AND b.status IN ('approved','monitoring')
+    AND b.baseline_json #>> '{monitoringConsent,status}'='granted'
+    AND COALESCE(b.baseline_json #> '{monitoringConsent,purposeCodes}','[]'::jsonb) @> '["operational_monitoring"]'::jsonb
+    AND COALESCE(b.baseline_json #> '{dataPolicy,permittedPurposes}','[]'::jsonb) @> '["operational_monitoring"]'::jsonb
+    AND COALESCE(b.baseline_json #> '{dataPolicy,permittedDataClasses}','[]'::jsonb) @> '["geospatial_location"]'::jsonb;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  system_id := p_observation->>'systemId';
+  observation_id := p_observation->>'observationId';
+  pathway_id := p_observation->>'pathwayId';
+  IF system_id <> 'nodaltra_public_meteorology'
+    OR p_observation->>'tenantId' IS DISTINCT FROM p_tenant_id
+    OR p_observation->>'locationId' IS DISTINCT FROM p_location_id
+    OR p_observation->>'baselineId' IS DISTINCT FROM p_baseline_id
+    OR (p_observation->>'baselineVersion')::integer IS DISTINCT FROM p_baseline_version
+    OR p_observation->>'sourceRef' IS DISTINCT FROM p_source_ref
+    OR observation_id !~ '^[a-z][a-z0-9_.-]{1,63}$'
+    OR pathway_id NOT IN ('crop_water_demand','meteorological_forecast_monitoring')
+    OR jsonb_typeof(p_observation->'metrics') IS DISTINCT FROM 'array'
+    OR jsonb_array_length(p_observation->'metrics') NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'Weather observation is outside the strict identity, pathway or size contract'
+      USING ERRCODE='22023';
+  END IF;
+
+  IF (p_source_ref='nasa_power_daily' AND (
+        pathway_id <> 'crop_water_demand'
+        OR p_observation->>'temporalKind' <> 'modelled'
+        OR p_observation->>'validAt' IS NULL
+      ))
+    OR (p_source_ref='met_norway_locationforecast' AND (
+        pathway_id <> 'meteorological_forecast_monitoring'
+        OR p_observation->>'temporalKind' <> 'forecast'
+        OR p_observation->>'validAt' IS NULL
+      )) THEN
+    RAISE EXCEPTION 'Weather temporal kind does not match the registered provider'
+      USING ERRCODE='22023';
+  END IF;
+
+  observed_at := (p_observation->>'observedAt')::timestamptz;
+  recorded_at := (p_observation->>'recordedAt')::timestamptz;
+  IF observed_at IS NULL OR recorded_at IS NULL OR recorded_at < observed_at
+    OR recorded_at > now() + interval '2 minutes' THEN
+    RAISE EXCEPTION 'Weather source timestamps are invalid'
+      USING ERRCODE='22023';
+  END IF;
+
+  SELECT configured.value INTO system_config
+  FROM jsonb_array_elements(current_baseline.baseline_json->'systems') AS configured(value)
+  WHERE configured.value->>'systemId'=system_id
+    AND configured.value->>'integrationMode'='public_api_read'
+    AND configured.value->>'accessMode'='read_only'
+    AND configured.value->>'connectionStatus' IN ('owner_confirmed','connected')
+    AND configured.value->'sourceRefs' @> jsonb_build_array(p_source_ref)
+    AND configured.value->'dataClasses' @> '["geospatial_location"]'::jsonb;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  SELECT configured.value INTO site
+  FROM jsonb_array_elements(current_baseline.baseline_json->'weatherSites') AS configured(value)
+  WHERE configured.value->>'externalDisclosureAcknowledged'='true'
+    AND configured.value->>'confirmedByActorId'=current_baseline.owner_actor_id::text
+    AND configured.value->'providerIds' @> jsonb_build_array(p_source_ref)
+    AND p_observation->'evidenceRefs' @> jsonb_build_array('weather_site:' || configured.value->>'siteId')
+    AND p_observation->'evidenceRefs' @> jsonb_build_array('source:' || p_source_ref);
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(current_baseline.baseline_json->'pathways') AS pathway(value)
+    WHERE pathway.value->>'pathwayId'=pathway_id
+      AND pathway.value->'systemRefs' @> jsonb_build_array(system_id)
+  ) THEN RETURN false; END IF;
+
+  IF pathway_id='crop_water_demand' THEN
+    expected_source_metric := ARRAY[
+      'maize_weather_tmax_c','maize_weather_tmin_c','maize_weather_dewpoint_c',
+      'maize_weather_wind_10m_mps','maize_weather_solar_radiation_kwh_m2_day',
+      'maize_reference_et0_mm_day'
+    ];
+  ELSE
+    expected_source_metric := ARRAY[
+      'weather_forecast_air_temperature_c','weather_forecast_relative_humidity_pct',
+      'weather_forecast_wind_speed_mps','weather_forecast_precipitation_next_1h_mm',
+      'weather_forecast_precipitation_probability_next_1h_pct'
+    ];
+  END IF;
+
+  FOR metric_item IN SELECT value FROM jsonb_array_elements(p_observation->'metrics') AS metric(value)
+  LOOP
+    metric_id := metric_item->>'metricId';
+    metric_classification := metric_item->>'classification';
+    IF NOT (metric_id=ANY(expected_source_metric))
+      OR metric_item->>'unit' IS NULL
+      OR metric_item->>'observedAt' IS NULL
+      OR jsonb_typeof(metric_item->'evidenceRefs') IS DISTINCT FROM 'array'
+      OR jsonb_array_length(metric_item->'evidenceRefs')=0
+      OR (p_source_ref='nasa_power_daily' AND (
+        metric_classification NOT IN ('modelled','derived')
+        OR metric_id='maize_reference_et0_mm_day' AND metric_classification<>'derived'
+        OR metric_id<>'maize_reference_et0_mm_day' AND metric_classification<>'modelled'
+      ))
+      OR (p_source_ref='met_norway_locationforecast' AND metric_classification<>'forecast') THEN
+      RAISE EXCEPTION 'Weather metric is outside the provider allowlist or temporal classification'
+        USING ERRCODE='22023';
+    END IF;
+  END LOOP;
+
+  INSERT INTO public.nodaltra_operational_monitoring_observations (
+    tenant_id,location_id,observation_id,baseline_id,baseline_version,
+    system_id,pathway_id,observed_at,recorded_at,observation_json,created_by
+  ) VALUES (
+    p_tenant_id,p_location_id,observation_id,p_baseline_id,p_baseline_version,
+    system_id,pathway_id,observed_at,recorded_at,p_observation,system_actor
+  )
+  ON CONFLICT (tenant_id,location_id,observation_id) DO NOTHING;
+
+  GET DIAGNOSTICS inserted_count = ROW_COUNT;
+  RETURN inserted_count=1;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.nodaltra_weather_ingestion_targets()
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.nodaltra_weather_ingestion_targets() TO nodaltra_app;
+GRANT EXECUTE ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) TO nodaltra_app;
+
+COMMENT ON FUNCTION public.nodaltra_weather_ingestion_targets() IS
+  'Returns a minimized validation snapshot only for current owner-consented weather sites; scheduled NODALTRA weather ingestion uses this instead of bypassing tenant RLS.';
+COMMENT ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) IS
+  'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; conflicts are idempotently ignored.';
+
+COMMIT;
