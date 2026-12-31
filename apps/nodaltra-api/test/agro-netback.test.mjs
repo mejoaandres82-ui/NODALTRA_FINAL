@@ -58,7 +58,7 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
       if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")) {
         return {rowCount:1,rows:[{
           currency:"MXN",netAllocatedMinor:"900000",costEntryCount:12,
-          firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"]
+          firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"],recognitionBases:["consumed_input"]
         }]};
       }
       if(sql.includes("FROM public.nodaltra_agro_fulfillments f")) {
@@ -74,6 +74,10 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
           settledAmountMinor:"1125000",reconciledAmountMinor:"1125000"
         }]};
       }
+      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")&&sql.includes("targetType"))return {rowCount:0,rows:[]};
+      if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")&&sql.includes("target_type AS"))return {rowCount:0,rows:[]};
+      if(sql.includes("GROUP BY a.target_type"))return {rowCount:0,rows:[]};
+      if(sql.includes("nodaltra_agro_cost_allocations a")&&sql.includes("production_cycle_id"))return {rowCount:0,rows:[]};
       if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rowCount:0,rows:[]};
       throw new Error("Unexpected SQL in test stub: "+sql.slice(0,120));
     }
@@ -101,6 +105,11 @@ test("complete attestation must classify every cost code exactly once",()=>{
  })),{code:"INCOMPLETE_COST_CODE_CLASSIFICATION"});
 });
 
+test("cash operating coverage cannot include imputed family labor, depreciation or land opportunity",()=>{
+ assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
+  costScope:"cash_operating",includedCostCodes:costCodes,excludedCostCodes:[]
+ })),{code:"CASH_SCOPE_INCLUDES_NONCASH_COST"});
+});
 test("attestation evidence only accepts references and hashes, not arbitrary payloads",()=>{
  assert.throws(()=>validateAgroCostCoverageAttestation(attestation({
   evidence:[{type:"invoice",reference:"EXP-1",password:"secret"}]
