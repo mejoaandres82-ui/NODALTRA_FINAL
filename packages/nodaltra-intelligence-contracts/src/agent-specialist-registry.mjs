@@ -118,7 +118,6 @@ const profiles = [
         requiredDataClasses: ["operational_metric"],
         monitoredVariables: ["bovine_feed_cohort_id", "bovine_feed_offered_kg_as_fed", "bovine_feed_refused_kg_as_fed", "bovine_feed_dry_matter_fraction", "bovine_animal_days", "bovine_deaths_count"]
       },
-,
       {
         activityCode: "livestock_lot_traceability",
         pathwayId: "livestock_lot_traceability",
