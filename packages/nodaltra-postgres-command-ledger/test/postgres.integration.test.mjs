@@ -362,7 +362,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
       ownerActorId:userA,status:"owner_review_pending",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
       businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production"]},
-      systems:[{systemId:"farm_erp",dataClasses:["inventory_availability"]}],
+      systems:[{systemId:"farm_erp",accessMode:"read_only",dataClasses:["inventory_availability"]}],
       pathways:[{pathwayId:"inventory_to_sale",systemRefs:["farm_erp"],dataClasses:["inventory_availability"]}],
       monitoringPolicy:{},
       monitoringConsent:{status:"not_granted",grantedByActorId:null,grantedAt:null,purposeCodes:["operational_monitoring"],revokedAt:null,revocationReason:null},
@@ -643,13 +643,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         row.table_name+' must grant only SELECT/INSERT to nodaltra_app');
     }
     const agentColumnAcl=await admin.query(
-      "SELECT c.relname,a.attname FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid " +
+      "SELECT c.relname,a.attname,COALESCE(r.rolname,'PUBLIC') AS grantee,x.privilege_type " +
+      "FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid " +
       "JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(a.attacl) x " +
-      "JOIN pg_roles r ON r.oid=x.grantee WHERE n.nspname='public' " +
-      "AND c.relname=ANY($1) AND a.attnum>0 AND NOT a.attisdropped AND r.rolname='nodaltra_app'",
+      "LEFT JOIN pg_roles r ON r.oid=x.grantee WHERE n.nspname='public' " +
+      "AND c.relname=ANY($1) AND a.attnum>0 AND NOT a.attisdropped",
       [['nodaltra_agent_authorization_grants','nodaltra_agent_tool_call_reservations']]
     );
-    assert.equal(agentColumnAcl.rowCount,0,'agent grant/reservation tables must have no direct column ACLs');
+    assert.equal(agentColumnAcl.rowCount,0,'agent grant/reservation tables must have no direct column ACLs for any role or PUBLIC');
     await assert.rejects(
       () => admin.query("UPDATE nodaltra_agent_authorization_grants SET status='active' WHERE grant_id='inventory_availability_read' AND version=1"),
       error=>error.code==='55000'
