@@ -617,7 +617,7 @@
             "maximum": 180
           },
           "elevationMeters": {
-            "type": "number",
+            "type": "integer",
             "minimum": -500,
             "maximum": 6000
           },
