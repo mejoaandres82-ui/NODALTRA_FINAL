@@ -138,7 +138,7 @@ function insertPool(insertedRows) {
           assert.match(sql, /nodaltra_append_weather_observation/);
           const observation = JSON.parse(args[5]);
           insertedRows.push(observation);
-          return { rows: [{ inserted: true }] };
+          return { rows: [{ outcome: "inserted" }] };
         },
         async release() {}
       };
