@@ -463,6 +463,20 @@ test("trust readiness stays in read-only monitoring when the observation window 
   assert.equal(readiness.crossTenantAccessGranted, false);
 });
 
+
+test("a sufficient pathway sample without a critical metric sample is not sufficient monitoring", () => {
+  const baseline = trustBaseline();
+  const observations = trustObservationSet(baseline).map(observation => ({
+    ...observation, metrics: []
+  }));
+  const readiness = evaluateOperatingTrustReadiness({
+    baseline, observations, outcomeEvidence: [],
+    now: trustNow
+  });
+  assert.equal(readiness.status, "read_only_monitoring");
+  assert.deepEqual(readiness.missingMetrics, ["inventory_to_sale.loss_rate_pct"]);
+});
+
 test("stale monitoring and unresolved critical anomalies block trust readiness", () => {
   const baseline = trustBaseline();
   const observations = trustObservationSet(baseline);

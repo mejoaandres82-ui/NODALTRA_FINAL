@@ -354,7 +354,7 @@ const SHAREABLE_DATA_CLASSES = new Set([
   "product_catalog","inventory_availability","product_specification","quality_summary",
   "commercial_quote","buyer_demand_aggregate","logistics_capacity","delivery_status"
 ]);
-const NON_SHAREABLE_FIELD_PATTERN = /(?:email|phone|mobile|address|rfc|curp|password|secret|token|credential|bank|clabe|account|contact|employee|salary|payroll|margin|cost|ledger|invoice|tax|identity|personal)/i;
+const NON_SHAREABLE_FIELD_PATTERN = /(?:tenant|actor|member|location|email|phone|mobile|address|rfc|curp|password|secret|token|credential|bank|clabe|account|contact|employee|salary|payroll|margin|cost|ledger|invoice|tax|identity|personal)/i;
 const OBSERVATION_HEALTH = new Set(["healthy","degraded","stale","unavailable"]);
 const OBSERVATION_CLASSIFICATIONS = new Set(["observed","declared","documented","derived"]);
 const AGENT_DELEGABLE_ACTION_LEVELS = new Set(["L0","L1","L2","L3"]);
