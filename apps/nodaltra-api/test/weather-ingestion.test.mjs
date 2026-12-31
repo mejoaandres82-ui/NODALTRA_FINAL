@@ -135,6 +135,7 @@ function insertPool(insertedRows) {
     async connect() {
       return {
         async query(sql, args) {
+          if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
           assert.match(sql, /nodaltra_append_weather_observation/);
           const observation = JSON.parse(args[5]);
           insertedRows.push(observation);
