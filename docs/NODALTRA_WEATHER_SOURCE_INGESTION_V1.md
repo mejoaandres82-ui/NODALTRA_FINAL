@@ -109,7 +109,9 @@ Provider polling cadence is protected independently of the observation ledger th
 - claim a polling slot through `nodaltra_claim_weather_source_slot(...)`, which atomically checks the latest approved owner consent and reserves a 24-hour NASA or five-hour MET interval;
 - finish a claim through `nodaltra_finish_weather_source_slot(...)`, recording success or failure without changing measurement evidence.
 
-The same reservation is shared by cron and manual collection. Failed provider calls still consume the polling interval; a failed request cannot be hammered through repeated manual clicks or simultaneous Worker invocations. A baseline-version change and a request already in flight are serialized using the baseline advisory lock before a new claim or append proceeds.
+The same reservation is shared by cron and manual collection. Failed provider calls still consume the polling interval; a failed request cannot be hammered through repeated manual clicks or simultaneous Worker invocations. A baseline-version change and a request already in flight are serialized using the baseline advisory lock before a new claim or append proceeds. Migration 046 replaces the version-append trigger body so baseline revisions acquire this same lock; claims, appends and new versions therefore coordinate through one tenant/location/baseline key.
+
+A source response is validated as a batch and all of its period observations are appended in one PostgreSQL transaction. NASA's recent daily rows form one bounded batch; MET Norway's returned forecast periods form one separate bounded batch. This avoids opening a new database transaction/connection for every forecast period and prevents partial persistence of a single provider response.
 
 The SQL ingestion actor is the fixed NODALTRA system actor `00000000-0000-4000-8000-000000000046`; provider identity remains in `sourceRef` and the source/site/collector evidence references.
 
