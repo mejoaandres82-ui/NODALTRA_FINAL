@@ -259,7 +259,7 @@ test("Agro market quotes stay context-only until lot and quote specifications ar
  assert.match(engine,/quoteMappingStatus:mapping\?\.mappingStatus\?\?"missing"/);
  assert.match(engine,/priceComparison:null/);assert.match(engine,/nodaltra_agro_ref_market_quote_spec_mappings/);
  assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
- assert.match(client,/no se ha demostrado equivalencia comercial/);
+ assert.match(client,/Dimensiones faltantes/);
 });
 
 test("Agro commercial specifications are versioned, reviewed independently and gate B2B matches",async()=>{
