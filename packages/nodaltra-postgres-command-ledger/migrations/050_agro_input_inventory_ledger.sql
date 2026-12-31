@@ -96,9 +96,11 @@ ALTER TABLE public.nodaltra_goods_receipt_lines
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_dates_check
-  CHECK (expires_on IS NULL OR manufactured_on IS NULL OR expires_on>=manufactured_on),
-  CHECK (inspection_status<>'rejected' OR accepted_quantity=0),
-  CHECK (inspection_status='rejected' OR accepted_quantity>0)
+    CHECK (expires_on IS NULL OR manufactured_on IS NULL OR expires_on>=manufactured_on),
+  ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_rejected_quantity_check
+    CHECK (inspection_status<>'rejected' OR accepted_quantity=0),
+  ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_accepted_quantity_check
+    CHECK (inspection_status='rejected' OR accepted_quantity>0);
 
 ALTER TABLE public.nodaltra_goods_receipt_lines
   ADD CONSTRAINT nodaltra_goods_receipt_lines_agro_lot_ref_check
