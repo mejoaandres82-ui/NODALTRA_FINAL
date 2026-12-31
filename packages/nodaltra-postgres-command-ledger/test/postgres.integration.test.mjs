@@ -143,9 +143,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const assignmentRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events']]
+      [['nodaltra_purchase_order_assignments','nodaltra_shipment_assignments','nodaltra_route_assignments','nodaltra_problem_case_assignments','nodaltra_security_audit_events','nodaltra_agro_cost_entries','nodaltra_agro_cost_allocations','nodaltra_agro_input_items','nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events','nodaltra_agro_cost_coverage_attestations']]
     );
-    assert.equal(assignmentRls.rowCount,11,'all assignment, security audit, cost ledger and Agro input inventory tables exist');
+    assert.equal(assignmentRls.rowCount,12,'all assignment, security audit, cost ledger and Agro input inventory tables exist');
     for(const row of assignmentRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
@@ -164,6 +164,19 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       po_read:true,po_insert:true,po_update:true,po_delete:false,
       shipment_insert:true,route_insert:true,case_insert:true
     },'assignment CRUD is scoped and DELETE is withheld in favor of logical revocation');
+    const coverageAcl=await admin.query(`
+      SELECT
+        has_table_privilege('anon','public.nodaltra_agro_cost_coverage_attestations','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_cost_coverage_attestations','INSERT') AS authenticated_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','UPDATE') AS app_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','DELETE') AS app_delete
+    `);
+    assert.deepEqual(coverageAcl.rows[0],{
+      anon_read:false,authenticated_insert:false,app_read:true,app_insert:true,app_update:false,app_delete:false
+    },'cost coverage is app-scoped and append-only');
+
     const problemRls = await admin.query(`
       SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -1817,6 +1830,52 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     }
     await assert.rejects(
       () => admin.query("UPDATE public.nodaltra_agro_input_lot_status_events SET status='blocked' WHERE tenant_id='tenant-a' AND location_id='location-a' AND status_event_id=$1",[statusEventId]),
+      error=>error.code==='55000'
+    );
+    const coverageAttestationId='5c000000-0000-4000-8000-000000000001';
+    const completeCostCodes=[
+      'seed','fertilizer','crop_protection','feed','veterinary','medicine','breeding',
+      'labor','family_labor','water','energy','fuel','machinery_rental',
+      'machinery_depreciation','land_rent','land_opportunity','harvesting',
+      'packaging','sorting','storage','cold_storage','transport','commission',
+      'insurance','maintenance','financing','administration','other'
+    ];
+    const coverageClient=await app.connect();
+    try {
+      await coverageClient.query("BEGIN");
+      await coverageClient.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      const coverageInsert=await coverageClient.query(
+        "INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'complete','full_economic','2026-01-01','2026-12-31',$3::text[],'{}'::text[],'[{\\"type\\":\\"receipt\\",\\"reference\\":\\"COV-REF-001\\"}]'::jsonb,'Manager revisó el alcance de costos del ciclo y del lote.','integration:cost-coverage:001',repeat('a',64),$4) RETURNING attestation_id",
+        [coverageAttestationId,agroLotId,completeCostCodes,userA]
+      );
+      assert.equal(coverageInsert.rows[0].attestation_id,coverageAttestationId);
+      assert.equal((await coverageClient.query("SELECT attestation_id FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[agroLotId])).rowCount,1);
+      await coverageClient.query("COMMIT");
+    } catch(error) {
+      try { await coverageClient.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      coverageClient.release();
+    }
+    const crossTenantCoverage=await app.connect();
+    try {
+      await crossTenantCoverage.query("BEGIN");
+      await crossTenantCoverage.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",
+        [userB]
+      );
+      assert.equal((await crossTenantCoverage.query("SELECT attestation_id FROM public.nodaltra_agro_cost_coverage_attestations")).rowCount,0);
+      await crossTenantCoverage.query("ROLLBACK");
+    } finally { crossTenantCoverage.release(); }
+    await assert.rejects(
+      () => admin.query("UPDATE public.nodaltra_agro_cost_coverage_attestations SET note='tampered text' WHERE attestation_id=$1",[coverageAttestationId]),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("DELETE FROM public.nodaltra_agro_cost_coverage_attestations WHERE attestation_id=$1",[coverageAttestationId]),
       error=>error.code==='55000'
     );
     await assert.rejects(
