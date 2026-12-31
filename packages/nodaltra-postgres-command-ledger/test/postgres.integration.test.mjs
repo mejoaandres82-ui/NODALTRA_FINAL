@@ -536,20 +536,66 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         "VALUES ('tenant-a','location-a','99999999-9999-4999-8999-999999999999',$1,2,'88888888-8888-4888-8888-888888888888',$2,$3,1,'farm_erp','inventory_to_sale','lot_inventory_summary','inventory_availability','operational_monitoring','get_agro_lot_decision_context','inventory_read','L1',1,512,$4)",
         [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,userB]
       );
-      await agentGrantApp.query("SELECT set_config('app.user_id',$1,true)",[userA]);
-      await agentGrantApp.query(
-        "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
-        "VALUES ('tenant-a','location-a',$1,3,$2,$3,1,$4,2,'revoked',$2,$5,$6,$7,$8::jsonb,$6)",
-        [agentRevokedGrant.grantId,agentRevokedGrant.issuedByActorId,agentRevokedGrant.serviceId,
-          agentRevokedGrant.baselineId,agentRevokedGrant.approvedByActorId,userA,
-          agentRevokedGrant.expiresAt,JSON.stringify(agentRevokedGrant)]
-      );
       await agentGrantApp.query("COMMIT");
     } catch(error) {
       try { await agentGrantApp.query("ROLLBACK"); } catch {}
       throw error;
     } finally {
       agentGrantApp.release();
+    }
+
+    // Suspend the exact baseline after the grant was approved. Revocation must
+    // still be possible even though the grant can no longer be used.
+    const suspendedGovernanceBaseline = {
+      ...approvedGovernanceBaseline,
+      version:3,
+      status:"suspended",
+      monitoringConsent:{
+        ...approvedGovernanceBaseline.monitoringConsent,
+        status:"revoked",
+        revokedAt:"2026-12-30T12:50:00Z",
+        revocationReason:"Owner paused monitoring."
+      }
+    };
+    const baselineSuspendApp=await app.connect();
+    try {
+      await baselineSuspendApp.query("BEGIN");
+      await baselineSuspendApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await baselineSuspendApp.query(
+        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',3,$1,'suspended',$2::jsonb,$1)",
+        [userA,JSON.stringify(suspendedGovernanceBaseline)]
+      );
+      await baselineSuspendApp.query("COMMIT");
+    } catch(error) {
+      try { await baselineSuspendApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      baselineSuspendApp.release();
+    }
+
+    const grantRevokeApp=await app.connect();
+    try {
+      await grantRevokeApp.query("BEGIN");
+      await grantRevokeApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await grantRevokeApp.query(
+        "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+        "VALUES ('tenant-a','location-a',$1,3,$2,$3,1,$4,2,'revoked',$2,$5,$6,$7,$8::jsonb,$6)",
+        [agentRevokedGrant.grantId,agentRevokedGrant.issuedByActorId,agentRevokedGrant.serviceId,
+          agentRevokedGrant.baselineId,agentRevokedGrant.approvedByActorId,userA,
+          agentRevokedGrant.expiresAt,JSON.stringify(agentRevokedGrant)]
+      );
+      await grantRevokeApp.query("COMMIT");
+    } catch(error) {
+      try { await grantRevokeApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      grantRevokeApp.release();
     }
 
     const agentReadApp = await app.connect();
