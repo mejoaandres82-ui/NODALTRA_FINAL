@@ -354,6 +354,7 @@ const SHAREABLE_DATA_CLASSES = new Set([
   "product_catalog","inventory_availability","product_specification","quality_summary",
   "commercial_quote","buyer_demand_aggregate","logistics_capacity","delivery_status"
 ]);
+const NON_SHAREABLE_FIELD_PATTERN = /(?:email|phone|mobile|address|rfc|curp|password|secret|token|credential|bank|clabe|account|contact|employee|salary|payroll|margin|cost|ledger|invoice|tax|identity|personal)/i;
 const OBSERVATION_HEALTH = new Set(["healthy","degraded","stale","unavailable"]);
 const OBSERVATION_CLASSIFICATIONS = new Set(["observed","declared","documented","derived"]);
 const AGENT_DELEGABLE_ACTION_LEVELS = new Set(["L0","L1","L2","L3"]);
@@ -586,6 +587,9 @@ export function validateOperatingSystemBaseline(input) {
   if (modelTrainingAllowed) fail("MODEL_TRAINING_NOT_AUTHORIZED", "El baseline v1 no autoriza reutilizar datos del cliente para entrenamiento.");
   if (crossTenantSharingAllowed) fail("CROSS_TENANT_SHARING_REQUIRES_BILATERAL_CONSENT", "El baseline individual nunca concede intercambio entre organizaciones.");
   const permittedPurposes = uniqueCodes(input.dataPolicy.permittedPurposes, "dataPolicy.permittedPurposes", null, 1, 30);
+  if (purposeCodes.some(purpose => !permittedPurposes.includes(purpose))) {
+    fail("CONSENT_PURPOSE_OUTSIDE_DATA_POLICY", "El consentimiento del propietario incluye una finalidad no permitida por la política de datos.");
+  }
   const permittedDataClasses = uniqueCodes(input.dataPolicy.permittedDataClasses, "dataPolicy.permittedDataClasses", OPERATING_DATA_CLASSES, 1, 50);
   for (const system of systems) {
     for (const dataClass of system.dataClasses) {
@@ -747,7 +751,10 @@ export function evaluateOperatingTrustReadiness(input) {
       .sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
     const latest = rows[rows.length - 1] || null;
     const spanDays = rows.length < 2 ? 0 : (Date.parse(latest.observedAt) - Date.parse(rows[0].observedAt)) / 86400000;
-    const stale = !latest || (nowMs - Date.parse(latest.recordedAt)) > baseline.monitoringPolicy.freshnessSloMinutes * 60000;
+    const freshnessWindowMs = baseline.monitoringPolicy.freshnessSloMinutes * 60000;
+    const stale = !latest
+      || (nowMs - Date.parse(latest.observedAt)) > freshnessWindowMs
+      || (nowMs - Date.parse(latest.recordedAt)) > freshnessWindowMs;
     const enough = rows.length >= baseline.monitoringPolicy.minimumObservationsPerCriticalPathway
       && spanDays >= baseline.monitoringPolicy.minimumObservationWindowDays;
     if (!enough) missingPathways.push(pathway.pathwayId);
@@ -756,11 +763,15 @@ export function evaluateOperatingTrustReadiness(input) {
       || item.dataCompletenessPercent < baseline.monitoringPolicy.minimumDataCompletenessPercent
       || item.sourceAvailabilityPercent < baseline.monitoringPolicy.minimumSourceAvailabilityPercent
     )) degradedPathways.push(pathway.pathwayId);
+    const latestAnomalyStates = new Map();
     for (const row of rows) {
       for (const anomaly of row.anomalies) {
-        if (anomaly.severity === "critical" && anomaly.status !== "resolved") {
-          openCriticalAnomalies.push({ pathwayId: pathway.pathwayId, observationId: row.observationId, anomalyCode: anomaly.code });
-        }
+        latestAnomalyStates.set(anomaly.code, { anomaly, observationId: row.observationId });
+      }
+    }
+    for (const [anomalyCode, state] of latestAnomalyStates) {
+      if (state.anomaly.severity === "critical" && state.anomaly.status !== "resolved") {
+        openCriticalAnomalies.push({ pathwayId: pathway.pathwayId, observationId: state.observationId, anomalyCode });
       }
     }
     pathwayCoverage.push({
@@ -818,6 +829,9 @@ export function evaluateOperatingTrustReadiness(input) {
           : observedValue >= definition.minimumValue && observedValue <= definition.maximumValue
     };
   });
+  if (outcomeEvidence.some(item => Date.parse(item.assessedAt) > nowMs)) {
+    fail("FUTURE_OUTCOME_ASSESSMENT", "La evaluación de resultado no puede tener fecha posterior a now.");
+  }
   if (new Set(outcomeEvidence.map(item => item.metricId)).size !== outcomeEvidence.length) {
     fail("DUPLICATE_OUTCOME_METRIC", "Cada métrica solo puede evaluarse una vez por revisión.");
   }
@@ -965,8 +979,9 @@ export function authorizeAgentOperation(input) {
   const grant = validateAgentAuthorizationGrant(input.grant);
   const now = dateTime(input.now, "authorization.now");
   const deny = (reasonCode, reason) => ({
-    decision: "deny", reasonCode, reason, toolCallPermitted: false,
-    businessSideEffectPermitted: false, requiresHumanApproval: false, canExecute: false
+    decision: "deny", reasonCode, reason, preflightOnly: true, runtimeEnforcementRequired: true,
+    toolCallPermitted: false, businessSideEffectPermitted: false,
+    requiresHumanApproval: false, canExecute: false
   });
   if (grant.status !== "active") return deny("GRANT_NOT_ACTIVE", "El grant no está activo.");
   if (Date.parse(now) < Date.parse(grant.validFrom)) return deny("GRANT_NOT_YET_VALID", "El grant todavía no entra en vigor.");
@@ -1001,6 +1016,8 @@ export function authorizeAgentOperation(input) {
   if (!approvedAction) return deny("ACTION_NOT_ALLOWLISTED", "La acción exacta no aparece en el allowlist aprobado.");
   return {
     decision: "allow",
+    preflightOnly: true,
+    runtimeEnforcementRequired: true,
     reasonCode: "EXACT_GRANT_MATCH",
     reason: "Coinciden el tenant autenticado, el servicio versionado, el recurso, la finalidad, la herramienta y la acción.",
     toolCallPermitted: true,
@@ -1105,10 +1122,17 @@ export function evaluateNetworkInterconnectionGate(input) {
   }
   const fromTenantId = requireUuid(request.fromTenantId, "request.fromTenantId");
   const toTenantId = requireUuid(request.toTenantId, "request.toTenantId");
-  const directionAllowed = consent.direction === "bidirectional"
-    || (consent.direction === "initiator_to_counterparty" && fromTenantId === consent.initiatorTenantId && toTenantId === consent.counterpartyTenantId)
-    || (consent.direction === "counterparty_to_initiator" && fromTenantId === consent.counterpartyTenantId && toTenantId === consent.initiatorTenantId);
-  if (!directionAllowed) return deny("INTERCONNECTION_DIRECTION_DENIED", "La dirección del intercambio no está autorizada.");
+  const participantsMatch = (
+    fromTenantId === consent.initiatorTenantId && toTenantId === consent.counterpartyTenantId
+  ) || (
+    fromTenantId === consent.counterpartyTenantId && toTenantId === consent.initiatorTenantId
+  );
+  const directionAllowed = participantsMatch && (
+    consent.direction === "bidirectional"
+    || (consent.direction === "initiator_to_counterparty" && fromTenantId === consent.initiatorTenantId)
+    || (consent.direction === "counterparty_to_initiator" && fromTenantId === consent.counterpartyTenantId)
+  );
+  if (!directionAllowed) return deny("INTERCONNECTION_DIRECTION_DENIED", "El intercambio debe usar exactamente las dos organizaciones y la dirección autorizada.");
   if (request.serviceId !== consent.serviceId || request.serviceVersion !== consent.serviceVersion
     || request.purposeCode !== consent.purposeCode) {
     return deny("INTERCONNECTION_PURPOSE_MISMATCH", "El servicio versionado o la finalidad no coinciden con el consentimiento.");
@@ -1116,6 +1140,8 @@ export function evaluateNetworkInterconnectionGate(input) {
   const resourceType = code(request.resourceType, "request.resourceType");
   const dataClasses = uniqueCodes(request.dataClasses, "request.dataClasses", SHAREABLE_DATA_CLASSES, 1, 20);
   const fields = uniqueCodes(request.fields, "request.fields", null, 1, 100);
+  const sensitiveFields = fields.filter(field => NON_SHAREABLE_FIELD_PATTERN.test(field));
+  if (sensitiveFields.length) return deny("SENSITIVE_FIELD_NOT_SHAREABLE", "La proyección contiene campos privados o sensibles no admitidos: " + sensitiveFields.join(", "));
   if (!consent.resourceTypes.includes(resourceType)
     || dataClasses.some(item => !consent.dataClasses.includes(item))
     || fields.some(item => !consent.fieldAllowlist.includes(item))) {
