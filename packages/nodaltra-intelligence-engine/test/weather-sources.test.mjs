@@ -4,7 +4,8 @@ import {
   buildNasaPowerDailyUrl,
   parseNasaPowerDailyPayload,
   calculateNasaPowerDailyFao56Eto,
-  parseMetNorwayLocationforecast
+  parseMetNorwayLocationforecast,
+  fetchMetNorwayLocationforecast
 } from "../src/weather-sources.mjs";
 
 const site = {
@@ -68,6 +69,45 @@ test("NASA POWER rejects invalid temperature and implausible physical inputs", (
     date: "2024-01-01", tmaxC: 10, tminC: 12, dewpointC: 2,
     windSpeed10mMps: 2, solarRadiationKwhM2Day: 5
   }, site), { code: "NASA_POWER_TEMPERATURE_ORDER_INVALID" });
+});
+
+test("MET Norway request uses a unique application User-Agent, site altitude and rounded cache coordinates", async () => {
+  let capturedUrl = null;
+  let capturedHeaders = null;
+  const result = await fetchMetNorwayLocationforecast({
+    site,
+    userAgent: "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)",
+    fetchImpl: async (url, options) => {
+      capturedUrl = new URL(url);
+      capturedHeaders = options.headers;
+      return { ok: true, json: async () => ({
+        properties: { meta: { updated_at: "2026-12-30T12:00:00Z" }, timeseries: [{
+          time: "2026-12-30T13:00:00Z",
+          data: { instant: { details: { air_temperature: 18, relative_humidity: 42, wind_speed: 3 } } }
+        }] }
+      }) };
+    }
+  });
+  assert.equal(capturedUrl.searchParams.get("lat"), "20.5888");
+  assert.equal(capturedUrl.searchParams.get("lon"), "-100.3899");
+  assert.equal(capturedUrl.searchParams.get("altitude"), "1820");
+  assert.equal(capturedHeaders["user-agent"], "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)");
+  assert.ok(result.payload.properties);
+});
+
+test("MET Norway rejects unidentified clients and non-integer ground altitude", async () => {
+  await assert.rejects(
+    () => fetchMetNorwayLocationforecast({ site, userAgent: "Mozilla/5.0", fetchImpl: async () => ({ ok: true, json: async () => ({}) }) }),
+    { code: "MET_NORWAY_USER_AGENT_REQUIRED" }
+  );
+  await assert.rejects(
+    () => fetchMetNorwayLocationforecast({
+      site: { ...site, elevationMeters: 1820.5 },
+      userAgent: "NODALTRA-Weather/1.0 (+https://nodaltra-api.nodaltra-mx.workers.dev/)",
+      fetchImpl: async () => ({ ok: true, json: async () => ({}) })
+    }),
+    { code: "MET_NORWAY_ALTITUDE_INTEGER_REQUIRED" }
+  );
 });
 
 test("MET Norway forecast records are kept separate and preserve issue time versus validity time", () => {
