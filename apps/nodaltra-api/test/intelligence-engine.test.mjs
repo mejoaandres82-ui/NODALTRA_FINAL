@@ -590,6 +590,7 @@ function productionBaselineFixture() {
   const livestock = blueprints.livestock_operations;
   const systems = [
     { ...crop.system },
+    ...(crop.supportingSystems || []).map(system => ({ ...system })),
     { ...livestock.system }
   ];
   const pathways = [
@@ -626,7 +627,7 @@ function productionBaselineFixture() {
     },
     dataPolicy:{
       permittedPurposes:["operational_monitoring"],
-      permittedDataClasses:["operational_metric","inventory_availability","quality_summary","product_specification"],
+      permittedDataClasses:["operational_metric","geospatial_location","inventory_availability","quality_summary","product_specification"],
       retentionPolicyRef:"qro_production_retention_v1",
       modelTrainingAllowed:false,
       crossTenantSharingAllowed:false
