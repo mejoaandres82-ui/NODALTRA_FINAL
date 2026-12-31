@@ -171,7 +171,7 @@ const livestockPathways = [
     criticality:"high",
     expectedIntervalMinutes:10080,
     metrics:[
-      metric("bovine_cohort_id","Identificador estable de la cohorte o lote de animales.","cohort_ref","text","Use the same owner-maintained cohort identifier for start and end measurements."),
+      metric("bovine_growth_cohort_id","Identificador estable de la cohorte o lote usada para medir crecimiento.","cohort_ref","text","Use the same owner-maintained cohort identifier for start and end measurements."),
       metric("bovine_start_weight_kg","Peso vivo promedio inicial de la cohorte, medido.","kg live weight","number","Weigh the same defined cohort on the identified scale and protocol."),
       metric("bovine_end_weight_kg","Peso vivo promedio final de la cohorte, medido.","kg live weight","number","Weigh the same defined cohort on the same scale and protocol."),
       metric("bovine_start_scale_id","Identificador del equipo de pesaje usado al inicio.","scale_ref","text","Use equipment ID from the scale register."),
@@ -194,7 +194,7 @@ const livestockPathways = [
     criticality:"high",
     expectedIntervalMinutes:1440,
     metrics:[
-      metric("bovine_cohort_id","Identificador de cohorte al que pertenece el consumo de alimento.","cohort_ref","text","Must match the cohort used for start/end live-weight observations."),
+      metric("bovine_feed_cohort_id","Identificador de cohorte a la que pertenece el consumo de alimento.","cohort_ref","text","Must match the cohort used for start/end live-weight observations."),
       metric("bovine_feed_offered_kg_as_fed","Alimento total ofrecido a la cohorte durante el periodo.","kg as-fed","number","Aggregate weigh-back of feed offered across the stated period."),
       metric("bovine_feed_refused_kg_as_fed","Alimento total rechazado o no consumido en el mismo periodo.","kg as-fed","number","Aggregate refusals in the same cohort and period; use the same feed basis."),
       metric("bovine_feed_dry_matter_fraction","Fracción de materia seca del alimento o dieta del periodo.","fraction","number","Laboratory analysis or documented feed assay; enter 0–1, not percent."),
@@ -249,11 +249,6 @@ function safeBaseline(baseline, specialtyId) {
     fail("LIVESTOCK_PATHWAY_NOT_REGISTERED","El baseline no contiene un pathway pecuario registrado.");
   }
   return baseline;
-}
-function metricDefinitions(baseline) {
-  return new Map(baseline.pathways.flatMap(pathway=>pathway.metrics.map(definition=>[
-    definition.metricId,{...definition,pathwayId:pathway.pathwayId,systemRefs:pathway.systemRefs}
-  ])));
 }
 function allReadings(observations, pathwayIds, systemId, baseline) {
   return (Array.isArray(observations)?observations:[])
@@ -432,7 +427,8 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
   const systemConnected=system&&["connected","owner_confirmed","degraded"].includes(system.connectionStatus);
   if (!systemConnected) limitations.push("El sistema nativo no está confirmado/conectado en el baseline; los resultados son históricos o de captura manual, no monitoreo automático.");
   if (calculated.length===0) missingInformation.push("Aún no hay un conjunto de mediciones con evidencia suficiente para calcular métricas del ciclo.");
-  return resultBase("crop_production",baseline,calculated.length?"partial":"insufficient",{
+  const status=calculated.length===0?"insufficient":missingInformation.length===0?"complete":"partial";
+  return resultBase("crop_production",baseline,status,{
     processPathways:pathwayIds,
     calculations:calculated,
     missingInformation,
@@ -455,7 +451,7 @@ export function evaluateBovineProductionPathway({baseline,observations}={}) {
   ];
 
   const weightGroup=commonEvidenceGroup(readings,[
-    "bovine_cohort_id","bovine_start_weight_kg","bovine_end_weight_kg",
+    "bovine_growth_cohort_id","bovine_start_weight_kg","bovine_end_weight_kg",
     "bovine_start_scale_id","bovine_end_scale_id",
     "bovine_start_weighing_protocol","bovine_end_weighing_protocol"
   ],"period:");
@@ -464,7 +460,7 @@ export function evaluateBovineProductionPathway({baseline,observations}={}) {
   let weightDays=null;
   if (weightGroup) {
     const selected=weightGroup.selected;
-    cohort=selected.bovine_cohort_id.value;
+    cohort=selected.bovine_growth_cohort_id.value;
     const sameCohort=Object.values(selected).every(item=>(item.evidenceRefs||[]).some(ref=>ref==="cohort:"+cohort));
     const start=numericReading(selected.bovine_start_weight_kg,"bovine_start_weight_kg");
     const end=numericReading(selected.bovine_end_weight_kg,"bovine_end_weight_kg");
@@ -499,19 +495,19 @@ export function evaluateBovineProductionPathway({baseline,observations}={}) {
   } else missingInformation.push("Pesos inicial/final, cohorte, báscula y protocolo deben compartir un evidenceRef period: y un cohort:.");
 
   const feedGroup=commonEvidenceGroup(readings,[
-    "bovine_cohort_id","bovine_feed_offered_kg_as_fed","bovine_feed_refused_kg_as_fed",
+    "bovine_feed_cohort_id","bovine_feed_offered_kg_as_fed","bovine_feed_refused_kg_as_fed",
     "bovine_feed_dry_matter_fraction","bovine_animal_days","bovine_deaths_count"
   ],"period:");
   if (feedGroup) {
     const selected=feedGroup.selected;
-    const feedCohort=selected.bovine_cohort_id.value;
+    const feedCohort=selected.bovine_feed_cohort_id.value;
     const sameCohort=Object.values(selected).every(item=>(item.evidenceRefs||[]).some(ref=>ref==="cohort:"+feedCohort));
     const offered=numericReading(selected.bovine_feed_offered_kg_as_fed,"bovine_feed_offered_kg_as_fed");
     const refused=numericReading(selected.bovine_feed_refused_kg_as_fed,"bovine_feed_refused_kg_as_fed");
     const dmFraction=numericReading(selected.bovine_feed_dry_matter_fraction,"bovine_feed_dry_matter_fraction","documented");
     const animalDays=numericReading(selected.bovine_animal_days,"bovine_animal_days");
     const deaths=numericReading(selected.bovine_deaths_count,"bovine_deaths_count");
-    if (!sameCohort || (cohort&&feedCohort!==cohort)) {
+    if (!sameCohort || (cohort&&feedCohort!==cohort) || (weightGroup && feedGroup.token!==weightGroup.token)) {
       missingInformation.push("Los registros de alimento y pesajes no pertenecen a la misma cohorte.");
     } else if (offered!==null&&refused!==null&&dmFraction!==null&&animalDays!==null&&deaths!==null
       &&offered>=refused&&refused>=0&&dmFraction>0&&dmFraction<=1&&animalDays>0
@@ -554,7 +550,8 @@ export function evaluateBovineProductionPathway({baseline,observations}={}) {
     }
   } else missingInformation.push("Los registros de alimento, materia seca, animal-días y muertes deben compartir period: y cohort:.");
 
-  return resultBase("livestock_operations",baseline,calculated.length?"partial":"insufficient",{
+  const status=calculated.length===0?"insufficient":missingInformation.length===0?"complete":"partial";
+  return resultBase("livestock_operations",baseline,status,{
     processPathways:livestockPathways.map(item=>item.pathwayId),
     calculations:calculated,
     missingInformation,
