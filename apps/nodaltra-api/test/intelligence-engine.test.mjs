@@ -877,3 +877,31 @@ test("maize ETc abstains when documented Kc stage differs from observed field ph
   assert.equal(result.calculations.some(item=>item.metricId==="maize_standard_crop_evapotranspiration_mm_day"),false);
   assert.ok(result.missingInformation.some(item=>item.includes("etapa fenológica observada coincidente")));
 });
+
+
+test("production pathways ignore degraded observations and sources below owner baseline quality thresholds", () => {
+  const baseline=productionBaselineFixture();
+  const at="2026-12-31T08:00:00Z";
+  const degraded=productionObservation({
+    id:"degraded_stage",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+    observedAt:at,
+    metrics:[reading("maize_phenological_stage","R1","stage_code",at,["field_scout_001"])]
+  });
+  degraded.healthStatus="degraded";
+  const incomplete=productionObservation({
+    id:"incomplete_stage",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+    observedAt:at,
+    metrics:[reading("maize_phenological_stage","R2","stage_code",at,["field_scout_002"])]
+  });
+  incomplete.dataCompletenessPercent=50;
+  const unavailable=productionObservation({
+    id:"unavailable_source_stage",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+    observedAt:at,
+    metrics:[reading("maize_phenological_stage","R3","stage_code",at,["field_scout_003"])]
+  });
+  unavailable.sourceAvailabilityPercent=70;
+  const result=evaluateMaizeProductionPathway({baseline,observations:[degraded,incomplete,unavailable]});
+  assert.equal(result.status,"insufficient");
+  assert.equal(result.calculations.length,0);
+  assert.ok(result.missingInformation.some(item=>item.includes("Etapa fenológica")));
+});
