@@ -43,14 +43,16 @@ CREATE TABLE public.nodaltra_agro_cost_coverage_attestations (
   ]::text[]),
   CHECK (
     coverage_status<>'complete'
-    OR (cardinality(excluded_cost_codes)=0
-      AND included_cost_codes @> ARRAY[
+    OR (
+      NOT (included_cost_codes && excluded_cost_codes)
+      AND (included_cost_codes || excluded_cost_codes) @> ARRAY[
         'seed','fertilizer','crop_protection','feed','veterinary','medicine','breeding',
         'labor','family_labor','water','energy','fuel','machinery_rental',
         'machinery_depreciation','land_rent','land_opportunity','harvesting',
         'packaging','sorting','storage','cold_storage','transport','commission',
         'insurance','maintenance','financing','administration','other'
-      ]::text[])
+      ]::text[]
+    )
   )
 );
 
