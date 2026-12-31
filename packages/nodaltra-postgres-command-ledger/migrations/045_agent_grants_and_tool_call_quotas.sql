@@ -345,11 +345,11 @@ BEGIN
   
     IF EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json #> '{scope,dataClasses}') AS requested(value)
-      WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedDataClasses}') @> jsonb_build_array(requested.value)
+      WHERE NOT (COALESCE(baseline_snapshot #> '{dataPolicy,permittedDataClasses}','[]'::jsonb) @> jsonb_build_array(requested.value))
     ) OR EXISTS (
       SELECT 1 FROM jsonb_array_elements_text(NEW.grant_json->'purposeCodes') AS requested(value)
-      WHERE NOT (baseline_snapshot #> '{dataPolicy,permittedPurposes}') @> jsonb_build_array(requested.value)
-         OR NOT (baseline_snapshot #> '{monitoringConsent,purposeCodes}') @> jsonb_build_array(requested.value)
+      WHERE NOT (COALESCE(baseline_snapshot #> '{dataPolicy,permittedPurposes}','[]'::jsonb) @> jsonb_build_array(requested.value))
+         OR NOT (COALESCE(baseline_snapshot #> '{monitoringConsent,purposeCodes}','[]'::jsonb) @> jsonb_build_array(requested.value))
     ) THEN
       RAISE EXCEPTION 'Agent grant exceeds the owner-approved purpose or data class policy'
         USING ERRCODE='23514';
