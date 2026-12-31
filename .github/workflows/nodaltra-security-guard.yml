@@ -2,7 +2,7 @@ name: NODALTRA security guard
 
 on:
   pull_request:
-    branches: [main, security/p0-b2b-and-role-minimum-privilege, security/p1-resource-assignments-audit, security/p2-maker-checker-audit-mfa, security/p3-mfa-audit-permission-matrix, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230]
+    branches: [main, security/p0-b2b-and-role-minimum-privilege, security/p1-resource-assignments-audit, security/p2-maker-checker-audit-mfa, security/p3-mfa-audit-permission-matrix, feat/agro-quality-compatibility-v1-stacked-20261230, feat/agro-cost-ledger-contract-v1-20261230, feat/agro-input-inventory-ledger-v1-20261230, feat/agro-netback-price-decision-v1-20261230]
     paths:
       - "apps/**"
       - "packages/**"
