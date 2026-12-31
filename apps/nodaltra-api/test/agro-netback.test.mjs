@@ -245,7 +245,7 @@ test("an order without a seller statement cannot be netback verified",async()=>{
 test("market quote remains context-only until lot quality and presentation can be matched",async()=>{
  const client=makeClient({marketQuote:{
   sourceCode:"SNIIM_QRO",sourceName:"Sistema Nacional de Información e Integración de Mercados",
-  authority:"Secretaría de Economía",observedOn:"2026-12-20",marketCode:"QRO_ABASTO",
+  authority:"Secretaría de Economía",observedOn:"2026-12-01",marketCode:"QRO_ABASTO",
   marketName:"Mercado de Abasto de Querétaro",origin:"Nacional",qualityGrade:"Primera",
   presentation:"Caja 10 kg",normalizedMinPerKg:"18.000000",normalizedMaxPerKg:"24.000000",
   normalizedModePerKg:"21.000000",currency:"MXN",normalizationMethod:"declared net content",
