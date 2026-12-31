@@ -145,63 +145,6 @@ CREATE POLICY nodaltra_os_baselines_insert
     AND location_id=current_setting('app.location_id',true)
     AND owner_actor_id::text=current_setting('app.user_id',true)
     AND created_by::text=current_setting('app.user_id',true)
-    AND version=COALESCE((
-      SELECT MAX(previous.version)
-      FROM public.nodaltra_operating_system_baselines previous
-      WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
-        AND previous.location_id=nodaltra_operating_system_baselines.location_id
-        AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
-    ),0)+1
-    AND (
-      (
-        status='owner_review_pending'
-        AND baseline_json #>> '{monitoringConsent,status}'='not_granted'
-        AND baseline_json->>'approvedAt' IS NULL
-        AND baseline_json->>'approvedByActorId' IS NULL
-        AND NOT EXISTS (
-          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
-          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
-            AND previous.location_id=nodaltra_operating_system_baselines.location_id
-            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
-            AND previous.version=nodaltra_operating_system_baselines.version-1
-            AND (previous.status IN ('suspended','retired') OR previous.owner_actor_id<>nodaltra_operating_system_baselines.owner_actor_id)
-        )
-      )
-      OR (
-        status='approved'
-        AND baseline_json #>> '{monitoringConsent,status}'='granted'
-        AND baseline_json->>'approvedByActorId'=current_setting('app.user_id',true)
-        AND baseline_json #>> '{monitoringConsent,grantedByActorId}'=current_setting('app.user_id',true)
-        AND baseline_json->>'approvedAt' IS NOT NULL
-        AND baseline_json #>> '{monitoringConsent,grantedAt}' IS NOT NULL
-        AND jsonb_array_length(COALESCE(baseline_json #> '{monitoringConsent,purposeCodes}','[]'::jsonb))>0
-        AND EXISTS (
-          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
-          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
-            AND previous.location_id=nodaltra_operating_system_baselines.location_id
-            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
-            AND previous.version=nodaltra_operating_system_baselines.version-1
-            AND previous.status='owner_review_pending'
-            AND previous.owner_actor_id=nodaltra_operating_system_baselines.owner_actor_id
-        )
-      )
-      OR (
-        status='suspended'
-        AND baseline_json #>> '{monitoringConsent,status}'='revoked'
-        AND baseline_json #>> '{monitoringConsent,revokedAt}' IS NOT NULL
-        AND COALESCE(baseline_json #>> '{monitoringConsent,revocationReason}','')<>''
-        AND EXISTS (
-          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
-          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
-            AND previous.location_id=nodaltra_operating_system_baselines.location_id
-            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
-            AND previous.version=nodaltra_operating_system_baselines.version-1
-            AND previous.status IN ('approved','monitoring')
-            AND previous.baseline_json #>> '{monitoringConsent,status}'='granted'
-            AND previous.owner_actor_id=nodaltra_operating_system_baselines.owner_actor_id
-        )
-      )
-    )
     AND EXISTS (
       SELECT 1
       FROM public.nodaltra_memberships m
@@ -217,6 +160,108 @@ CREATE POLICY nodaltra_os_baselines_insert
         AND rp.permission_code='operating_system.baseline.manage'
     )
   );
+
+-- Validate version order and owner-consent state transitions without recursively
+-- querying this table through its own INSERT RLS policy. The function runs as the
+-- migration owner, uses a fixed search_path, and reads only this tenant-scoped key.
+CREATE OR REPLACE FUNCTION public.nodaltra_validate_operating_baseline_append()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path=pg_catalog,public
+SET row_security=off
+AS $$
+DECLARE
+  previous_version integer;
+  previous_status text;
+  previous_owner uuid;
+  current_actor text;
+  consent_status text;
+BEGIN
+  current_actor := current_setting('app.user_id',true);
+  IF current_actor IS NULL
+    OR NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
+    OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true)
+    OR NEW.owner_actor_id::text IS DISTINCT FROM current_actor
+    OR NEW.created_by::text IS DISTINCT FROM current_actor THEN
+    RAISE EXCEPTION 'Operating baseline scope or owner does not match the authorized actor'
+      USING ERRCODE='42501';
+  END IF;
+
+  SELECT version,status,owner_actor_id
+    INTO previous_version,previous_status,previous_owner
+  FROM public.nodaltra_operating_system_baselines
+  WHERE tenant_id=NEW.tenant_id
+    AND location_id=NEW.location_id
+    AND baseline_id=NEW.baseline_id
+  ORDER BY version DESC
+  LIMIT 1;
+
+  IF NEW.version IS DISTINCT FROM COALESCE(previous_version,0)+1 THEN
+    RAISE EXCEPTION 'Operating baseline version must append exactly the next version'
+      USING ERRCODE='23514';
+  END IF;
+
+  consent_status := NEW.baseline_json #>> '{monitoringConsent,status}';
+
+  IF previous_version IS NULL THEN
+    IF NEW.status <> 'owner_review_pending'
+      OR consent_status <> 'not_granted'
+      OR NEW.baseline_json->>'approvedAt' IS NOT NULL
+      OR NEW.baseline_json->>'approvedByActorId' IS NOT NULL THEN
+      RAISE EXCEPTION 'A new operating baseline must begin pending owner review without monitoring consent'
+        USING ERRCODE='23514';
+    END IF;
+  ELSE
+    IF previous_status IN ('suspended','retired')
+      OR previous_owner IS DISTINCT FROM NEW.owner_actor_id THEN
+      RAISE EXCEPTION 'A suspended, retired, or reassigned operating baseline cannot be reopened'
+        USING ERRCODE='23514';
+    END IF;
+
+    IF NEW.status='owner_review_pending' THEN
+      IF consent_status <> 'not_granted'
+        OR NEW.baseline_json->>'approvedAt' IS NOT NULL
+        OR NEW.baseline_json->>'approvedByActorId' IS NOT NULL THEN
+        RAISE EXCEPTION 'A pending baseline version cannot carry monitoring consent or approval'
+          USING ERRCODE='23514';
+      END IF;
+    ELSIF NEW.status='approved' THEN
+      IF previous_status <> 'owner_review_pending'
+        OR consent_status <> 'granted'
+        OR NEW.baseline_json->>'approvedByActorId' IS DISTINCT FROM current_actor
+        OR NEW.baseline_json #>> '{monitoringConsent,grantedByActorId}' IS DISTINCT FROM current_actor
+        OR NEW.baseline_json->>'approvedAt' IS NULL
+        OR NEW.baseline_json #>> '{monitoringConsent,grantedAt}' IS NULL
+        OR jsonb_array_length(COALESCE(NEW.baseline_json #> '{monitoringConsent,purposeCodes}','[]'::jsonb))=0 THEN
+        RAISE EXCEPTION 'Only the owner can approve a pending baseline and grant a non-empty monitoring purpose'
+          USING ERRCODE='23514';
+      END IF;
+    ELSIF NEW.status='suspended' THEN
+      IF previous_status NOT IN ('approved','monitoring')
+        OR consent_status <> 'revoked'
+        OR NEW.baseline_json #>> '{monitoringConsent,revokedAt}' IS NULL
+        OR COALESCE(NEW.baseline_json #>> '{monitoringConsent,revocationReason}','')='' THEN
+        RAISE EXCEPTION 'Only an active baseline can be suspended with an explicit revocation reason'
+          USING ERRCODE='23514';
+      END IF;
+    ELSE
+      RAISE EXCEPTION 'Unsupported operating baseline state transition'
+        USING ERRCODE='23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS nodaltra_os_baseline_validate_append ON public.nodaltra_operating_system_baselines;
+CREATE TRIGGER nodaltra_os_baseline_validate_append
+  BEFORE INSERT ON public.nodaltra_operating_system_baselines
+  FOR EACH ROW EXECUTE FUNCTION public.nodaltra_validate_operating_baseline_append();
+
+REVOKE ALL ON FUNCTION public.nodaltra_validate_operating_baseline_append()
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
 DROP POLICY IF EXISTS nodaltra_os_observations_read ON public.nodaltra_operational_monitoring_observations;
 CREATE POLICY nodaltra_os_observations_read
