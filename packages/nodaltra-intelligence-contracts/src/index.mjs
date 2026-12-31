@@ -744,6 +744,8 @@ export function evaluateOperatingTrustReadiness(input) {
   const criticalPathways = baseline.pathways.filter(pathway => pathway.criticality === "critical" || pathway.criticality === "high");
   const pathwayCoverage = [];
   const missingPathways = [];
+  const missingMetrics = [];
+  const staleMetrics = [];
   const degradedPathways = [];
   const openCriticalAnomalies = [];
   for (const pathway of criticalPathways) {
@@ -763,6 +765,34 @@ export function evaluateOperatingTrustReadiness(input) {
       || item.dataCompletenessPercent < baseline.monitoringPolicy.minimumDataCompletenessPercent
       || item.sourceAvailabilityPercent < baseline.monitoringPolicy.minimumSourceAvailabilityPercent
     )) degradedPathways.push(pathway.pathwayId);
+
+    const metricCoverage = [];
+    for (const metricDefinition of pathway.metrics.filter(metric => metric.criticality === "critical" || metric.criticality === "high")) {
+      const samples = rows.flatMap(row => row.metrics
+        .filter(metric => metric.metricId === metricDefinition.metricId)
+        .map(metric => ({ metric, recordedAt: row.recordedAt })))
+        .sort((a, b) => Date.parse(a.metric.observedAt) - Date.parse(b.metric.observedAt));
+      const firstSample = samples[0] || null;
+      const latestSample = samples[samples.length - 1] || null;
+      const metricSpanDays = samples.length < 2 ? 0
+        : (Date.parse(latestSample.metric.observedAt) - Date.parse(firstSample.metric.observedAt)) / 86400000;
+      const metricEnough = samples.length >= baseline.monitoringPolicy.minimumObservationsPerCriticalPathway
+        && metricSpanDays >= baseline.monitoringPolicy.minimumObservationWindowDays;
+      const metricStale = !latestSample
+        || (nowMs - Date.parse(latestSample.metric.observedAt)) > freshnessWindowMs
+        || (nowMs - Date.parse(latestSample.recordedAt)) > freshnessWindowMs;
+      if (!metricEnough) missingMetrics.push(pathway.pathwayId + "." + metricDefinition.metricId);
+      if (metricStale) staleMetrics.push(pathway.pathwayId + "." + metricDefinition.metricId);
+      metricCoverage.push({
+        metricId: metricDefinition.metricId,
+        observationCount: samples.length,
+        observationWindowDays: Math.round(metricSpanDays * 100) / 100,
+        latestObservedAt: latestSample?.metric.observedAt || null,
+        sufficient: metricEnough,
+        stale: metricStale
+      });
+    }
+
     const latestAnomalyStates = new Map();
     for (const row of rows) {
       for (const anomaly of row.anomalies) {
@@ -777,18 +807,22 @@ export function evaluateOperatingTrustReadiness(input) {
     pathwayCoverage.push({
       pathwayId: pathway.pathwayId, observationCount: rows.length,
       observationWindowDays: Math.round(spanDays * 100) / 100,
-      latestRecordedAt: latest?.recordedAt || null, sufficient: enough, stale, healthy: !degradedPathways.includes(pathway.pathwayId)
+      latestRecordedAt: latest?.recordedAt || null,
+      sufficient: enough,
+      stale,
+      metricCoverage,
+      healthy: !degradedPathways.includes(pathway.pathwayId) && metricCoverage.every(item => !item.stale)
     });
   }
-  if (!observations.length || missingPathways.length) {
-    return result("read_only_monitoring", ["La ventana de observación todavía no cubre todos los pathways críticos y su periodo mínimo."], {
-      observationCount: observations.length, missingPathways, pathwayCoverage,
+  if (!observations.length || missingPathways.length || missingMetrics.length) {
+    return result("read_only_monitoring", ["La ventana de observación todavía no cubre todos los pathways y métricas críticas con el periodo y la muestra mínimos."], {
+      observationCount: observations.length, missingPathways, missingMetrics, pathwayCoverage,
       improvedMetricIds: [], openCriticalAnomalies
     });
   }
-  if (degradedPathways.length || openCriticalAnomalies.length) {
-    return result("monitoring_degraded", ["Hay fuentes degradadas, datos incompletos, observaciones fuera del SLO o anomalías críticas abiertas."], {
-      observationCount: observations.length, degradedPathways, pathwayCoverage,
+  if (degradedPathways.length || staleMetrics.length || openCriticalAnomalies.length) {
+    return result("monitoring_degraded", ["Hay fuentes o métricas degradadas/obsoletas, datos incompletos o anomalías críticas abiertas."], {
+      observationCount: observations.length, degradedPathways, staleMetrics, pathwayCoverage,
       improvedMetricIds: [], openCriticalAnomalies
     });
   }
