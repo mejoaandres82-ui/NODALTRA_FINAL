@@ -91,7 +91,7 @@ export function renderProcurementView({ suppliers = [], supplierItems = [], agro
           '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div>' +
           (line.agroInputItemId ? '<div class="agro-receipt-fields"><small>LOTE DE INSUMO AGRO · Unidad base: ' + esc(line.agroInputBaseUnit || "—") + ' · Conversión congelada: ' + esc(line.agroInputConversionFactor || "—") + '</small>' +
             '<div class="form-grid"><label>Lote del proveedor' + (line.requiresSupplierBatch ? ' · obligatorio' : '') + '<input name="supplierLotCode" maxlength="120" ' + (line.requiresSupplierBatch ? 'required' : '') + ' placeholder="Lote impreso en envase"></label>' +
-            '<label>Inspección<select name="inspectionStatus"><option value="accepted">Aceptado</option><option value="quarantined">Cuarentena</option><option value="rejected">Rechazado</option></select></label>' +
+            '<label>Inspección<select name="inspectionStatus"><option value="quarantined" selected>Cuarentena · revisar antes de usar</option><option value="accepted">Aceptado</option><option value="rejected">Rechazado</option></select></label>' +
             '<label>Fabricación<input name="manufacturedOn" type="date"></label>' +
             '<label>Caducidad' + (line.expiryRequired ? ' · obligatoria' : '') + '<input name="expiresOn" type="date" ' + (line.expiryRequired ? 'required' : '') + '></label>' +
             '<label>Área de almacén<input name="storageArea" maxlength="120" placeholder="Bodega seca A / anaquel 3"></label>' +
