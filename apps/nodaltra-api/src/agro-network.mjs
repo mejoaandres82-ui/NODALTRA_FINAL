@@ -91,6 +91,14 @@ api.post("/cycles",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,12000)
 api.get("/lots",async ctx=>ctx.json({lots:await scoped(ctx,"operations.read","agro_production",async(c,a)=>{const r=await c.query("SELECT production_lot_id AS \"productionLotId\",production_unit_id AS \"productionUnitId\",production_cycle_id AS \"productionCycleId\",lot_code AS \"lotCode\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_produced::text AS \"quantityProduced\",quantity_available::text AS \"quantityAvailable\",quantity_reserved::text AS \"quantityReserved\",quantity_sold::text AS \"quantitySold\",quantity_lost::text AS \"quantityLost\",quantity_unit AS \"quantityUnit\",currency,harvest_on AS \"harvestOn\",best_before AS \"bestBefore\",quality_status AS \"qualityStatus\",status,state_code AS \"stateCode\",municipality_name AS \"municipalityName\" FROM nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 ORDER BY created_at DESC",[a.tenantId,a.locationId]);return r.rows;})}));
 api.post("/lots",async ctx=>{origin(ctx);const b=obj(await readJson(ctx,16000));const result=await scoped(ctx,"operations.manage","agro_production",async(c,a,u)=>{const cats=["crop","livestock","dairy","eggs","honey","aquaculture","processed","inputs","feed","other"];if(!cats.includes(b.productCategory))fail("INVALID_PRODUCT_CATEGORY","Categoría no válida.");const unit=id(b.productionUnitId,"productionUnitId"),ur=await c.query("SELECT state_code,municipality_code,municipality_name FROM nodaltra_agro_production_units WHERE tenant_id=$1 AND location_id=$2 AND production_unit_id=$3 AND status='active'",[a.tenantId,a.locationId,unit]);if(!ur.rowCount)fail("PRODUCTION_UNIT_NOT_FOUND","Unidad no encontrada.",404);const cycle=b.productionCycleId?id(b.productionCycleId,"productionCycleId"):null;if(cycle){const cr=await c.query("SELECT 1 FROM nodaltra_agro_production_cycles WHERE tenant_id=$1 AND location_id=$2 AND production_cycle_id=$3 AND production_unit_id=$4",[a.tenantId,a.locationId,cycle,unit]);if(!cr.rowCount)fail("PRODUCTION_CYCLE_NOT_FOUND","Ciclo no pertenece a la unidad.",404);}const produced=qty(b.quantityProduced,"quantityProduced"),lotId=randomUUID(),urow=ur.rows[0];const r=await c.query("INSERT INTO nodaltra_agro_lots(tenant_id,location_id,production_lot_id,production_unit_id,production_cycle_id,lot_code,product_category,product_code,product_name,species_name,variety_or_breed,quantity_produced,quantity_available,quantity_unit,indicative_price_minor,currency,produced_on,harvest_on,best_before,state_code,municipality_code,municipality_name,attributes,certifications,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23::jsonb,$24) RETURNING production_lot_id AS \"productionLotId\",lot_code AS \"lotCode\",product_name AS \"productName\",quantity_available::text AS \"quantityAvailable\",quantity_unit AS \"quantityUnit\",status",[a.tenantId,a.locationId,lotId,unit,cycle,str(b.lotCode,"lotCode",100),b.productCategory,str(b.productCode,"productCode",80,true),str(b.productName,"productName"),str(b.speciesName,"speciesName",120,true),str(b.varietyOrBreed,"varietyOrBreed",120,true),produced,str(b.quantityUnit,"quantityUnit",40),b.indicativePriceMinor==null?null:money(b.indicativePriceMinor),ccy(b.currency),dt(b.producedOn,"producedOn"),dt(b.harvestOn,"harvestOn"),dt(b.bestBefore,"bestBefore"),urow.state_code,urow.municipality_code,urow.municipality_name,js(b.attributes,{}),js(b.certifications,[]),u.userId]);await appendTrace(c,a,u,lotId,"created",{lotCode:b.lotCode,quantity:produced,unit:b.quantityUnit});return r.rows[0];});return ctx.json({ok:true,lot:result},201);});
 
+api.get("/commercial-specification-lots",async ctx=>{
+ const lots=await scoped(ctx,"agro.product-spec.read","agro_production",async(c,a)=>{
+  const result=await c.query("SELECT production_lot_id AS \"productionLotId\",lot_code AS \"lotCode\",product_category AS \"productCategory\",product_code AS \"productCode\",product_name AS \"productName\",quantity_unit AS \"quantityUnit\",state_code AS \"stateCode\" FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 ORDER BY created_at DESC LIMIT 500",[a.tenantId,a.locationId]);
+  return result.rows;
+ });
+ return ctx.json({ok:true,lots});
+});
+
 api.get("/product-specifications/:productCode",async ctx=>{
  const productCode=str(ctx.req.param("productCode"),"productCode",80);
  const productCategory=str(ctx.req.query("productCategory"),"productCategory",40);
@@ -161,84 +169,9 @@ api.post("/lots/:lotId/commercial-specifications/:snapshotId/reviews",async ctx=
 
 
 api.get("/reference/market-quote-spec-mappings",async ctx=>{
- const result=await scoped(ctx,"agro.product-spec.read","agro_traceability",async(c)=>{
-  const quotes=await c.query(
-   "SELECT q.quote_id AS \"quoteId\",q.source_code AS \"sourceCode\",src.source_name AS \"sourceName\",src.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.product_code AS \"productCode\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,s.schema_code AS \"schemaCode\",s.schema_version AS \"schemaVersion\",s.product_category AS \"productCategory\",s.schema_name AS \"schemaName\",m.revision AS \"mappingRevision\",m.mapping_status AS \"mappingStatus\",m.mapping_method AS \"mappingMethod\",m.mapping_evidence_reference AS \"mappingEvidenceReference\",m.normalized_specification AS \"normalizedSpecification\",m.mapped_by AS \"mappedBy\" FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources src USING(source_code) JOIN public.nodaltra_agro_ref_product_spec_schemas s ON s.product_category='crop' AND s.product_code=q.product_code AND s.schema_status='active' LEFT JOIN LATERAL (SELECT x.* FROM public.nodaltra_agro_ref_market_quote_spec_mappings x WHERE x.quote_id=q.quote_id AND x.schema_code=s.schema_code AND x.schema_version=s.schema_version ORDER BY x.revision DESC LIMIT 1) m ON true WHERE q.normalized_mode_per_kg IS NOT NULL AND (m.mapping_status IS NULL OR m.mapping_status<>'verified') ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 150"
-  );
-  const schemaCache=new Map();
-  const mappings=[];
-  for(const row of quotes.rows){
-   const key=row.schemaCode+":"+row.schemaVersion;
-   if(!schemaCache.has(key))schemaCache.set(key,await loadAgroProductSpecSchema(c,row.productCategory,row.productCode,row.schemaVersion));
-   mappings.push({...row,schema:schemaCache.get(key)});
-  }
-  return mappings;
- });
- return ctx.json({ok:true,mappings:result});
-});
-
-api.post("/reference/market-quote-spec-mappings/:quoteId",async ctx=>{
- origin(ctx);
- const quoteId=id(ctx.req.param("quoteId"),"quoteId");
- const body=obj(await readJson(ctx,24*1024));
- const result=await scoped(ctx,"agro.product-spec.declare","agro_traceability",async(c,a,u)=>{
-  const quote=await c.query("SELECT quote_id AS \"quoteId\",product_code AS \"productCode\" FROM public.nodaltra_agro_ref_market_quotes WHERE quote_id=$1",[quoteId]);
-  if(!quote.rowCount)fail("MARKET_QUOTE_NOT_FOUND","Cotización de referencia no encontrada.",404);
-  const schema=await loadAgroProductSpecSchema(c,str(body.productCategory||"crop","productCategory",40),quote.rows[0].productCode,str(body.schemaCode,"schemaCode",120)?Number(body.schemaVersion):null);
-  if(schema.schemaCode!==body.schemaCode||Number(schema.schemaVersion)!==Number(body.schemaVersion))fail("SPEC_SCHEMA_MISMATCH","El esquema activo no coincide con el mapeo solicitado.",409);
-  let normalized;
-  try{normalized=normalizeAgroCommercialSpecification(body.normalizedSpecification,schema);}catch(error){fail(error.code||"INVALID_COMMERCIAL_SPECIFICATION",error.message);}
-  const method=str(body.mappingMethod,"mappingMethod",40);
-  if(!["source_document","manual_review","ingestion_rule"].includes(method))fail("INVALID_MAPPING_METHOD","Método de mapeo no válido.");
-  const evidence=str(body.mappingEvidenceReference,"mappingEvidenceReference",240);
-  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schema.schemaCode,schema.schemaVersion]);
-  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\",mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schema.schemaCode,schema.schemaVersion]);
-  if(latest.rowCount&&latest.rows[0].mappingStatus==="verified")fail("QUOTE_MAPPING_ALREADY_VERIFIED","Esta cotización ya tiene un mapeo aprobado. Una corrección requiere el flujo de nueva revisión de fuente.",409);
-  if(latest.rowCount&&latest.rows[0].mappingStatus==="pending_review"&&latest.rows[0].mappedBy===u.userId&&latest.rows[0].mappingMethod===method&&latest.rows[0].mappingEvidenceReference===evidence&&JSON.stringify(latest.rows[0].normalizedSpecification)===JSON.stringify(normalized)){
-   return {quoteId,revision:latest.rows[0].revision,mappingStatus:"pending_review",replayed:true};
-  }
-  const revision=Number(latest.rows[0]?.revision||0)+1;
-  const inserted=await c.query(
-   "INSERT INTO public.nodaltra_agro_ref_market_quote_spec_mappings(quote_id,revision,schema_code,schema_version,normalized_specification,mapping_status,mapping_method,mapping_evidence_reference,mapped_by) VALUES($1,$2,$3,$4,$5::jsonb,'pending_review',$6,$7,$8) RETURNING quote_id AS \"quoteId\",revision,mapping_status AS \"mappingStatus\",mapped_at AS \"mappedAt\"",
-   [quoteId,revision,schema.schemaCode,schema.schemaVersion,JSON.stringify(normalized),method,evidence,u.userId]
-  );
-  return {...inserted.rows[0],replayed:false};
- });
- return ctx.json({ok:true,mapping:result},result.replayed?200:201);
-});
-
-api.post("/reference/market-quote-spec-mappings/:quoteId/:schemaCode/:schemaVersion/reviews",async ctx=>{
- origin(ctx);
- const quoteId=id(ctx.req.param("quoteId"),"quoteId");
- const schemaCode=str(ctx.req.param("schemaCode"),"schemaCode",120);
- const schemaVersion=Number(ctx.req.param("schemaVersion"));
- if(!Number.isInteger(schemaVersion)||schemaVersion<1||schemaVersion>32767)fail("INVALID_SCHEMA_VERSION","Versión de esquema no válida.");
- const body=obj(await readJson(ctx,12*1024));
- if(!["verified","rejected"].includes(body.decision))fail("INVALID_MAPPING_DECISION","La decisión debe ser verified o rejected.");
- const note=str(body.reviewNote,"reviewNote",1200);
- if(note.length<12)fail("INVALID_REVIEW_NOTE","La nota de revisión debe contener al menos 12 caracteres.");
- const result=await scoped(ctx,"agro.product-spec.verify","agro_traceability",async(c,a,u)=>{
-  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schemaCode,schemaVersion]);
-  const pending=await c.query("SELECT revision,mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\",mapped_at AS \"mappedAt\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 AND mapping_status='pending_review' ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
-  if(!pending.rowCount)fail("PENDING_QUOTE_MAPPING_NOT_FOUND","No existe un mapeo pendiente para esta cotización y esquema.",404);
-  const mapping=pending.rows[0];
-  if(mapping.mappedBy===u.userId)fail("MAKER_CHECKER_VIOLATION","La persona que declaró el mapeo no puede aprobarlo o rechazarlo.",409);
-  const latest=await c.query("SELECT COALESCE(max(revision),0)::integer AS revision FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3",[quoteId,schemaCode,schemaVersion]);
-  const revision=Number(latest.rows[0].revision)+1;
-  const inserted=await c.query(
-   "INSERT INTO public.nodaltra_agro_ref_market_quote_spec_mappings(quote_id,revision,schema_code,schema_version,normalized_specification,mapping_status,mapping_method,mapping_evidence_reference,mapped_by,mapped_at,reviewed_by,reviewed_at,review_note) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,now(),$12) RETURNING quote_id AS \"quoteId\",revision,mapping_status AS \"mappingStatus\",reviewed_at AS \"reviewedAt\"",
-   [quoteId,revision,schemaCode,schemaVersion,JSON.stringify(mapping.normalizedSpecification),body.decision,mapping.mappingMethod,mapping.mappingEvidenceReference,mapping.mappedBy,mapping.mappedAt,u.userId,note]
-  );
-  return inserted.rows[0];
- });
- return ctx.json({ok:true,mapping:result},201);
-});
-
-
-api.get("/reference/market-quote-spec-mappings",async ctx=>{
  const mappings=await scoped(ctx,"agro.product-spec.read","agro_traceability",async(c)=>{
   const result=await c.query(
-   "SELECT q.quote_id AS \"quoteId\",q.source_code AS \"sourceCode\",src.source_name AS \"sourceName\",src.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.product_code AS \"productCode\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,s.schema_code AS \"schemaCode\",s.schema_version AS \"schemaVersion\",s.product_category AS \"productCategory\",s.schema_name AS \"schemaName\",m.revision AS \"mappingRevision\",m.mapping_status AS \"mappingStatus\",m.mapping_method AS \"mappingMethod\",m.mapping_evidence_reference AS \"mappingEvidenceReference\",m.normalized_specification AS \"normalizedSpecification\",m.mapped_by AS \"mappedBy\",m.mapped_at AS \"mappedAt\" FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources src USING(source_code) JOIN public.nodaltra_agro_ref_product_spec_schemas s ON s.product_category='crop' AND s.product_code=q.product_code AND s.schema_status='active' LEFT JOIN LATERAL (SELECT x.* FROM public.nodaltra_agro_ref_market_quote_spec_mappings x WHERE x.quote_id=q.quote_id AND x.schema_code=s.schema_code AND x.schema_version=s.schema_version ORDER BY x.revision DESC LIMIT 1) m ON true WHERE q.normalized_mode_per_kg IS NOT NULL AND (m.mapping_status IS NULL OR m.mapping_status<>'verified') ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 150"
+   "SELECT q.quote_id AS \"quoteId\",q.source_code AS \"sourceCode\",src.source_name AS \"sourceName\",src.authority,q.observed_on AS \"observedOn\",q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.product_code AS \"productCode\",q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS currency,s.schema_code AS \"schemaCode\",s.schema_version AS \"schemaVersion\",s.product_category AS \"productCategory\",s.schema_name AS \"schemaName\",m.revision AS \"mappingRevision\",m.mapping_status AS \"mappingStatus\",m.mapping_method AS \"mappingMethod\",m.mapping_evidence_reference AS \"mappingEvidenceReference\",m.normalized_specification AS \"normalizedSpecification\",m.mapped_by AS \"mappedBy\",m.mapped_at AS \"mappedAt\",m.reviewed_by AS \"reviewedBy\",m.reviewed_at AS \"reviewedAt\",m.review_note AS \"reviewNote\" FROM public.nodaltra_agro_ref_market_quotes q JOIN public.nodaltra_agro_ref_sources src USING(source_code) JOIN public.nodaltra_agro_ref_product_spec_schemas s ON s.product_category='crop' AND s.product_code=q.product_code AND s.schema_status='active' LEFT JOIN LATERAL (SELECT x.* FROM public.nodaltra_agro_ref_market_quote_spec_mappings x WHERE x.quote_id=q.quote_id AND x.schema_code=s.schema_code AND x.schema_version=s.schema_version ORDER BY x.revision DESC LIMIT 1) m ON true WHERE q.normalized_mode_per_kg IS NOT NULL AND (m.mapping_status IS NULL OR m.mapping_status<>'verified') ORDER BY q.observed_on DESC,q.imported_at DESC LIMIT 150"
   );
   const schemaCache=new Map(),items=[];
   for(const row of result.rows){
@@ -296,8 +229,8 @@ api.post("/reference/market-quote-spec-mappings/:quoteId/:schemaCode/:schemaVers
  if(note.length<12)fail("INVALID_REVIEW_NOTE","La nota de revisión debe contener al menos 12 caracteres.");
  const mapping=await scoped(ctx,"agro.product-spec.verify","agro_traceability",async(c,a,u)=>{
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schemaCode,schemaVersion]);
-  const pending=await c.query("SELECT revision,mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\",mapped_at AS \"mappedAt\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 AND mapping_status='pending_review' ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
-  if(!pending.rowCount)fail("PENDING_QUOTE_MAPPING_NOT_FOUND","No existe un mapeo pendiente para esta cotización y esquema.",404);
+  const pending=await c.query("SELECT revision,mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\",mapped_at AS \"mappedAt\",mapping_status AS \"mappingStatus\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
+  if(!pending.rowCount||pending.rows[0].mappingStatus!=="pending_review")fail("PENDING_QUOTE_MAPPING_NOT_FOUND","No existe un mapeo pendiente vigente para esta cotización y esquema.",404);
   const source=pending.rows[0];
   if(source.mappedBy===u.userId)fail("MAKER_CHECKER_VIOLATION","La persona que declaró el mapeo no puede aprobarlo o rechazarlo.",409);
   const latest=await c.query("SELECT COALESCE(max(revision),0)::integer AS revision FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3",[quoteId,schemaCode,schemaVersion]);
