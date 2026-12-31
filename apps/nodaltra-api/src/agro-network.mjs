@@ -203,10 +203,10 @@ api.post("/reference/market-quote-spec-mappings/:quoteId",async ctx=>{
   if(!["source_document","manual_review","ingestion_rule"].includes(method))fail("INVALID_MAPPING_METHOD","Método de mapeo no válido.");
   const evidence=str(body.mappingEvidenceReference,"mappingEvidenceReference",240);
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_quote_spec_mapping:'||$1||':'||$2||':'||$3,0))",[quoteId,schemaCode,schemaVersion]);
-  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\",mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",normalized_specification AS \"normalizedSpecification\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion]);
+  const latest=await c.query("SELECT revision,mapping_status AS \"mappingStatus\",mapped_by AS \"mappedBy\",mapping_method AS \"mappingMethod\",mapping_evidence_reference AS \"mappingEvidenceReference\",(normalized_specification=$4::jsonb) AS \"sameSpecification\" FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE quote_id=$1 AND schema_code=$2 AND schema_version=$3 ORDER BY revision DESC LIMIT 1",[quoteId,schemaCode,schemaVersion,JSON.stringify(normalized)]);
   if(latest.rowCount&&latest.rows[0].mappingStatus==="pending_review"){
    const current=latest.rows[0];
-   if(current.mappedBy===u.userId&&current.mappingMethod===method&&current.mappingEvidenceReference===evidence&&JSON.stringify(current.normalizedSpecification)===JSON.stringify(normalized))
+   if(current.mappedBy===u.userId&&current.mappingMethod===method&&current.mappingEvidenceReference===evidence&&current.sameSpecification)
     return {quoteId,revision:current.revision,mappingStatus:"pending_review",replayed:true};
    fail("QUOTE_MAPPING_PENDING_REVIEW","Ya existe un mapeo pendiente para esta cotización y versión. Debe revisarse antes de crear otra declaración.",409);
   }
