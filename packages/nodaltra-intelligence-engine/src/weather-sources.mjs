@@ -238,10 +238,12 @@ export async function fetchMetNorwayLocationforecast({ site, fetchImpl = fetch, 
   }
   const altitude = finite(site.elevationMeters, "site.elevationMeters", -500, 6000);
   if (!Number.isInteger(altitude)) fail("MET_NORWAY_ALTITUDE_INTEGER_REQUIRED", "MET Norway altitude debe ser entero en metros.");
+  const latitude = Number(finite(site.latitude, "site.latitude", -90, 90).toFixed(4));
+  const longitude = Number(finite(site.longitude, "site.longitude", -180, 180).toFixed(4));
   const url = new URL("https://api.met.no/weatherapi/locationforecast/2.0/compact");
   url.search = new URLSearchParams({
-    lat: String(finite(site.latitude, "site.latitude", -90, 90)),
-    lon: String(finite(site.longitude, "site.longitude", -180, 180)),
+    lat: String(latitude),
+    lon: String(longitude),
     altitude: String(altitude)
   }).toString();
   const response = await fetchImpl(url.toString(), {
