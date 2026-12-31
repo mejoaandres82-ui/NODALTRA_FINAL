@@ -200,13 +200,15 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
              has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','INSERT') AS app_review_insert,
              has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','DELETE') AS app_review_delete,
              has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS app_mapping_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','UPDATE') AS app_mapping_update,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','DELETE') AS app_mapping_delete,
              has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS ingest_mapping_insert
     `);
     assert.deepEqual(commercialSpecAcl.rows[0],{
       anon_schema_read:false,app_schema_read:true,app_schema_insert:false,
       app_snapshot_read:true,app_snapshot_insert:true,app_snapshot_update:false,
       app_review_read:true,app_review_insert:true,app_review_delete:false,
-      app_mapping_insert:false,ingest_mapping_insert:true
+      app_mapping_insert:true,app_mapping_update:false,app_mapping_delete:false,ingest_mapping_insert:true
     },'commercial specs are append-only and market mappings are ingestor-owned');
     assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_product_spec_schemas WHERE schema_status='active'")).rows[0].count),11,'v1 taxonomy is seeded only for the eleven known reference product codes');
     assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE mapping_status='verified'")).rows[0].count),0,'raw market quotes are never silently mapped or auto-approved');

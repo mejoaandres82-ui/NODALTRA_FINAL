@@ -300,7 +300,9 @@ const commercialSpecification={
   presentation_code:{code:"BOX"},
   net_content:{value:"30",unit:"kg"},
   condition_code:{code:"AMBIENT"},
-  delivery_basis_code:{code:"FARM_GATE"}
+  delivery_basis_code:{code:"FARM_GATE"},
+  delivery_point_code:{schemeCode:"SNIIM_MARKET_V1",code:"QRO_MERCADO_ABASTO"},
+  calibre_code:{schemeCode:"NODALTRA_CALIBRE_V1",code:"MEDIUM"}
  }
 };
 const commercialSpecSchemaRow={
@@ -310,10 +312,12 @@ const commercialSpecSchemaRow={
 const commercialSpecDimensions=[
  {dimensionCode:"quality_grade_code",displayName:"Grado",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]},
  {dimensionCode:"variety_code",displayName:"Variedad",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]},
+ {dimensionCode:"calibre_code",displayName:"Calibre",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]},
  {dimensionCode:"presentation_code",displayName:"Presentación",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"BOX",valueNamespace:"NODALTRA",displayLabel:"Caja"}]},
  {dimensionCode:"net_content",displayName:"Contenido neto",valueMode:"numeric",unitCode:"kg",comparisonRule:"numeric_tolerance",requiredForComparability:true,tolerance:"0.01",minimumValue:"0.000001",maximumValue:"100000",values:[]},
  {dimensionCode:"condition_code",displayName:"Conservación",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"AMBIENT",valueNamespace:"NODALTRA",displayLabel:"Ambiente"}]},
- {dimensionCode:"delivery_basis_code",displayName:"Condición de entrega",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"FARM_GATE",valueNamespace:"NODALTRA",displayLabel:"En origen"}]}
+ {dimensionCode:"delivery_basis_code",displayName:"Base comercial",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"FARM_GATE",valueNamespace:"NODALTRA",displayLabel:"En origen"}]},
+ {dimensionCode:"delivery_point_code",displayName:"Punto de entrega",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]}
 ];
 test("market reference becomes comparable only with independently verified lot spec and quote mapping",async()=>{
  const client=makeClient({

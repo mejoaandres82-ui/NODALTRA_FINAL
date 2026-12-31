@@ -61,18 +61,24 @@ const commercialSchema={
  dimensions:[
   {dimensionCode:"quality_grade_code",valueMode:"schemed",requiredForComparability:true},
   {dimensionCode:"variety_code",valueMode:"schemed",requiredForComparability:true},
+  {dimensionCode:"calibre_code",valueMode:"schemed",requiredForComparability:true},
   {dimensionCode:"presentation_code",valueMode:"controlled",requiredForComparability:true,values:[{valueCode:"BOX"}]},
   {dimensionCode:"net_content",valueMode:"numeric",unitCode:"kg",comparisonRule:"numeric_tolerance",requiredForComparability:true,tolerance:"0.01",minimumValue:"0.000001",maximumValue:"100000"},
-  {dimensionCode:"condition_code",valueMode:"controlled",requiredForComparability:true,values:[{valueCode:"AMBIENT"},{valueCode:"CHILLED"}]}
+  {dimensionCode:"condition_code",valueMode:"controlled",requiredForComparability:true,values:[{valueCode:"AMBIENT"},{valueCode:"CHILLED"}]},
+  {dimensionCode:"delivery_basis_code",valueMode:"controlled",requiredForComparability:true,values:[{valueCode:"FARM_GATE"}]},
+  {dimensionCode:"delivery_point_code",valueMode:"schemed",requiredForComparability:true}
  ]
 };
 const commercialSpec=(gradeScheme="SNIIM_QRO_RAW_V1",gradeCode="PRIMERA",netContent="30")=>({
  schemaCode:"agro.crop.tomate_saladette",schemaVersion:1,dimensions:{
   quality_grade_code:{schemeCode:gradeScheme,code:gradeCode},
   variety_code:{schemeCode:"NODALTRA_CULTIVAR_V1",code:"SALADette".toUpperCase()},
+  calibre_code:{schemeCode:"NODALTRA_CALIBRE_V1",code:"MEDIUM"},
   presentation_code:{code:"BOX"},
   net_content:{value:netContent,unit:"kg"},
-  condition_code:{code:"AMBIENT"}
+  condition_code:{code:"AMBIENT"},
+  delivery_basis_code:{code:"FARM_GATE"},
+  delivery_point_code:{schemeCode:"SNIIM_MARKET_V1",code:"QRO_MERCADO_ABASTO"}
  }
 });
 

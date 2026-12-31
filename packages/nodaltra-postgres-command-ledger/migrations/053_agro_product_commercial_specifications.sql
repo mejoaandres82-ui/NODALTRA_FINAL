@@ -62,17 +62,17 @@ CREATE TABLE public.nodaltra_agro_ref_product_spec_values (
 INSERT INTO public.nodaltra_agro_ref_product_spec_schemas
 (schema_code,schema_version,product_category,product_code,schema_name,schema_status,effective_from)
 VALUES
-('agro.crop.tomate_saladette',1,'crop','tomate_saladette','Tomate saladette — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.calabacita_italiana',1,'crop','calabacita_italiana','Calabacita italiana — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.fresa_importada',1,'crop','fresa_importada','Fresa — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.papa_alpha',1,'crop','papa_alpha','Papa Alpha — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.cebolla_bola',1,'crop','cebolla_bola','Cebolla bola — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.tomate_verde',1,'crop','tomate_verde','Tomate verde — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.aguacate_hass',1,'crop','aguacate_hass','Aguacate Hass — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.nopal',1,'crop','nopal','Nopal — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.chile_poblano',1,'crop','chile_poblano','Chile poblano — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.chile_morron',1,'crop','chile_morron','Chile morrón — especificación comercial v1','active',DATE '2026-12-31'),
-('agro.crop.champinon',1,'crop','champiñon','Champiñón — especificación comercial v1','active',DATE '2026-12-31')
+('agro.crop.tomate_saladette',1,'crop','tomate_saladette','Tomate saladette — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.calabacita_italiana',1,'crop','calabacita_italiana','Calabacita italiana — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.fresa_importada',1,'crop','fresa_importada','Fresa — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.papa_alpha',1,'crop','papa_alpha','Papa Alpha — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.cebolla_bola',1,'crop','cebolla_bola','Cebolla bola — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.tomate_verde',1,'crop','tomate_verde','Tomate verde — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.aguacate_hass',1,'crop','aguacate_hass','Aguacate Hass — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.nopal',1,'crop','nopal','Nopal — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.chile_poblano',1,'crop','chile_poblano','Chile poblano — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.chile_morron',1,'crop','chile_morron','Chile morrón — especificación comercial v1','active',DATE '2026-12-30'),
+('agro.crop.champinon',1,'crop','champiñon','Champiñón — especificación comercial v1','active',DATE '2026-12-30')
 ON CONFLICT(schema_code,schema_version) DO NOTHING;
 
 INSERT INTO public.nodaltra_agro_ref_product_spec_dimensions
@@ -86,7 +86,8 @@ CROSS JOIN (VALUES
  ('presentation_code','Presentación comercial','controlled',NULL,'exact',true,0::numeric,NULL::numeric,NULL::numeric,40),
  ('net_content','Contenido neto por presentación','numeric','kg','numeric_tolerance',true,0::numeric,0.000001::numeric,100000::numeric,50),
  ('condition_code','Condición de conservación','controlled',NULL,'exact',true,0::numeric,NULL::numeric,NULL::numeric,60),
- ('delivery_basis_code','Base comercial y punto de entrega','controlled',NULL,'exact',true,0::numeric,NULL::numeric,NULL::numeric,70)
+ ('delivery_basis_code','Base comercial','controlled',NULL,'exact',true,0::numeric,NULL::numeric,NULL::numeric,70),
+ ('delivery_point_code','Punto de entrega / mercado','schemed',NULL,'exact',true,0::numeric,NULL::numeric,NULL::numeric,80)
 ) AS d(dimension_code,display_name,value_mode,unit_code,comparison_rule,required_for_comparability,tolerance,minimum_value,maximum_value,display_order)
 WHERE s.schema_status='active'
 ON CONFLICT(schema_code,schema_version,dimension_code) DO NOTHING;
@@ -241,7 +242,7 @@ BEGIN
       IF jsonb_typeof(v_value->'value') NOT IN ('number','string')
          OR (v_value->>'value') !~ '^-?(0|[1-9][0-9]*)(\\.[0-9]{1,8})?
       IF (v_dimension.minimum_value IS NOT NULL AND (v_value->>'value')::numeric<v_dimension.minimum_value)
-         OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value THEN
+         OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value) THEN
         RAISE EXCEPTION 'Numeric dimension % is outside the schema domain',v_dimension.dimension_code USING ERRCODE='23514';
       END IF;
     ELSIF v_dimension.value_mode='controlled' THEN
@@ -540,7 +541,7 @@ COMMENT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings IS
         RAISE EXCEPTION 'Numeric dimension % requires an exact decimal value and unit %',v_dimension.dimension_code,v_dimension.unit_code USING ERRCODE='23514';
       END IF;
       IF (v_dimension.minimum_value IS NOT NULL AND (v_value->>'value')::numeric<v_dimension.minimum_value)
-         OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value THEN
+         OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value) THEN
         RAISE EXCEPTION 'Numeric dimension % is outside the schema domain',v_dimension.dimension_code USING ERRCODE='23514';
       END IF;
     ELSIF v_dimension.value_mode='controlled' THEN
