@@ -430,10 +430,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','INSERT') AS baseline_insert," +
       "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','UPDATE') AS baseline_update," +
       "has_table_privilege('nodaltra_app','public.nodaltra_operational_monitoring_observations','INSERT') AS observation_insert," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','INSERT') AS assessment_insert"
+      "has_table_privilege('nodaltra_app','public.nodaltra_operational_monitoring_observations','UPDATE') AS observation_update," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','INSERT') AS assessment_insert," +
+      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','UPDATE') AS assessment_update"
     );
     assert.deepEqual(governancePrivileges.rows[0], {
-      baseline_read:true,baseline_insert:true,baseline_update:false,observation_insert:true,assessment_insert:true
+      baseline_read:true,baseline_insert:true,baseline_update:false,
+      observation_insert:true,observation_update:false,
+      assessment_insert:true,assessment_update:false
     });
     await assert.rejects(
       () => admin.query("UPDATE nodaltra_operating_system_baselines SET status='approved' WHERE baseline_id='qro_producer_baseline'"),
