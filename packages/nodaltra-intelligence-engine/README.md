@@ -53,7 +53,7 @@ The dependency-free module src/production-pathways.mjs reuses the append-only op
 - Bovine: average daily gain, dry-matter intake per head/day, feed-to-gain, and deaths per 1,000 animal-days. Weights, feed balance, animal-days and deaths must use the same cohort and evidence period; scale and weighing protocol must match.
 - Categorical, text, date and boolean measurements are supported by the operating-system monitoring contract; existing numeric-only metrics continue to default to numeric.
 
-These are deterministic measurement calculations, not trained or validated forecasts. The module returns missing information and limitations, sets predictionEnabled=false, runtimeGrantable=false and executableActions=[]. Crop and livestock remain catalog-only; no grants or business side effects are created.
+These are deterministic measurement calculations, not trained or validated forecasts. The module consumes only healthy observations whose completeness and source availability meet the owner-approved baseline thresholds; degraded or below-threshold records are excluded. Maize ETc also requires a documented Kc source/profile whose stage matches the latest field-observed stage within the baseline freshness SLO, plus source evidence for ETo. The module returns missing information and limitations, sets predictionEnabled=false, runtimeGrantable=false and executableActions=[]. Crop and livestock remain catalog-only; no grants or business side effects are created.
 
 Authenticated API surfaces:
 - GET /api/intelligence/operating-system/production-pathways — pathway templates and method references; system connection remains discovered until the owner confirms it.
