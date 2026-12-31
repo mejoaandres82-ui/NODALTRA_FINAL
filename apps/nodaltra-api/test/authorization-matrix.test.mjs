@@ -25,7 +25,7 @@ const EXPECTED = {
   agro_input_controller: ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.adjust","agro.inventory.quarantine"]
 };
 
-test("the complete system role catalog matches the approved least-privilege matrix v8", () => {
+test("the complete system role catalog matches the approved least-privilege matrix v9", () => {
   assert.equal(ROLE_TEMPLATE_VERSION, 9);
   const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...actual.keys()].sort(), Object.keys(EXPECTED).sort());
