@@ -9,6 +9,7 @@ import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, nor
 import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
 import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 import { readAgroLotNetback, validateAgroCostCoverageAttestation } from "./agro-netback.mjs";
+import { normalizeAgroSettlement } from "./agro-settlements.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -754,6 +755,37 @@ api.post("/costs/coverage-attestations",async ctx=>{
   return{...inserted.rows[0],replayed:false};
  });
  return ctx.json({ok:true,...saved},saved.replayed?200:201);
+});
+
+
+api.post("/settlements",async ctx=>{
+ origin(ctx);const body=obj(await readJson(ctx,64*1024));let normalized;
+ try{normalized=normalizeAgroSettlement(body);}catch(error){fail(error.code||"INVALID_SETTLEMENT",error.message);}
+ const requestHash=createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
+ const saved=await scoped(ctx,"agro.settlement.manage","agro_production",async(c,a,u)=>{
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_b2b_settlement_idempotency:'||$1||':'||$2||':'||$3,0))",[a.tenantId,a.locationId,normalized.idempotencyKey]);
+  const prior=await c.query("SELECT settlement_id AS \"settlementId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_b2b_settlements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[a.tenantId,a.locationId,normalized.idempotencyKey]);
+  if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave ya se utilizó con otra liquidación.",409);return{settlementId:prior.rows[0].settlementId,replayed:true};}
+  const or=await c.query("SELECT buyer_tenant_id AS \"buyerTenantId\",buyer_location_id AS \"buyerLocationId\",order_id AS \"orderId\",status,total_minor::text AS \"totalMinor\",currency FROM public.nodaltra_b2b_orders WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND order_id=$3 FOR UPDATE",[a.tenantId,a.locationId,normalized.orderId]);
+  if(!or.rowCount)fail("B2B_ORDER_NOT_FOUND","Pedido B2B no encontrado para esta sucursal.",404);
+  const order=or.rows[0];if(!["delivered","completed"].includes(order.status))fail("ORDER_NOT_FULLY_DELIVERED","La liquidación exige que el pedido esté entregado por completo.",409);
+  const lr=await c.query("SELECT line_id AS \"orderLineId\",quantity::text AS quantity,unit,line_total_minor::text AS \"lineTotalMinor\",currency FROM public.nodaltra_b2b_order_lines WHERE buyer_tenant_id=$1 AND buyer_location_id=$2 AND order_id=$3 AND seller_tenant_id=$4 AND seller_location_id=$5 ORDER BY line_id",[order.buyerTenantId,order.buyerLocationId,order.orderId,a.tenantId,a.locationId]);
+  if(lr.rowCount!==1)fail("MULTI_LINE_SETTLEMENT_UNSUPPORTED","La liquidación v1 requiere exactamente una línea B2B por pedido.",409);
+  const orderLine=lr.rows[0];if(orderLine.currency!==order.currency||String(order.totalMinor)!==String(orderLine.lineTotalMinor))fail("ORDER_LINE_TOTAL_MISMATCH","El total del pedido no coincide con su línea contractual.",409);
+  const fr=await c.query("SELECT fulfillment_id AS \"fulfillmentId\",production_lot_id AS \"productionLotId\",quantity::text AS quantity,quantity_unit AS \"quantityUnit\",status FROM public.nodaltra_agro_fulfillments WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND buyer_tenant_id=$3 AND buyer_location_id=$4 AND order_id=$5 ORDER BY fulfillment_id FOR UPDATE",[a.tenantId,a.locationId,order.buyerTenantId,order.buyerLocationId,order.orderId]);
+  if(!fr.rowCount||fr.rows.some(f=>f.status!=="delivered"))fail("FULFILLMENTS_NOT_DELIVERED","Todas las entregas vinculadas deben estar confirmadas como entregadas.",409);
+  if(fr.rows.length!==normalized.lines.length)fail("SETTLEMENT_FULFILLMENT_COUNT_MISMATCH","Debes liquidar cada entrega exactamente una vez.",409);
+  const byId=new Map(fr.rows.map(f=>[f.fulfillmentId,f]));if(normalized.lines.some(l=>!byId.has(l.fulfillmentId)))fail("UNKNOWN_FULFILLMENT","La liquidación contiene una entrega ajena al pedido.",409);
+  const scaled=value=>{const m=/^(\\d+)(?:\\.(\\d{1,6}))?$/.exec(String(value));if(!m)fail("INVALID_FULFILLMENT_QUANTITY","Cantidad de entrega inválida.");return BigInt(m[1])*1000000n+BigInt(((m[2]||"")+"000000").slice(0,6));};
+  const delivered=fr.rows.reduce((sum,f)=>sum+scaled(f.quantity),0n);if(delivered!==scaled(orderLine.quantity))fail("DELIVERED_QUANTITY_MISMATCH","La suma de entregas no coincide con la cantidad contractual.",409);
+  if(fr.rows.some(f=>f.quantityUnit!==orderLine.unit))fail("FULFILLMENT_UNIT_MISMATCH","La unidad de una entrega no coincide con la línea contractual.",409);
+  if(BigInt(normalized.grossTotalMinor)!==BigInt(orderLine.lineTotalMinor))fail("SETTLEMENT_GROSS_MISMATCH","El bruto liquidado debe coincidir exactamente con el importe contractual.",409);
+  const inserted=await c.query("INSERT INTO public.nodaltra_agro_b2b_settlements(tenant_id,location_id,settlement_id,buyer_tenant_id,buyer_location_id,order_id,statement_reference,issued_on,evidence_reference,note,idempotency_key,request_sha256,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING settlement_id AS \"settlementId\",production_lot_id AS \"productionLotId\",currency,expected_fulfillment_count AS \"expectedFulfillmentCount\"",[a.tenantId,a.locationId,randomUUID(),order.buyerTenantId,order.buyerLocationId,order.orderId,normalized.statementReference,normalized.issuedOn,normalized.evidenceReference,normalized.note,normalized.idempotencyKey,requestHash,u.userId]);
+  const header=inserted.rows[0];
+  for(const item of normalized.lines){const f=byId.get(item.fulfillmentId);await c.query("INSERT INTO public.nodaltra_agro_b2b_settlement_lines(tenant_id,location_id,settlement_id,line_id,buyer_tenant_id,buyer_location_id,order_id,order_line_id,fulfillment_id,production_lot_id,quantity_settled,quantity_unit,currency,gross_amount_minor,discount_minor,returns_minor,rebate_minor,withholding_minor,tax_withheld_minor,penalty_minor,commission_minor,freight_minor,other_deduction_minor,evidence_reference,note,actor_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)",[a.tenantId,a.locationId,header.settlementId,randomUUID(),order.buyerTenantId,order.buyerLocationId,order.orderId,orderLine.orderLineId,item.fulfillmentId,f.productionLotId,f.quantity,f.quantityUnit,order.currency,item.grossAmountMinor,item.discountMinor,item.returnsMinor,item.rebateMinor,item.withholdingMinor,item.taxWithheldMinor,item.penaltyMinor,item.commissionMinor,item.freightMinor,item.otherDeductionMinor,item.evidenceReference,item.note,u.userId]);}
+  return{settlementId:header.settlementId,productionLotId:header.productionLotId,orderId:order.orderId,currency:header.currency,expectedFulfillmentCount:header.expectedFulfillmentCount,grossAmountMinor:normalized.grossTotalMinor,totalDeductionsMinor:normalized.totalDeductionsMinor,netPayableMinor:normalized.netPayableMinor,replayed:false};
+ });
+ return ctx.json({ok:true,settlement:saved},saved.replayed?200:201);
 });
 
 api.get("/economics/netback/:lotId",async ctx=>{
