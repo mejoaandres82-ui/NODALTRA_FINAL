@@ -310,13 +310,16 @@ export async function runMigrations(pool, { appRole = null } = {}) {
    }
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_reserve_order(text,text,uuid,uuid,numeric,uuid,uuid) TO ' + role);
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_agro_apply_order_transition(text,text,uuid) TO ' + role);
-   const agroReferenceTables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_'");
-   for (const row of agroReferenceTables.rows) {
-    const table = 'public.' + quoteIdent(row.tablename);
-    await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
-    await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
-   }
-   await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO ' + role);
+    const agroReferenceTables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,18)='nodaltra_agro_ref_' AND tablename<>'nodaltra_agro_ref_market_quote_spec_mappings'");
+    for (const row of agroReferenceTables.rows) {
+     const table = 'public.' + quoteIdent(row.tablename);
+     await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
+     await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
+    }
+    // Reviewed quote mappings are the append-only write exception to the reference catalog.
+    await client.query('GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO ' + role);
+    await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings FROM ' + role);
+    await client.query('GRANT SELECT ON TABLE public.nodaltra_schema_migrations TO ' + role);
    const sequences = await client.query("SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND left(sequencename,9)='nodaltra_'");
    for (const row of sequences.rows) await client.query('GRANT USAGE,SELECT ON SEQUENCE public.' + quoteIdent(row.sequencename) + ' TO ' + role);
   }
