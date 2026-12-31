@@ -1858,7 +1858,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         [userA]
       );
       const coverageInsert=await coverageClient.query(
-        INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'complete','full_economic','2026-01-01','2026-12-31',$3::text[],'{}'::text[],$4::jsonb,'Manager revisó el alcance de costos del ciclo y del lote.','integration:cost-coverage:001',repeat('a',64),$5) RETURNING attestation_id
+        "INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES('tenant-a','location-a',$1,$2,'complete','full_economic','2026-01-01','2026-12-31',$3::text[],'{}'::text[],$4::jsonb,'Manager revisó el alcance de costos del ciclo y del lote.','integration:cost-coverage:001',repeat('a',64),$5) RETURNING attestation_id",
         [coverageAttestationId,coverageProductionLotId,completeCostCodes,JSON.stringify([{type:'receipt',reference:'COV-REF-001'}]),userA]
       );
       assert.equal(coverageInsert.rows[0].attestation_id,coverageAttestationId);
