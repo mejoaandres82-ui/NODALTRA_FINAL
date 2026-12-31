@@ -190,9 +190,10 @@ test("Agro receiving permission stays limited to Agro purchase lines and an Agro
 });
 
 test("purchase and receiving UI links supplier item and Agro lot metadata without exposing manager actions to storekeepers",async()=>{
- const [client,operations]=await Promise.all([
+ const [client,operations,economic]=await Promise.all([
   read("../src/client.mjs"),
-  read("../src/business-operations.mjs")
+  read("../src/business-operations.mjs"),
+  read("../src/economic-network.mjs")
  ]);
  assert.match(client,/agro-supplier-item-form/);
  assert.match(client,/purchase-order-supplier-item/);
@@ -204,4 +205,14 @@ test("purchase and receiving UI links supplier item and Agro lot metadata withou
  assert.match(operations,/supplierItemOptions/);
  assert.match(operations,/requiresSupplierBatch/);
  assert.match(operations,/expiryRequired/);
+ assert.match(economic,/function stableRequestValue\(/);
+ assert.match(economic,/function requestSha256\(/);
+ const purchaseRoute=economic.slice(economic.indexOf('api.post("/purchase-orders",'),economic.indexOf("async function transitionPurchaseOrder"));
+ const receiptRoute=economic.slice(economic.indexOf('api.post("/purchase-orders/:purchaseOrderId/receive"'),economic.indexOf('api.get("/carriers"'));
+ assert.match(purchaseRoute,/requestSha256\(body\)/);
+ assert.match(purchaseRoute,/request_sha256/);
+ assert.match(purchaseRoute,/priorHash!==requestHash/);
+ assert.match(receiptRoute,/requestSha256\(\{purchaseOrderId,body\}\)/);
+ assert.match(receiptRoute,/request_sha256/);
+ assert.match(receiptRoute,/prior\[0\]\.requestSha256!==requestHash/);
 });
