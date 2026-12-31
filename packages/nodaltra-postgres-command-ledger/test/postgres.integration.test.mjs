@@ -424,27 +424,47 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     } finally {
       governanceApp.release();
     }
+    const governanceTableNames = [
+      'nodaltra_operating_system_baselines',
+      'nodaltra_operational_monitoring_observations',
+      'nodaltra_operating_outcome_assessments'
+    ];
     const governancePrivileges = await admin.query(
-      "SELECT " +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','SELECT') AS baseline_read," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','INSERT') AS baseline_insert," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_system_baselines','UPDATE') AS baseline_update," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operational_monitoring_observations','INSERT') AS observation_insert," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operational_monitoring_observations','UPDATE') AS observation_update," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','INSERT') AS assessment_insert," +
-      "has_table_privilege('nodaltra_app','public.nodaltra_operating_outcome_assessments','UPDATE') AS assessment_update"
+      "SELECT table_name, privilege, " +
+      "has_table_privilege('nodaltra_app','public.' || table_name,privilege) AS granted " +
+      "FROM (VALUES " +
+      "('nodaltra_operating_system_baselines')," +
+      "('nodaltra_operational_monitoring_observations')," +
+      "('nodaltra_operating_outcome_assessments')) AS target(table_name) " +
+      "CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('REFERENCES'),('TRIGGER')) AS requested(privilege) " +
+      "ORDER BY table_name,privilege"
     );
-    assert.deepEqual(governancePrivileges.rows[0], {
-      baseline_read:true,baseline_insert:true,baseline_update:false,
-      observation_insert:true,observation_update:false,
-      assessment_insert:true,assessment_update:false
-    });
+    assert.equal(governancePrivileges.rowCount, 21, 'all seven effective table privileges are checked for each governance table');
+    for (const row of governancePrivileges.rows) {
+      assert.equal(
+        row.granted,
+        row.privilege === 'SELECT' || row.privilege === 'INSERT',
+        row.table_name + ' must grant only SELECT/INSERT to nodaltra_app; unexpected privilege: ' + row.privilege
+      );
+    }
+    const governanceColumnPrivileges = await admin.query(
+      "SELECT table_name,column_name,privilege_type FROM information_schema.column_privileges " +
+      "WHERE table_schema='public' AND table_name=ANY($1) AND grantee='nodaltra_app' " +
+      "AND privilege_type NOT IN ('SELECT','INSERT')",
+      [governanceTableNames]
+    );
+    assert.equal(governanceColumnPrivileges.rowCount, 0, 'no column-level UPDATE or REFERENCES grants may bypass the table ACL');
+
     await assert.rejects(
       () => admin.query("UPDATE nodaltra_operating_system_baselines SET status='approved' WHERE baseline_id='qro_producer_baseline'"),
       error => error.code==='55000'
     );
     await assert.rejects(
       () => admin.query("DELETE FROM nodaltra_operational_monitoring_observations WHERE observation_id='obs_qro_001'"),
+      error => error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("UPDATE nodaltra_operating_outcome_assessments SET readiness_snapshot='{}'::jsonb WHERE assessment_id='aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'"),
       error => error.code==='55000'
     );
 
