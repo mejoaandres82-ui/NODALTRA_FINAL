@@ -138,11 +138,11 @@ export function parseOperatingCsv(input, delimiterName = "comma") {
 
 export function parseOperatingCsvDate(value, rowNumber = 1) {
   const raw = String(value || "").trim();
-  const dateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(raw);
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
   const normalized = dateOnly ? raw + "T00:00:00.000Z" : raw;
   const datePart = normalized.slice(0,10);
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(datePart);
-  if (!match || !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(normalized) || !Number.isFinite(Date.parse(normalized))) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
+  if (!match || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized) || !Number.isFinite(Date.parse(normalized))) {
     throw new HttpInputError("CSV_TIMESTAMP_INVALID", "La fecha de la fila " + rowNumber + " debe ser ISO 8601 con zona horaria o YYYY-MM-DD.", 400);
   }
   const [year,month,day] = match.slice(1).map(Number);
