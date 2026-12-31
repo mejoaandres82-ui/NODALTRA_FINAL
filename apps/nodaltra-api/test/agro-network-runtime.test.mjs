@@ -310,3 +310,10 @@ test("product-spec workspace uses its own lot permission and supports independen
  assert.match(client,/agro-quote-spec-map-form/);
  assert.match(client,/agro-quote-spec-review-form/);
 });
+
+test("quote mapping review queue remains available when a branch has no own production lots",async()=>{
+ const client=await read("../src/client.mjs");
+ assert.match(client,/if\(!lots\.length\)\{/);
+ assert.match(client,/Cola de revisión de mercado/);
+ assert.match(client,/renderAgroQuoteMappingWorkspace\(\{mappings,canMap,canVerify\}\)/);
+});

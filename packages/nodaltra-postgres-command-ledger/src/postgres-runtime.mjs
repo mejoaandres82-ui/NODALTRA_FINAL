@@ -314,13 +314,7 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     for (const row of agroReferenceTables.rows) {
      const table = 'public.' + quoteIdent(row.tablename);
      await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
-     if (row.tablename === 'nodaltra_agro_ref_market_quote_spec_mappings') {
-      // RLS and the mapping trigger constrain INSERT to pending declarations and independent review events.
-      await client.query('GRANT INSERT ON TABLE ' + table + ' TO ' + role);
-      await client.query('REVOKE UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
-     } else {
-      await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
-     }
+     await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     }
     // Reviewed quote mappings are the append-only write exception to the reference catalog.
     await client.query('GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO ' + role);

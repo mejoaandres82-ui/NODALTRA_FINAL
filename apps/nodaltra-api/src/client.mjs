@@ -519,16 +519,27 @@ function renderAgroQuoteMappingWorkspace({mappings=[],canMap=false,canVerify=fal
 }
 async function loadAgroProductSpecsTab(page){
  const permissions=new Set(state.scope?.permissions||[]);
- if(!permissions.has("agro.product-spec.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Especificaciones comerciales","Tu membresía no puede consultar estas fichas.");return;}
+ if(!permissions.has("agro.product-spec.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Especificaciones comerciales","Tu membresía no puede consultar estas fichas.");return;
+ }
  const lotsResult=await api("/api/agro/network/commercial-specification-lots"),lots=lotsResult.lots||[];
- if(!lots.length){page.innerHTML=heading("SIN LOTES","No hay lotes productivos","Registra producción y un productCode antes de declarar una ficha comercial.");return;}
- if(!state.selectedCommercialSpecLotId||!lots.some(x=>x.productionLotId===state.selectedCommercialSpecLotId))state.selectedCommercialSpecLotId=lots[0].productionLotId;
- const lot=lots.find(x=>x.productionLotId===state.selectedCommercialSpecLotId);
- let schema=null,history=null,error="",mappings=[];
+ let mappings=[],error="";
  try{
   const mapResult=await api("/api/agro/network/reference/market-quote-spec-mappings");
   mappings=mapResult.mappings||[];
  }catch(cause){error=cause.message||"No fue posible cargar la cola de normalización de cotizaciones.";}
+ const canMap=permissions.has("agro.product-spec.declare"),canVerify=permissions.has("agro.product-spec.verify");
+ if(!lots.length){
+  page.innerHTML=heading("AGRO / ESTÁNDARES COMERCIALES","Cola de revisión de mercado","No hay lotes propios en esta sucursal. Aun así, puedes revisar cotizaciones de referencia y mantener su estado de equivalencia controlado.")+
+   (error?'<section class="panel"><p class="muted">'+esc(error)+'</p></section>':"")+
+   renderAgroQuoteMappingWorkspace({mappings,canMap,canVerify});
+  $("#updated-at").textContent="Normalización de cotizaciones · "+mappings.length;
+  return;
+ }
+ if(!state.selectedCommercialSpecLotId||!lots.some(x=>x.productionLotId===state.selectedCommercialSpecLotId))
+  state.selectedCommercialSpecLotId=lots[0].productionLotId;
+ const lot=lots.find(x=>x.productionLotId===state.selectedCommercialSpecLotId);
+ let schema=null,history=null;
  if(lot.productCode){
   try{
    const [schemaResult,historyResult]=await Promise.all([
@@ -538,8 +549,8 @@ async function loadAgroProductSpecsTab(page){
    schema=schemaResult.schema||null;history=historyResult;
   }catch(cause){error=error||cause.message||"No fue posible leer el esquema o historial del lote.";}
  }else error=error||"El lote no tiene productCode; se necesita identificar el producto antes de normalizar su ficha.";
- page.innerHTML=renderAgroCommercialSpecWorkspace({lots,selectedLotId:state.selectedCommercialSpecLotId,schema,history,canDeclare:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify"),error})+
-  renderAgroQuoteMappingWorkspace({mappings,canMap:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify")});
+ page.innerHTML=renderAgroCommercialSpecWorkspace({lots,selectedLotId:state.selectedCommercialSpecLotId,schema,history,canDeclare:canMap,canVerify,error})+
+  renderAgroQuoteMappingWorkspace({mappings,canMap,canVerify});
  $("#updated-at").textContent="Especificación comercial · "+lot.lotCode;
 }
 function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
