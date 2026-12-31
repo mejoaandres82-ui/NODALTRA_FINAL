@@ -580,10 +580,11 @@ test("unproven or out-of-scope outcomes never count as individual value improvem
   assert.equal(noImprovement.status, "value_not_proven");
   assert.equal(noImprovement.individualValueValidated, false);
 
+  const unsupportedObservations = trustObservationSet(baseline);
   const unsupportedOutcome = trustOutcomeEvidence();
   unsupportedOutcome.evidenceRefs = ["unrelated_document"];
   assert.throws(() => evaluateOperatingTrustReadiness({
-    baseline, observations, outcomeEvidence: [unsupportedOutcome],
+    baseline, observations: unsupportedObservations, outcomeEvidence: [unsupportedOutcome],
     ownerOutcomeReview: trustOwnerReview(baseline), now: trustNow
   }), { code: "OUTCOME_EVIDENCE_NOT_LINKED" });
 });
