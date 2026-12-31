@@ -93,7 +93,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
   }
 
   const costResult=await client.query(
-    "SELECT e.currency,COALESCE(sum(a.allocated_amount_minor-COALESCE(rev.amount_minor,0)),0)::text AS \"netAllocatedMinor\",count(DISTINCT e.cost_entry_id)::integer AS \"costEntryCount\",min(e.incurred_at::date) AS \"firstCostDate\",max(e.incurred_at::date) AS \"lastCostDate\",array_agg(DISTINCT e.cost_code ORDER BY e.cost_code) AS \"costCodes\" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id LEFT JOIN LATERAL (SELECT COALESCE(sum(x.allocated_amount_minor),0)::bigint AS amount_minor FROM public.nodaltra_agro_cost_allocations x WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal') rev ON true WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.target_type='production_lot' AND a.production_lot_id=$3 AND a.allocation_type='allocation' AND e.entry_type='cost' AND e.record_basis='actual' GROUP BY e.currency",
+    "SELECT e.currency,COALESCE(sum(a.allocated_amount_minor-COALESCE(rev.amount_minor,0)),0)::text AS \"netAllocatedMinor\",count(DISTINCT e.cost_entry_id)::integer AS \"costEntryCount\",min(e.incurred_at::date) AS \"firstCostDate\",max(e.incurred_at::date) AS \"lastCostDate\",array_agg(DISTINCT e.cost_code ORDER BY e.cost_code) AS \"costCodes\",array_agg(DISTINCT e.recognition_basis ORDER BY e.recognition_basis) AS \"recognitionBases\" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id LEFT JOIN LATERAL (SELECT COALESCE(sum(x.allocated_amount_minor),0)::bigint AS amount_minor FROM public.nodaltra_agro_cost_allocations x WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal') rev ON true WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.target_type='production_lot' AND a.production_lot_id=$3 AND a.allocation_type='allocation' AND e.entry_type='cost' AND e.record_basis='actual' GROUP BY e.currency",
     [tenantId,locationId,productionLotId]
   );
   output.costBasis={
@@ -107,6 +107,25 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     output.blockers.push({code:"NO_ACTUAL_COST_ALLOCATED_TO_LOT",message:"No existen costos reales netos asignados directamente a este lote."});
   if(costResult.rows.length>1)
     output.blockers.push({code:"MIXED_COST_CURRENCIES",message:"El lote tiene costos en varias monedas; no se suman ni convierten automáticamente."});
+  if(coverage&&coverage.coverageStatus==="complete"){
+    const included=new Set(coverage.includedCostCodes||[]),excluded=new Set(coverage.excludedCostCodes||[]);
+    const captured=[...new Set(costResult.rows.flatMap(row=>row.costCodes||[]))];
+    const excludedCaptured=captured.filter(code=>excluded.has(code));
+    const unclassified=captured.filter(code=>!included.has(code)&&!excluded.has(code));
+    if(excludedCaptured.length)
+      output.blockers.push({code:"ATTESTATION_EXCLUDES_CAPTURED_COSTS",message:"La declaración excluye conceptos que sí tienen costos reales asignados: "+excludedCaptured.join(", ")+". Revisa la declaración y los costos."});
+    if(unclassified.length)
+      output.blockers.push({code:"UNCLASSIFIED_CAPTURED_COST_CODES",message:"Hay costos reales sin clasificar en la atestación: "+unclassified.join(", ")+". Actualiza el alcance antes del cálculo."});
+    const recognitionBases=new Set(costResult.rows.flatMap(row=>row.recognitionBases||[]));
+    if(coverage.costScope==="cash_operating"&&["capital_service","imputed_labor","opportunity_cost"].some(code=>recognitionBases.has(code)))
+      output.blockers.push({code:"NONCASH_RECOGNITION_IN_CASH_SCOPE",message:"Hay costos imputados o de oportunidad asignados al lote. Separa la base de caja de la base económica antes de calcular."});
+  }
+  const parentCostResult=await client.query(
+    "SELECT a.target_type AS \\"targetType\\",count(DISTINCT a.cost_entry_id)::integer AS \\"costEntryCount\\",COALESCE(sum(a.allocated_amount_minor),0)::text AS \\"allocatedMinor\\" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND e.entry_type='cost' AND e.record_basis='actual' AND a.allocation_type='allocation' AND ((a.target_type='production_cycle' AND a.production_cycle_id=$3::uuid) OR (a.target_type='production_unit' AND a.production_unit_id=$4::uuid)) GROUP BY a.target_type",
+    [tenantId,locationId,lot.productionCycleId,lot.productionUnitId]
+  );
+  if(parentCostResult.rowCount)
+    output.blockers.push({code:"PARENT_COSTS_NOT_ALLOCATED_TO_LOT",message:"Hay costos reales asignados al ciclo o unidad productiva, no directamente al lote. Distribúyelos con un driver medido y una asignación auditable antes de fijar precio."});
   if(costResult.rows.length===1&&costResult.rows[0].currency.trim()!==lot.currency.trim())
     output.blockers.push({code:"COST_OUTPUT_CURRENCY_MISMATCH",message:"La moneda del costo no coincide con la moneda configurada para el lote; se requiere conversión FX explícita."});
   if(coverage&&coverage.coverageStatus==="complete"&&costResult.rows.length===1) {
@@ -160,7 +179,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
   const cost=costResult.rows.length===1?costResult.rows[0]:null;
   const datesCovered=coverage&&coverage.coverageStatus==="complete"&&cost&&
     cost.firstCostDate>=coverage.periodStart&&cost.lastCostDate<=coverage.periodEnd;
-  const floorReady=Boolean(coverage&&coverage.coverageStatus==="complete"&&cost&&
+  const floorReady=Boolean(output.blockers.length===0&&coverage&&coverage.coverageStatus==="complete"&&cost&&
     BigInt(cost.netAllocatedMinor)>0n&&commercializable>0n&&datesCovered&&
     cost.currency.trim()===lot.currency.trim());
   if(floorReady) {
@@ -197,6 +216,8 @@ export function validateAgroCostCoverageAttestation(input) {
   if(!Array.isArray(include)||!include.length||include.some(x=>!valid.has(x))||new Set(include).size!==include.length)throw Object.assign(new TypeError("includedCostCodes debe listar categorías únicas del catálogo."),{code:"INVALID_INCLUDED_COST_CODES"});
   if(!Array.isArray(exclude)||exclude.some(x=>!valid.has(x))||new Set(exclude).size!==exclude.length||exclude.some(x=>include.includes(x)))throw Object.assign(new TypeError("excludedCostCodes debe listar categorías únicas y no solapadas."),{code:"INVALID_EXCLUDED_COST_CODES"});
   if(input.coverageStatus==="complete"&&COST_CODES.some(x=>!include.includes(x)&&!exclude.includes(x)))throw Object.assign(new TypeError("La cobertura completa debe clasificar todos los conceptos como incluidos o no aplicables."),{code:"INCOMPLETE_COST_CODE_CLASSIFICATION"});
+  if(input.costScope==="cash_operating"&&include.some(code=>["family_labor","machinery_depreciation","land_opportunity"].includes(code)))
+    throw Object.assign(new TypeError("La base de caja no puede incluir trabajo imputado, depreciación ni costo de oportunidad de la tierra."),{code:"CASH_SCOPE_INCLUDES_NONCASH_COST"});
   for(const field of ["periodStart","periodEnd"]) {
     const value=input[field],date=new Date(value+"T00:00:00.000Z");
     if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)
