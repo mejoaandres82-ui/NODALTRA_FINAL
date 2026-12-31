@@ -18,6 +18,14 @@ import {
   toM25DecisionCaseDraft,
   buildDecisionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/index.mjs";
+import {
+  getProductionPathwayBlueprints,
+  calculateMaizeGrainYieldAt14Pct,
+  calculateFao56ReferenceEt0,
+  calculateMaizeStandardCropEtc,
+  evaluateMaizeProductionPathway,
+  evaluateBovineProductionPathway
+} from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 
 const TENANT = "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ACTOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -573,4 +581,273 @@ test("normaliza los campos DATE de PostgreSQL al snapshot y a los hechos ISO dat
   const harvestOn = result.context.facts.find(fact => fact.key === "lot.harvest_on");
   assert.equal(producedOn.value, "2026-10-01");
   assert.equal(harvestOn.value, "2026-10-10");
+});
+
+
+function productionBaselineFixture() {
+  const blueprints = getProductionPathwayBlueprints();
+  const crop = blueprints.crop_production;
+  const livestock = blueprints.livestock_operations;
+  const systems = [
+    { ...crop.system },
+    { ...livestock.system }
+  ];
+  const pathways = [
+    ...crop.pathways.map(pathway => ({ ...pathway, metrics:pathway.metrics.map(metric=>({...metric})), controlPoints:pathway.controlPoints.map(control=>({...control})) })),
+    ...livestock.pathways.map(pathway => ({ ...pathway, metrics:pathway.metrics.map(metric=>({...metric})), controlPoints:pathway.controlPoints.map(control=>({...control})) }))
+  ];
+  return {
+    schemaVersion:1,
+    baselineId:"qro_crop_livestock_baseline",
+    version:1,
+    tenantId:TENANT,
+    locationId:LOCATION,
+    ownerActorId:ACTOR,
+    status:"approved",
+    jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
+    businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production","livestock_production"]},
+    systems,
+    pathways,
+    monitoringPolicy:{
+      minimumObservationWindowDays:7,
+      minimumObservationsPerCriticalPathway:2,
+      freshnessSloMinutes:1440,
+      minimumDataCompletenessPercent:90,
+      minimumSourceAvailabilityPercent:95,
+      requireOwnerOutcomeReview:true
+    },
+    monitoringConsent:{
+      status:"granted",
+      grantedByActorId:ACTOR,
+      grantedAt:"2026-12-01T12:00:00Z",
+      purposeCodes:["operational_monitoring"],
+      revokedAt:null,
+      revocationReason:null
+    },
+    dataPolicy:{
+      permittedPurposes:["operational_monitoring"],
+      permittedDataClasses:["operational_metric","inventory_availability","quality_summary","product_specification"],
+      retentionPolicyRef:"qro_production_retention_v1",
+      modelTrainingAllowed:false,
+      crossTenantSharingAllowed:false
+    },
+    createdAt:"2026-12-01T11:00:00Z",
+    approvedAt:"2026-12-01T12:00:00Z",
+    approvedByActorId:"cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+  };
+}
+
+function productionObservation({id,pathwayId,systemId,observedAt,metrics,evidenceRefs=[]}) {
+  return {
+    schemaVersion:1,
+    observationId:id,
+    baselineId:"qro_crop_livestock_baseline",
+    baselineVersion:1,
+    tenantId:TENANT,
+    systemId,
+    pathwayId,
+    sourceRef:systemId,
+    observedAt,
+    recordedAt:observedAt,
+    healthStatus:"healthy",
+    dataCompletenessPercent:100,
+    sourceAvailabilityPercent:100,
+    metrics,
+    anomalies:[],
+    evidenceRefs
+  };
+}
+
+function reading(metricId,value,unit,observedAt,evidenceRefs,classification="observed") {
+  return {metricId,value,unit,classification,observedAt,evidenceRefs};
+}
+
+test("maize measured pathway calculates sample density, grain yield at 14% moisture and FAO56 standard ETc", () => {
+  const baseline=productionBaselineFixture();
+  const stageAt="2026-12-20T08:00:00Z";
+  const sampleAt="2026-12-20T09:00:00Z";
+  const harvestAt="2026-12-21T09:00:00Z";
+  const climateAt="2026-12-20T12:00:00Z";
+  const observations=[
+    productionObservation({
+      id:"crop_stage_001",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+      observedAt:stageAt,
+      metrics:[reading("maize_phenological_stage","R1","stage_code",stageAt,["field_scout_001"])]
+    }),
+    productionObservation({
+      id:"crop_sample_001",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+      observedAt:sampleAt,
+      metrics:[
+        reading("maize_stand_count_plants",84,"plants",sampleAt,["sample:stand_001"]),
+        reading("maize_stand_sample_area_m2",10,"m2",sampleAt,["sample:stand_001"])
+      ]
+    }),
+    productionObservation({
+      id:"crop_harvest_sample_001",pathwayId:"maize_harvest_sampling",systemId:"nodaltra_agro_production",
+      observedAt:harvestAt,
+      metrics:[
+        reading("maize_grain_mass_kg",8.6,"kg",harvestAt,["harvest_sample:harvest_001"]),
+        reading("maize_harvest_sample_area_m2",10,"m2",harvestAt,["harvest_sample:harvest_001"]),
+        reading("maize_grain_moisture_pct",14,"% wet basis",harvestAt,["harvest_sample:harvest_001"])
+      ]
+    }),
+    productionObservation({
+      id:"crop_climate_day_001",pathwayId:"crop_water_demand",systemId:"nodaltra_agro_production",
+      observedAt:climateAt,
+      metrics:[
+        reading("maize_reference_et0_mm_day",4,"mm/day",climateAt,["climate_day:2026-12-20","source:FAO56_PM_ET0"]),
+        reading("maize_crop_coefficient_kc",0.8,"dimensionless",climateAt,["climate_day:2026-12-20","source:FAO56_KC_ETC","kc_profile:maize_qro_r1"],"documented"),
+        reading("maize_kc_stage_code","R1","stage_code",climateAt,["climate_day:2026-12-20","kc_profile:maize_qro_r1"],"documented")
+      ]
+    })
+  ];
+  const result=evaluateMaizeProductionPathway({baseline,observations});
+  assert.equal(result.specialtyId,"crop_production");
+  assert.equal(result.status,"complete");
+  assert.equal(result.predictionEnabled,false);
+  assert.equal(result.runtimeGrantable,false);
+  assert.deepEqual(result.executableActions,[]);
+  const density=result.calculations.find(item=>item.metricId==="maize_stand_density_plants_ha");
+  assert.equal(density.value,84000);
+  assert.equal(density.unit,"plants/ha");
+  const yieldResult=result.calculations.find(item=>item.metricId==="maize_grain_yield_kg_ha_at_14pct");
+  assert.equal(yieldResult.value,8600);
+  assert.equal(yieldResult.unit,"kg/ha at 14% moisture");
+  const etc=result.calculations.find(item=>item.metricId==="maize_standard_crop_evapotranspiration_mm_day");
+  assert.equal(etc.value,3.2);
+  assert.equal(etc.unit,"mm/day");
+  assert.equal(etc.interpretation.includes("no es ET real"),true);
+});
+
+test("maize samples cannot be combined across identifiers or replace missing Kc evidence with a default", () => {
+  const baseline=productionBaselineFixture();
+  const at="2026-12-20T09:00:00Z";
+  const observations=[
+    productionObservation({
+      id:"stand_count_sample",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",observedAt:at,
+      metrics:[reading("maize_stand_count_plants",84,"plants",at,["sample:count_A"])]
+    }),
+    productionObservation({
+      id:"stand_area_sample",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",observedAt:at,
+      metrics:[reading("maize_stand_sample_area_m2",10,"m2",at,["sample:area_B"])]
+    }),
+    productionObservation({
+      id:"climate_without_kc_source",pathwayId:"crop_water_demand",systemId:"nodaltra_agro_production",observedAt:at,
+      metrics:[
+        reading("maize_reference_et0_mm_day",4,"mm/day",at,["climate_day:2026-12-20"]),
+        reading("maize_crop_coefficient_kc",0.8,"dimensionless",at,["climate_day:2026-12-20"],"documented"),
+        reading("maize_kc_stage_code","R1","stage_code",at,["climate_day:2026-12-20"],"documented")
+      ]
+    })
+  ];
+  const result=evaluateMaizeProductionPathway({baseline,observations});
+  assert.equal(result.status,"insufficient");
+  assert.equal(result.predictionEnabled,false);
+  assert.equal(result.calculations.some(item=>item.metricId==="maize_stand_density_plants_ha"),false);
+  assert.equal(result.calculations.some(item=>item.metricId==="maize_standard_crop_evapotranspiration_mm_day"),false);
+  assert.ok(result.missingInformation.some(item=>item.includes("sample:")));
+  assert.ok(result.missingInformation.some(item=>item.includes("climate_day:")));
+});
+
+test("maize method calculations reject incomplete meteorology and nonphysical sample inputs", () => {
+  const yieldResult=calculateMaizeGrainYieldAt14Pct({grainMassKg:8.6,sampleAreaM2:10,grainMoisturePct:14});
+  assert.equal(yieldResult.value,10000);
+  assert.equal(yieldResult.targetMoisturePct,14);
+  assert.throws(
+    ()=>calculateMaizeGrainYieldAt14Pct({grainMassKg:8.6,sampleAreaM2:0,grainMoisturePct:14}),
+    {code:"INVALID_PRODUCTION_MEASUREMENT"}
+  );
+  assert.throws(
+    ()=>calculateFao56ReferenceEt0({meanTemperatureC:20}),
+    {code:"INVALID_PRODUCTION_MEASUREMENT"}
+  );
+  const et0=calculateFao56ReferenceEt0({
+    netRadiationMjM2Day:12,soilHeatFluxMjM2Day:0,meanTemperatureC:20,windSpeed2mMps:2,
+    saturationVaporPressureKpa:2.34,actualVaporPressureKpa:1.5,
+    slopeSaturationVaporPressureCurveKpaC:0.145,psychrometricConstantKpaC:0.066
+  });
+  assert.ok(Number.isFinite(et0.value)&&et0.value>0);
+  assert.equal(calculateMaizeStandardCropEtc({referenceEt0MmDay:4,cropCoefficientKc:0.8}).value,3.2);
+});
+
+test("bovine pathway calculates ADG, dry-matter intake, F:G and mortality only for one matched cohort and period", () => {
+  const baseline=productionBaselineFixture();
+  const period="period:bovine_qro_001_december";
+  const cohort="cohort:QRO-COHORTE-001";
+  const weightAt="2026-12-31T08:00:00Z";
+  const feedAt="2026-12-31T09:00:00Z";
+  const weights=[
+    reading("bovine_growth_cohort_id","QRO-COHORTE-001","cohort_ref",weightAt,[period,cohort]),
+    reading("bovine_start_weight_kg",320,"kg live weight","2026-12-01T08:00:00Z",[period,cohort]),
+    reading("bovine_end_weight_kg",380,"kg live weight",weightAt,[period,cohort]),
+    reading("bovine_start_scale_id","scale-001","scale_ref","2026-12-01T08:00:00Z",[period,cohort]),
+    reading("bovine_end_scale_id","scale-001","scale_ref",weightAt,[period,cohort]),
+    reading("bovine_start_weighing_protocol","pre_feed","protocol_code","2026-12-01T08:00:00Z",[period,cohort]),
+    reading("bovine_end_weighing_protocol","pre_feed","protocol_code",weightAt,[period,cohort])
+  ];
+  const feed=[
+    reading("bovine_feed_cohort_id","QRO-COHORTE-001","cohort_ref",feedAt,[period,cohort]),
+    reading("bovine_feed_offered_kg_as_fed",12000,"kg as-fed",feedAt,[period,cohort]),
+    reading("bovine_feed_refused_kg_as_fed",1200,"kg as-fed",feedAt,[period,cohort]),
+    reading("bovine_feed_dry_matter_fraction",0.88,"fraction",feedAt,[period,cohort,"feed_analysis:dm_001"],"documented"),
+    reading("bovine_animal_days",600,"animal_days",feedAt,[period,cohort]),
+    reading("bovine_deaths_count",1,"head",feedAt,[period,cohort])
+  ];
+  const observations=[
+    productionObservation({
+      id:"bovine_weights_001",pathwayId:"livestock_cycle_monitoring",systemId:"nodaltra_agro_livestock",
+      observedAt:weightAt,metrics:weights
+    }),
+    productionObservation({
+      id:"bovine_feed_001",pathwayId:"livestock_feed_efficiency",systemId:"nodaltra_agro_livestock",
+      observedAt:feedAt,metrics:feed
+    })
+  ];
+  const result=evaluateBovineProductionPathway({baseline,observations});
+  assert.equal(result.status,"complete");
+  assert.equal(result.predictionEnabled,false);
+  assert.equal(result.runtimeGrantable,false);
+  assert.deepEqual(result.executableActions,[]);
+  assert.equal(result.calculations.find(item=>item.metricId==="bovine_average_daily_gain_kg_day").value,2);
+  assert.equal(result.calculations.find(item=>item.metricId==="bovine_dry_matter_intake_kg_head_day").value,15.84);
+  assert.equal(result.calculations.find(item=>item.metricId==="bovine_feed_to_gain_kg_dm_per_kg_gain").value,7.92);
+  assert.ok(Math.abs(result.calculations.find(item=>item.metricId==="bovine_mortality_per_1000_animal_days").value-(1000/600))<1e-12);
+});
+
+test("bovine pathway with mismatched scale, weighing protocol or period abstains from ADG and feed-to-gain", () => {
+  const baseline=productionBaselineFixture();
+  const period="period:bovine_qro_001_december";
+  const cohort="cohort:QRO-COHORTE-001";
+  const at="2026-12-31T08:00:00Z";
+  const observations=[
+    productionObservation({
+      id:"bovine_incomparable_weights",pathwayId:"livestock_cycle_monitoring",systemId:"nodaltra_agro_livestock",
+      observedAt:at,metrics:[
+        reading("bovine_growth_cohort_id","QRO-COHORTE-001","cohort_ref",at,[period,cohort]),
+        reading("bovine_start_weight_kg",320,"kg live weight","2026-12-01T08:00:00Z",[period,cohort]),
+        reading("bovine_end_weight_kg",380,"kg live weight",at,[period,cohort]),
+        reading("bovine_start_scale_id","scale-001","scale_ref","2026-12-01T08:00:00Z",[period,cohort]),
+        reading("bovine_end_scale_id","scale-002","scale_ref",at,[period,cohort]),
+        reading("bovine_start_weighing_protocol","pre_feed","protocol_code","2026-12-01T08:00:00Z",[period,cohort]),
+        reading("bovine_end_weighing_protocol","as_fed","protocol_code",at,[period,cohort])
+      ]
+    }),
+    productionObservation({
+      id:"bovine_feed_different_period",pathwayId:"livestock_feed_efficiency",systemId:"nodaltra_agro_livestock",
+      observedAt:at,metrics:[
+        reading("bovine_feed_cohort_id","QRO-COHORTE-001","cohort_ref",at,["period:bovine_qro_001_other",cohort]),
+        reading("bovine_feed_offered_kg_as_fed",12000,"kg as-fed",at,["period:bovine_qro_001_other",cohort]),
+        reading("bovine_feed_refused_kg_as_fed",1200,"kg as-fed",at,["period:bovine_qro_001_other",cohort]),
+        reading("bovine_feed_dry_matter_fraction",0.88,"fraction",at,["period:bovine_qro_001_other",cohort],"documented"),
+        reading("bovine_animal_days",600,"animal_days",at,["period:bovine_qro_001_other",cohort]),
+        reading("bovine_deaths_count",1,"head",at,["period:bovine_qro_001_other",cohort])
+      ]
+    })
+  ];
+  const result=evaluateBovineProductionPathway({baseline,observations});
+  assert.equal(result.predictionEnabled,false);
+  assert.equal(result.calculations.some(item=>item.metricId==="bovine_average_daily_gain_kg_day"),false);
+  assert.equal(result.calculations.some(item=>item.metricId==="bovine_feed_to_gain_kg_dm_per_kg_gain"),false);
+  assert.ok(result.missingInformation.some(item=>item.includes("báscula")));
+  assert.ok(result.missingInformation.some(item=>item.includes("periodo")));
 });
