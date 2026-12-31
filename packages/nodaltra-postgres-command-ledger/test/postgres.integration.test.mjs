@@ -564,7 +564,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_tool_call_reservations(tenant_id,location_id,reservation_id,grant_id,grant_version,run_id,agent_id,service_id,service_version,system_id,pathway_id,resource_type,data_class,purpose_code,tool_code,action_code,action_level,record_count,result_bytes,created_by) " +
         "VALUES ('tenant-a','location-a','99999999-9999-4999-8999-999999999999',$1,2,'88888888-8888-4888-8888-888888888888',$2,$3,1,'farm_erp','inventory_to_sale','lot_inventory_summary','inventory_availability','operational_monitoring','get_agro_lot_decision_context','inventory_read','L1',1,512,$4)",
-        [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,userB]
+        [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,reviewerId]
       );
       await agentGrantApp.query("COMMIT");
     } catch(error) {
