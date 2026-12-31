@@ -63,6 +63,16 @@ function idempotency(value) {
   }
   return value.trim();
 }
+function stableRequestValue(value) {
+  if (Array.isArray(value)) return value.map(stableRequestValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, stableRequestValue(value[key])]));
+  }
+  return value;
+}
+function requestSha256(value) {
+  return createHash("sha256").update(JSON.stringify(stableRequestValue(value))).digest("hex");
+}
 function minorForQuantity(quantity, unitPriceMinor) {
   const [whole, fraction = ""] = quantity.split(".");
   const scale = 1_000_000n;
@@ -282,15 +292,20 @@ api.post("/purchase-orders", async context => {
   const order = await authorized(context, ["procurement.manage", "procurement.order.create"], "procurement", async (client, auth, user) => {
     const supplierId = validUuid(body.supplierId,"supplier");
     const key = idempotency(body.idempotencyKey);
+    const requestHash = requestSha256(body);
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_purchase_order_idempotency:'||$1||':'||$2||':'||$3,0))",
       [auth.tenantId,auth.locationId,key]
     );
     const existing = await client.query(
-      "SELECT purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",status,total_minor AS \"totalMinor\" FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+      "SELECT purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",status,total_minor AS \"totalMinor\",request_sha256 AS \"requestSha256\" FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
       [auth.tenantId,auth.locationId,key]
     );
-    if (existing.rowCount) return { ...existing.rows[0], replayed: true };
+    if (existing.rowCount) {
+      const priorHash=existing.rows[0].requestSha256;
+      if (priorHash && priorHash!==requestHash) inputError("IDEMPOTENCY_KEY_REUSED","La clave de orden ya fue utilizada con otros datos.",409);
+      return { ...existing.rows[0], replayed: true };
+    }
     const supplier = await client.query(
       "SELECT default_currency FROM nodaltra_supplier_accounts WHERE tenant_id=$1 AND location_id=$2 AND supplier_id=$3 AND status='active' FOR SHARE",
       [auth.tenantId,auth.locationId,supplierId]
@@ -340,9 +355,9 @@ api.post("/purchase-orders", async context => {
       ? requiredString(body.orderNumber,"orderNumber",64)
       : "PO-" + new Date().toISOString().slice(0,10).replace(/-/g,"") + "-" + purchaseOrderId.slice(0,8).toUpperCase();
     const created = await client.query(
-      "INSERT INTO nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,expected_at,notes,idempotency_key,created_by) " +
-      "VALUES($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,$10,$11,$12,$13) RETURNING purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",status,total_minor AS \"totalMinor\"",
-      [auth.tenantId,auth.locationId,purchaseOrderId,supplierId,orderNumber,currencyCode,subtotal,taxMinor,totalMinor,dateValue(body.expectedAt,"expectedAt"),optionalString(body.notes,2000),key,user.userId]
+      "INSERT INTO nodaltra_purchase_orders(tenant_id,location_id,purchase_order_id,supplier_id,order_number,status,currency,subtotal_minor,tax_minor,total_minor,expected_at,notes,idempotency_key,created_by,request_sha256) " +
+      "VALUES($1,$2,$3,$4,$5,'draft',$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",status,total_minor AS \"totalMinor\"",
+      [auth.tenantId,auth.locationId,purchaseOrderId,supplierId,orderNumber,currencyCode,subtotal,taxMinor,totalMinor,dateValue(body.expectedAt,"expectedAt"),optionalString(body.notes,2000),key,user.userId,requestHash]
     );
     for (let i=0;i<normalized.length;i++) {
       const line=normalized[i];
@@ -435,16 +450,18 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
   const receipt = await authorized(context,["procurement.manage","agro.inventory.receive"],agroProcurementModule,async (client,auth,user) => {
     const purchaseOrderId=validUuid(context.req.param("purchaseOrderId"),"purchaseOrder");
     const key=idempotency(body.idempotencyKey);
+    const requestHash=requestSha256({purchaseOrderId,body});
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_goods_receipt_idempotency:'||$1||':'||$2||':'||$3,0))",
       [auth.tenantId,auth.locationId,key]
     );
     const prior=await client.query(
-      "SELECT receipt_id AS \"receiptId\",purchase_order_id AS \"purchaseOrderId\" FROM nodaltra_goods_receipts WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+      "SELECT receipt_id AS \"receiptId\",purchase_order_id AS \"purchaseOrderId\",request_sha256 AS \"requestSha256\" FROM nodaltra_goods_receipts WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
       [auth.tenantId,auth.locationId,key]
     );
     if(prior.rowCount) {
       if(prior.rows[0].purchaseOrderId!==purchaseOrderId) inputError("IDEMPOTENCY_KEY_REUSED","La clave de recepción ya pertenece a otra orden.",409);
+      if(prior.rows[0].requestSha256 && prior.rows[0].requestSha256!==requestHash) inputError("IDEMPOTENCY_KEY_REUSED","La clave de recepción ya se utilizó con otras cantidades o inspecciones.",409);
       return { ...prior.rows[0],replayed:true };
     }
     const po=await client.query(
@@ -455,8 +472,8 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
     const lines=requireArray(body.lines,"receipt lines",1,100);
     const receiptId=randomUUID();
     await client.query(
-      "INSERT INTO nodaltra_goods_receipts(tenant_id,location_id,receipt_id,purchase_order_id,reference,idempotency_key,received_by) VALUES($1,$2,$3,$4,$5,$6,$7)",
-      [auth.tenantId,auth.locationId,receiptId,purchaseOrderId,optionalString(body.reference,120),key,user.userId]
+      "INSERT INTO nodaltra_goods_receipts(tenant_id,location_id,receipt_id,purchase_order_id,reference,idempotency_key,received_by,request_sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+      [auth.tenantId,auth.locationId,receiptId,purchaseOrderId,optionalString(body.reference,120),key,user.userId,requestHash]
     );
     for(const input of lines) {
       const line=record(input,"Cada línea recibida");
