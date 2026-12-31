@@ -43,7 +43,7 @@ const routeStatus = status => ({
   in_progress: "En curso", completed: "Completada", cancelled: "Cancelada"
 }[status] || status);
 
-export function renderProcurementView({ suppliers = [], orders = [], selectedOrder = null, canManage = false, canCreateOrder = canManage, canSubmitOrder = canManage, canApproveOrder = canManage, canIssueOrder = canManage, canCancelOrder = canManage, canReceiveOrder = canManage, canManageSuppliers = canManage }) {
+export function renderProcurementView({ suppliers = [], supplierItems = [], agroInputItems = [], orders = [], selectedOrder = null, canManage = false, canManageAgroLinks = false, canCreateOrder = canManage, canSubmitOrder = canManage, canApproveOrder = canManage, canIssueOrder = canManage, canCancelOrder = canManage, canReceiveOrder = canManage, canManageSuppliers = canManage }) {
   const supplierRows = suppliers.map(supplier =>
     '<article class="ops-row"><div><strong>' + esc(supplier.displayName) + '</strong>' +
     '<small>' + esc(supplier.legalName || "Proveedor") + ' · ' + esc(supplier.email || supplier.phone || "Sin contacto") +
@@ -85,9 +85,17 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
         const remaining = Math.max(0, Number(line.quantityOrdered) - Number(line.quantityReceived));
         return '<div class="ops-receipt-line"><strong>' + esc(line.name) + '</strong><small>Pendiente: ' + esc(remaining) + ' ' + esc(line.purchaseUnit) + '</small>' +
           '<input type="hidden" name="purchaseOrderLineId" value="' + esc(line.lineId) + '">' +
+          '<input type="hidden" name="agroInputItemId" value="' + esc(line.agroInputItemId || "") + '">' +
           '<div class="form-grid"><label>Aceptada<input name="acceptedQuantity" inputmode="decimal" value="' + esc(remaining) + '" required></label>' +
           '<label>Rechazada<input name="rejectedQuantity" inputmode="decimal" value="0" required></label>' +
-          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div></div>';
+          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div>' +
+          (line.agroInputItemId ? '<div class="agro-receipt-fields"><small>LOTE DE INSUMO AGRO · Unidad base: ' + esc(line.agroInputBaseUnit || "—") + ' · Conversión congelada: ' + esc(line.agroInputConversionFactor || "—") + '</small>' +
+            '<div class="form-grid"><label>Lote del proveedor' + (line.requiresSupplierBatch ? ' · obligatorio' : '') + '<input name="supplierLotCode" maxlength="120" ' + (line.requiresSupplierBatch ? 'required' : '') + ' placeholder="Lote impreso en envase"></label>' +
+            '<label>Inspección<select name="inspectionStatus"><option value="quarantined" selected>Cuarentena · revisar antes de usar</option><option value="accepted">Aceptado</option><option value="rejected">Rechazado</option></select></label>' +
+            '<label>Fabricación<input name="manufacturedOn" type="date"></label>' +
+            '<label>Caducidad' + (line.expiryRequired ? ' · obligatoria' : '') + '<input name="expiresOn" type="date" ' + (line.expiryRequired ? 'required' : '') + '></label>' +
+            '<label>Área de almacén<input name="storageArea" maxlength="120" placeholder="Bodega seca A / anaquel 3"></label>' +
+            '<label>Folio de certificado / análisis<input name="certificateReference" maxlength="180" placeholder="Solo referencia declarada"></label></div></div>' : '') + '</div>';
       }).join("") +
       '<label>Referencia / remisión<input name="reference" maxlength="120" placeholder="Folio de entrega o remisión"></label>' +
       '<button class="button primary" type="submit">Confirmar recepción →</button>' +
@@ -102,20 +110,41 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
       '<div class="ops-summary"><span>Total</span><strong>' + moneyLabel(selectedOrder.totalMinor, selectedOrder.currency) + '</strong></div>' +
       receiveForm + '</section>'
     : '<section class="panel ops-panel"><p class="empty">Abre una orden para revisar sus líneas, aprobarla, emitirla o registrar una recepción parcial.</p></section>';
+  const supplierOptionsMarkup=suppliers.filter(item=>item.status==="active").map(item=>
+    '<option value="'+esc(item.supplierId)+'" data-currency="'+esc(item.defaultCurrency||"MXN")+'">'+esc(item.displayName)+'</option>'
+  ).join("");
+  const supplierItemOptions=supplierItems.filter(item=>item.status==="active").map(item=>
+    '<option value="'+esc(item.supplierItemId)+'" data-supplier-id="'+esc(item.supplierId)+'">'+esc(item.supplierName)+' · '+esc(item.name)+' · '+esc(item.baseUnit)+'/'+esc(item.purchaseUnit)+' · '+moneyLabel(item.unitPriceMinor,item.currency)+'</option>'
+  ).join("");
   const createOrder = canCreateOrder && suppliers.some(item => item.status === "active")
     ? '<form id="purchase-order-form" class="device-form ops-form"><span class="eyebrow">NUEVA ORDEN</span><h3>Crear orden de compra</h3>' +
-      '<div class="form-grid"><label>Proveedor<select name="supplierId" required>' +
-      selectOptions(suppliers.filter(item => item.status === "active"), "supplierId", "displayName", "Selecciona proveedor") +
-      '</select></label><label>Fecha esperada<input name="expectedAt" type="date"></label>' +
-      '<label>Artículo / insumo<input name="lineName" maxlength="180" placeholder="Ej. Semilla certificada" required></label>' +
-      '<label>Cantidad<input name="quantity" inputmode="decimal" placeholder="100" required></label>' +
-      '<label>Unidad de compra<input name="purchaseUnit" maxlength="40" placeholder="kg, saco, caja..." required></label>' +
-      '<label>Precio unitario (MXN)<input name="unitPriceMxn" type="number" min="0" step="0.01" placeholder="250.00" required></label>' +
+      '<div class="form-grid"><label>Proveedor<select name="supplierId" id="purchase-order-supplier" required><option value="">Selecciona proveedor</option>'+supplierOptionsMarkup+'</select></label>' +
+      '<label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label>' +
+      '<label>Fecha esperada<input name="expectedAt" type="date"></label>' +
+      '<label>SKU del proveedor (opcional)<select name="supplierItemId" id="purchase-order-supplier-item"><option value="">Artículo manual / sin vínculo</option>'+supplierItemOptions+'</select></label>' +
+      '<label>Artículo / insumo manual<input name="lineName" maxlength="180" placeholder="Ej. Semilla certificada"></label>' +
+      '<label>Cantidad de compra<input name="quantity" inputmode="decimal" placeholder="100" required></label>' +
+      '<label>Unidad de compra manual<input name="purchaseUnit" maxlength="40" placeholder="kg, saco, caja..."></label>' +
+      '<label>Precio unitario manual (moneda seleccionada)<input name="unitPriceMxn" type="number" min="0" step="0.01" placeholder="250.00"></label>' +
       '<label>Impuesto (MXN)<input name="taxMxn" type="number" min="0" step="0.01" value="0"></label></div>' +
       '<label>Notas<input name="notes" maxlength="2000" placeholder="Condiciones, entrega, especificaciones"></label>' +
       '<button class="button primary" type="submit">Guardar borrador →</button>' +
-      '<p class="muted">El primer flujo registra una línea manual. La orden queda como borrador; emitirla requiere aprobación explícita.</p></form>'
+      '<p class="muted">Elige un SKU vinculado a un insumo Agro para crear una orden trazable; las líneas manuales no afectan inventario automáticamente. La orden queda como borrador y requiere aprobación antes de emitirla.</p></form>'
     : '<p class="empty">No tienes proveedores activos o permiso de captura de órdenes en esta sucursal.</p>';
+  const createAgroSupplierItem=canManageAgroLinks&&suppliers.some(item=>item.status==="active")&&agroInputItems.some(item=>item.status==="active")
+    ? '<form id="agro-supplier-item-form" class="device-form ops-form"><span class="eyebrow">CATÁLOGO DE ABASTO AGRO</span><h3>Vincular SKU de proveedor a un insumo</h3>' +
+      '<div class="form-grid"><label>Proveedor<select name="supplierId" id="agro-supplier-item-supplier" required><option value="">Selecciona proveedor</option>'+supplierOptionsMarkup+'</select></label>' +
+      '<label>Moneda<select name="currency"><option value="MXN">MXN</option><option value="USD">USD</option></select></label>' +
+      '<label>Insumo Agro<select name="agroInputItemId" required>'+agroInputItems.filter(item=>item.status==="active").map(item=>'<option value="'+esc(item.inputItemId)+'" data-input-name="'+esc(item.name)+'" data-base-unit="'+esc(item.baseUnit)+'">'+esc(item.name)+' · '+esc(item.inputCategory)+' · '+esc(item.baseUnit)+'</option>').join("")+'</select></label>' +
+      '<label>SKU del proveedor<input name="supplierSku" maxlength="80" placeholder="Código en catálogo del proveedor"></label>' +
+      '<label>Unidad de compra<input name="purchaseUnit" maxlength="40" placeholder="saco, paca, caja..." required></label>' +
+      '<label>Unidades base por unidad de compra<input name="inventoryQuantityPerPurchaseUnit" inputmode="decimal" value="1" required></label>' +
+      '<label>Precio por unidad de compra<input name="unitPriceMxn" type="number" min="0" step="0.01" required></label>' +
+      '<label>Pedido mínimo<input name="minimumOrderQuantity" inputmode="decimal" value="1" required></label>' +
+      '<label>Plazo de entrega (días)<input name="leadTimeDays" type="number" min="0" max="365" value="0"></label>' +
+      '</div><p class="muted">La unidad base se toma del catálogo Agro y no se puede cambiar en el SKU. El factor de conversión queda congelado en cada orden de compra.</p>' +
+      '<button class="button secondary" type="submit">Vincular SKU →</button></form>'
+    : "";
   const createSupplier = canManageSuppliers
     ? '<form id="supplier-form" class="device-form ops-form"><span class="eyebrow">ALTA DE PROVEEDOR</span><h3>Registrar proveedor</h3>' +
       '<div class="form-grid"><label>Nombre comercial<input name="displayName" maxlength="180" required></label>' +
@@ -136,6 +165,7 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
       '<div class="panel-list">' + (supplierRows || noRows("Aún no hay proveedores registrados.")) + '</div>' + createSupplier) + '</div>' +
       '<div>' + panel("02 / ABASTO", "Órdenes de compra", orders.length,
       '<div class="panel-list">' + (orderRows || noRows("Aún no hay órdenes de compra.")) + '</div>' + createOrder) + '</div></section>' +
+      (createAgroSupplierItem ? '<section class="panel ops-panel"><header><div><span class="eyebrow">INSUMOS AGRO · PROVEEDORES</span><h2>Relacionar artículos y unidades</h2><p class="muted">Este vínculo permite que las recepciones creen lotes de insumos Agro con trazabilidad y factor de compra congelado.</p></div></header>'+createAgroSupplierItem+'</section>' : '') +
       selectedMarkup +
       '<p class="ops-footnote">Las compras no generan pagos bancarios. Los estados y recepciones se guardan en PostgreSQL con aislamiento por organización y sucursal.</p>';
 }

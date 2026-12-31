@@ -147,3 +147,50 @@ test("finance links payment records to purchase orders and B2B orders with parti
   assert.match(html, /id="payment-direction"/);
   assert.match(html, /determina automáticamente/);
 });
+
+
+test("procurement links supplier SKUs to Agro inputs and freezes the selected input context",()=>{
+ const html=renderProcurementView({
+  suppliers:[{supplierId:"supplier-1",displayName:"Forrajes del Bajío",status:"active",defaultCurrency:"MXN",paymentTermsDays:15}],
+  supplierItems:[{supplierItemId:"sku-1",supplierId:"supplier-1",supplierName:"Forrajes del Bajío",name:"Alfalfa en paca",baseUnit:"kg",purchaseUnit:"sack",unitPriceMinor:50000,currency:"MXN",status:"active"}],
+  agroInputItems:[{inputItemId:"input-1",name:"Alfalfa",inputCategory:"feed",baseUnit:"kg",status:"active"}],
+  orders:[],canManage:true,canManageAgroLinks:true
+ });
+ assert.match(html,/id="agro-supplier-item-form"/);
+ assert.match(html,/name="agroInputItemId"/);
+ assert.match(html,/name="inventoryQuantityPerPurchaseUnit"/);
+ assert.match(html,/id="purchase-order-supplier-item"/);
+ assert.match(html,/data-supplier-id="supplier-1"/);
+ assert.match(html,/SKU del proveedor/);
+ assert.match(html,/factor de compra congelado/);
+});
+
+test("Agro storekeeper can receive a scoped input order without supplier or purchase-order write privileges",()=>{
+ const html=renderProcurementView({
+  suppliers:[],
+  supplierItems:[],
+  agroInputItems:[],
+  orders:[{purchaseOrderId:"po-1",orderNumber:"PO-AGRO-001",supplierName:"Proveedor Agro",status:"ordered",totalMinor:150000,currency:"MXN"}],
+  selectedOrder:{
+   purchaseOrderId:"po-1",orderNumber:"PO-AGRO-001",supplierName:"Proveedor Agro",
+   status:"ordered",currency:"MXN",totalMinor:150000,
+   lines:[{
+    lineId:"line-1",name:"Alfalfa",sku:"ALF-25",quantityOrdered:"3",quantityReceived:"0",
+    purchaseUnit:"sack",agroInputItemId:"input-1",agroInputBaseUnit:"kg",
+    agroInputConversionFactor:"25",requiresSupplierBatch:true,expiryRequired:true
+   }]
+  },
+  canManage:false,canManageAgroLinks:false,canCreateOrder:false,canSubmitOrder:false,
+  canApproveOrder:false,canIssueOrder:false,canCancelOrder:false,canReceiveOrder:true,
+  canManageSuppliers:false
+ });
+ assert.match(html,/id="purchase-order-receive-form"/);
+ assert.match(html,/name="supplierLotCode"[^>]*required/);
+ assert.match(html,/name="expiresOn"[^>]*required/);
+ assert.match(html,/name="inspectionStatus"/);
+ assert.match(html,/name="storageArea"/);
+ assert.doesNotMatch(html,/id="purchase-order-form"/);
+ assert.doesNotMatch(html,/id="supplier-form"/);
+ assert.doesNotMatch(html,/id="agro-supplier-item-form"/);
+ assert.doesNotMatch(html,/data-po-transition=/);
+});

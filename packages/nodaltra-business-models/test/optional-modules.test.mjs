@@ -27,13 +27,13 @@ test("owner can explicitly enable implemented optional modules for an Agro produ
   }
 });
 
-test("optional modules remain off until explicitly requested", () => {
+test("non-procurement optional modules remain off until explicitly requested", () => {
   const profile = resolveBusinessModel({
     industryCode: "crop_producer",
     organizationStructure: "single_location"
   });
   assert.equal(profile.enabledModules.includes("finance_cash_payments"), false);
-  assert.equal(profile.enabledModules.includes("procurement"), false);
+  assert.equal(profile.enabledModules.includes("procurement"), true);
 });
 
 test("planned or excluded vertical modules cannot be enabled through the profile UI contract", () => {

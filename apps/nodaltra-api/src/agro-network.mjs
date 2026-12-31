@@ -7,6 +7,7 @@ import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
 import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
+import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -715,6 +716,135 @@ api.post("/costs/:costEntryId/reversals",async ctx=>{
   }
   return{...inserted.rows[0],reversedAllocations,replayed:false};
  });
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+
+api.get("/inputs",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const items=await listAgroInputItems(c,{tenantId:a.tenantId,locationId:a.locationId});
+  return{items};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/inputs",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,8*1024));
+ const item=await scoped(ctx,"agro.inventory.item.manage","agro_production",async(c,a,u)=>
+  createAgroInputItem(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,input:body})
+ );
+ return ctx.json({ok:true,item},201);
+});
+
+api.get("/inputs/lots",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const lots=await listAgroInputLots(c,{tenantId:a.tenantId,locationId:a.locationId,includeEmpty:ctx.req.query("includeEmpty")==="true"});
+  return{lots};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.get("/inputs/targets",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.issue","agro_production",async(c,a)=>{
+  const [units,cycles,lots,herds,animals]=await Promise.all([
+   c.query("SELECT production_unit_id AS id,name AS label FROM public.nodaltra_agro_production_units WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY name",[a.tenantId,a.locationId]),
+   c.query("SELECT production_cycle_id AS id,coalesce(product_name,cycle_type) AS label FROM public.nodaltra_agro_production_cycles WHERE tenant_id=$1 AND location_id=$2 AND status IN ('planned','active') ORDER BY starts_on DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT production_lot_id AS id,lot_code||' · '||product_name AS label FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND status IN ('available','partially_reserved') ORDER BY created_at DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT herd_batch_id AS id,batch_code||' · '||species_name AS label FROM public.nodaltra_agro_herd_batches WHERE tenant_id=$1 AND location_id=$2 AND status='active' ORDER BY started_on DESC",[a.tenantId,a.locationId]),
+   c.query("SELECT a.animal_id AS id,a.animal_code||' · '||coalesce(h.batch_code,'') AS label FROM public.nodaltra_agro_animals a JOIN public.nodaltra_agro_herd_batches h ON h.tenant_id=a.tenant_id AND h.location_id=a.location_id AND h.herd_batch_id=a.herd_batch_id WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.status='active' AND h.status='active' ORDER BY a.animal_code LIMIT 1000",[a.tenantId,a.locationId])
+  ]);
+  return{targets:[
+   ...units.rows.map(x=>({...x,targetType:"production_unit"})),
+   ...cycles.rows.map(x=>({...x,targetType:"production_cycle"})),
+   ...lots.rows.map(x=>({...x,targetType:"production_lot"})),
+   ...herds.rows.map(x=>({...x,targetType:"herd_batch"})),
+   ...animals.rows.map(x=>({...x,targetType:"animal"}))
+  ]};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.get("/inputs/:inputItemId/lots",async ctx=>{
+ const inputItemId=id(ctx.req.param("inputItemId"),"inputItemId");
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const lots=await listAgroInputLots(c,{tenantId:a.tenantId,locationId:a.locationId,inputItemId,includeEmpty:ctx.req.query("includeEmpty")==="true"});
+  return{lots};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/inputs/:inputItemId/consumptions",async ctx=>{
+ origin(ctx);
+ const inputItemId=id(ctx.req.param("inputItemId"),"inputItemId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.issue","agro_production",async(c,a,u)=>
+  issueAgroInput(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputItemId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.get("/inputs/movements",async ctx=>{
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const rows=await c.query(
+   "SELECT m.movement_id AS \"movementId\",m.input_lot_id AS \"inputLotId\",l.lot_code AS \"lotCode\",i.name AS \"itemName\",m.movement_type AS \"movementType\",m.quantity_delta::text AS \"quantityDelta\",m.value_delta_minor::text AS \"valueDeltaMinor\",m.currency,m.cost_entry_id AS \"costEntryId\",m.target_type AS \"targetType\",m.source_type AS \"sourceType\",m.reference_note AS \"referenceNote\",m.occurred_at AS \"occurredAt\",m.reversal_of_movement_id AS \"reversalOfMovementId\" FROM public.nodaltra_agro_input_movements m JOIN public.nodaltra_agro_input_lots l ON l.tenant_id=m.tenant_id AND l.location_id=m.location_id AND l.input_lot_id=m.input_lot_id JOIN public.nodaltra_agro_input_items i ON i.tenant_id=l.tenant_id AND i.location_id=l.location_id AND i.input_item_id=l.input_item_id WHERE m.tenant_id=$1 AND m.location_id=$2 ORDER BY m.occurred_at DESC,m.created_at DESC LIMIT 250",
+   [a.tenantId,a.locationId]
+  );
+  const reversals=await c.query("SELECT reversal_of_movement_id FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND movement_type='reversal' AND reversal_of_movement_id IS NOT NULL",[a.tenantId,a.locationId]);
+  return{movements:rows.rows,reversedMovementIds:reversals.rows.map(x=>x.reversal_of_movement_id)};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.get("/inputs/lots/:inputLotId/movements",async ctx=>{
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const result=await scoped(ctx,"agro.inventory.read","agro_production",async(c,a)=>{
+  const rows=await c.query(
+   "SELECT movement_id AS \"movementId\",movement_type AS \"movementType\",quantity_delta::text AS \"quantityDelta\",value_delta_minor::text AS \"valueDeltaMinor\",currency,cost_entry_id AS \"costEntryId\",target_type AS \"targetType\",source_type AS \"sourceType\",reference_note AS \"referenceNote\",occurred_at AS \"occurredAt\",reversal_of_movement_id AS \"reversalOfMovementId\" FROM public.nodaltra_agro_input_movements WHERE tenant_id=$1 AND location_id=$2 AND input_lot_id=$3 ORDER BY occurred_at DESC,created_at DESC LIMIT 200",
+   [a.tenantId,a.locationId,inputLotId]
+  );
+  return{movements:rows.rows};
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/inputs/movements/:movementId/reversals",async ctx=>{
+ origin(ctx);
+ const movementId=id(ctx.req.param("movementId"),"movementId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  reverseAgroInputConsumption(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,movementId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/waste",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  recordAgroInputWaste(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/adjustments",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.adjust","agro_production",async(c,a,u)=>
+  recordAgroInputAdjustment(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
+ return ctx.json({ok:true,...result},result.replayed?200:201);
+});
+
+api.post("/inputs/lots/:inputLotId/status",async ctx=>{
+ origin(ctx);
+ const inputLotId=id(ctx.req.param("inputLotId"),"inputLotId");
+ const body=obj(await readJson(ctx,8*1024));
+ const result=await scoped(ctx,"agro.inventory.quarantine","agro_production",async(c,a,u)=>
+  changeAgroInputLotStatus(c,{tenantId:a.tenantId,locationId:a.locationId,userId:u.userId,inputLotId,input:body})
+ );
  return ctx.json({ok:true,...result},result.replayed?200:201);
 });
 

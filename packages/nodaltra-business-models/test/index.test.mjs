@@ -34,7 +34,7 @@ test("los perfiles Agro habilitan operaciones propias y nunca activan Restaurant
   }
   for (const code of ["crop_producer","livestock_producer","mixed_agro_producer"]) {
     const profile = getBusinessModel(code);
-    for (const module of ["agro_production","agro_marketplace","agro_traceability","b2b_network","logistics_dispatch"]) {
+    for (const module of ["agro_production","agro_marketplace","agro_traceability","b2b_network","procurement","logistics_dispatch"]) {
       assert.ok(profile.defaultModules.includes(module), code + " debe habilitar " + module);
     }
   }
@@ -58,7 +58,7 @@ test("resuelve productor agrícola con canales y moneda MXN normalizados", () =>
   assert.equal(result.industryCode, "crop_producer");
   assert.equal(result.structureStatus, "implemented");
   assert.deepEqual(result.settings.channels, ["delivery","wholesale"]);
-  assert.deepEqual(result.enabledModules, ["agro_marketplace","agro_production","agro_traceability","b2b_network","identity_access","logistics_dispatch"]);
+  assert.deepEqual(result.enabledModules, ["agro_marketplace","agro_production","agro_traceability","b2b_network","identity_access","logistics_dispatch","procurement"]);
 });
 
 test("permite clasificar una organización multi-sucursal sin afirmar que su gestión integral está completa", () => {
@@ -135,7 +135,7 @@ test("el servidor permite módulos Agro solo cuando el perfil y los permisos los
   assert.equal(assertBusinessModelModule(profile, "agro_production"), true);
   assert.equal(assertBusinessModelModule(profile, "agro_marketplace"), true);
   assert.equal(assertBusinessModelModule(profile, "agro_traceability"), true);
-  assert.throws(() => assertBusinessModelModule(profile, "procurement"), { code: "MODULE_NOT_ENABLED", status: 403 });
+  assert.equal(assertBusinessModelModule(profile, "procurement"), true);
   const enabled = resolveBusinessModel({ industryCode: "supplier_distributor", enabledModules: ["b2b_network","procurement"] });
   assert.equal(assertBusinessModelModule(enabled, "b2b_network"), true);
   assert.throws(() => assertBusinessModelModule(enabled, "production_bom"), { code: "MODULE_NOT_IMPLEMENTED", status: 403 });

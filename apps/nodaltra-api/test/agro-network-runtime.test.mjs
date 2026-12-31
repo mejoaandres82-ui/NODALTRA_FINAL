@@ -137,3 +137,82 @@ test("producer cost ledger UI is permission-gated and connected to each cost wor
  assert.match(router,/api\.post\("\/costs\/:costEntryId\/allocations"/);
  assert.match(router,/api\.post\("\/costs\/:costEntryId\/reversals"/);
 });
+
+test("Agro input inventory routes preserve purchase, lot, consumption and cost boundaries", async () => {
+ const [router,economic,service,roles,client]=await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/economic-network.mjs"),
+  read("../src/agro-input-inventory.mjs"),
+  read("../src/role-templates.mjs"),
+  read("../src/client.mjs")
+ ]);
+ for(const permission of ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"])assert.match(router,new RegExp(permission.replaceAll(".","\\.")));
+ assert.match(economic,/agro\.inventory\.receive/);
+ assert.match(router,/api\.post\("\/inputs\/movements\/:movementId\/reversals"/);
+ assert.match(router,/reverseAgroInputConsumption/);
+ assert.match(economic,/agro_input_item_id/);
+ assert.match(economic,/MIXED_INVENTORY_VERTICALS/);
+ assert.match(economic,/createAgroInputLotFromReceipt/);
+ assert.match(service,/nodaltra_agro_input_movements/);
+ assert.match(service,/nodaltra_agro_cost_entries/);
+ assert.match(service,/nodaltra_agro_cost_allocations/);
+ assert.match(service,/reverseAgroInputConsumption/);
+ assert.match(roles,/agro_input_storekeeper/);
+ assert.match(roles,/agro_input_controller/);
+ assert.match(client,/agro-inputs/);
+});
+
+
+test("Agro receiving permission stays limited to Agro purchase lines and an Agro-enabled profile",async()=>{
+ const [economic,client,operations]=await Promise.all([
+  read("../src/economic-network.mjs"),
+  read("../src/client.mjs"),
+  read("../src/business-operations.mjs")
+ ]);
+ assert.match(economic,/function agroProcurementModule\(profile,auth\)/);
+ assert.match(economic,/auth\.permissions\.includes\("agro\.inventory\.receive"\)/);
+ assert.match(economic,/!auth\.permissions\.includes\("procurement\.read"\)/);
+ assert.match(economic,/!auth\.permissions\.includes\("procurement\.assigned\.read"\)/);
+ assert.match(economic,/profile\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(economic,/agroProcurementModule, async \(client, auth\)/);
+ assert.match(economic,/agroProcurementModule,async \(client,auth,user\)/);
+ assert.match(economic,/AGRO_RECEIVER_SCOPE_ONLY/);
+ assert.match(economic,/auth\.grantedPermission==="agro\.inventory\.receive"&&!auth\.permissions\.includes\("procurement\.read"\)/);
+ assert.match(client,/const agroReceivingModuleAvailable=canReceiveAgro&&!canReadAll&&!canReadAssigned&&state\.enabledModules\.includes\("agro_production"\)/);
+ assert.match(client,/const canReceiveAgroOnly=/);
+ assert.match(client,/Recepciones de insumos/);
+ assert.match(client,/tabs\.push\(\["procurement","Recepciones"\]\)/);
+ assert.match(client,/canReceiveOrder:state\.scope\.permissions\.includes\("procurement\.manage"\)\|\|canReceiveAgro/);
+ assert.match(operations,/agro-receipt-fields/);
+ assert.match(operations,/name="supplierLotCode"/);
+ assert.match(operations,/name="inspectionStatus"/);
+ assert.match(operations,/name="expiresOn"/);
+});
+
+test("purchase and receiving UI links supplier item and Agro lot metadata without exposing manager actions to storekeepers",async()=>{
+ const [client,operations,economic]=await Promise.all([
+  read("../src/client.mjs"),
+  read("../src/business-operations.mjs"),
+  read("../src/economic-network.mjs")
+ ]);
+ assert.match(client,/agro-supplier-item-form/);
+ assert.match(client,/purchase-order-supplier-item/);
+ assert.match(client,/agroInputItemId/);
+ assert.match(client,/supplierLotCode/);
+ assert.match(client,/certificateReference/);
+ assert.match(operations,/id="agro-supplier-item-form"/);
+ assert.match(operations,/id="purchase-order-supplier-item"/);
+ assert.match(operations,/supplierItemOptions/);
+ assert.match(operations,/requiresSupplierBatch/);
+ assert.match(operations,/expiryRequired/);
+ assert.match(economic,/function stableRequestValue\(/);
+ assert.match(economic,/function requestSha256\(/);
+ const purchaseRoute=economic.slice(economic.indexOf('api.post("/purchase-orders",'),economic.indexOf("async function transitionPurchaseOrder"));
+ const receiptRoute=economic.slice(economic.indexOf('api.post("/purchase-orders/:purchaseOrderId/receive"'),economic.indexOf('api.get("/carriers"'));
+ assert.match(purchaseRoute,/requestSha256\(body\)/);
+ assert.match(purchaseRoute,/request_sha256/);
+ assert.match(purchaseRoute,/priorHash!==requestHash/);
+ assert.match(receiptRoute,/requestSha256\(\{purchaseOrderId,body\}\)/);
+ assert.match(receiptRoute,/request_sha256/);
+ assert.match(receiptRoute,/prior\.rows\[0\]\.requestSha256!==requestHash/);
+});
