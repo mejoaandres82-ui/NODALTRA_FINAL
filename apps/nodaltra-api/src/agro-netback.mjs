@@ -35,6 +35,16 @@ function targetPrice(unitCostMajor,targetMarginBps) {
   const denominator=10000n-BigInt(targetMarginBps);
   return fixed((unitMicros*10000n+denominator-1n)/denominator,6);
 }
+
+export function calculateAgroUnitCost(amountMinor,commercializableQuantity) {
+  if(!/^\\d+$/.test(String(amountMinor))||BigInt(amountMinor)<0n)throw new TypeError("amountMinor debe ser entero no negativo.");
+  return unitMajorPrice(String(amountMinor),commercializableQuantity);
+}
+export function calculateAgroTargetPrice(unitCostMajor,targetMarginBps) {
+  if(!Number.isInteger(targetMarginBps)||targetMarginBps<100||targetMarginBps>MAX_MARGIN_BPS)
+    throw new TypeError("targetMarginBps debe estar entre 100 y 9000.");
+  return targetPrice(unitCostMajor,targetMarginBps);
+}
 function dayDistance(earlier,later) {
   const a=new Date(String(earlier).slice(0,10)+"T00:00:00Z").getTime();
   const b=new Date(String(later).slice(0,10)+"T00:00:00Z").getTime();
