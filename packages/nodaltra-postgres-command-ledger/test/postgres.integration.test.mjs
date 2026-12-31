@@ -189,6 +189,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     });
     const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
+    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
+    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
     await admin.query("INSERT INTO nodaltra_tenants(tenant_id,name) VALUES ('tenant-a','Tenant A'),('tenant-b','Tenant B'),('tenant-c','Tenant C')");
     const modelProfile = { schemaVersion:1, industryCode:"producer_manufacturer", organizationStructure:"single_location", enabledModules:["identity_access","catalog_basic"], settings:{ currencyCode:"MXN", timeZone:"America/Mexico_City", channels:["wholesale"], inventoryMode:"none" } };
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
@@ -339,7 +343,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','manager','Manager',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
-    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
@@ -684,10 +687,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       error=>error.code==='55000'
     );
 
-        const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
-    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
-    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
-    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
     const intakeId='abababab-1111-4111-8111-abababababab';
     const intakeEventId='abababab-2222-4222-8222-abababababab';
     await admin.query(
