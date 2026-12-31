@@ -182,9 +182,9 @@ CREATE TABLE public.nodaltra_agro_ref_market_quote_spec_mappings (
   PRIMARY KEY(quote_id,schema_code,schema_version,revision),
   FOREIGN KEY(schema_code,schema_version)
     REFERENCES public.nodaltra_agro_ref_product_spec_schemas(schema_code,schema_version) ON DELETE RESTRICT,
-  CHECK((mapping_status='verified' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL
+  CHECK((mapping_status IN ('verified','rejected') AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL
            AND reviewed_by<>mapped_by AND length(trim(COALESCE(review_note,'')))>=12)
-      OR (mapping_status<>'verified' AND reviewed_by IS NULL AND reviewed_at IS NULL))
+      OR (mapping_status='pending_review' AND reviewed_by IS NULL AND reviewed_at IS NULL))
 );
 CREATE INDEX nodaltra_agro_ref_quote_mapping_latest
   ON public.nodaltra_agro_ref_market_quote_spec_mappings(quote_id,schema_code,schema_version,revision DESC);
@@ -334,8 +334,25 @@ BEGIN
     RAISE EXCEPTION 'Market quote mapping schema does not match active quote product schema' USING ERRCODE='23514';
   END IF;
   PERFORM public.nodaltra_agro_validate_product_specification(NEW.schema_code,NEW.schema_version,NEW.normalized_specification);
-  IF NEW.mapping_status='verified' AND (NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.mapped_by) THEN
-    RAISE EXCEPTION 'Market quote mapping requires independent review' USING ERRCODE='23514';
+  IF NEW.mapping_status IN ('verified','rejected') THEN
+    IF NEW.reviewed_by::text IS DISTINCT FROM current_setting('app.user_id',true)
+       OR NEW.reviewed_by=NEW.mapped_by THEN
+      RAISE EXCEPTION 'Market quote mapping review must be performed by a different authenticated actor' USING ERRCODE='42501';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_ref_market_quote_spec_mappings pending
+       WHERE pending.quote_id=NEW.quote_id
+         AND pending.schema_code=NEW.schema_code
+         AND pending.schema_version=NEW.schema_version
+         AND pending.mapping_status='pending_review'
+         AND pending.mapped_by=NEW.mapped_by
+         AND pending.mapping_method=NEW.mapping_method
+         AND pending.mapping_evidence_reference=NEW.mapping_evidence_reference
+         AND pending.normalized_specification=NEW.normalized_specification
+         AND pending.revision<NEW.revision
+    ) THEN
+      RAISE EXCEPTION 'A reviewed mapping must reference an earlier unchanged pending declaration' USING ERRCODE='23514';
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -455,7 +472,11 @@ END;
 $rls$;
 CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_ingest_insert
  ON public.nodaltra_agro_ref_market_quote_spec_mappings
- FOR INSERT TO nodaltra_agro_ingest WITH CHECK(true);
+ FOR INSERT TO nodaltra_agro_ingest WITH CHECK(mapping_status='pending_review');
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_review_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_app
+ WITH CHECK(mapping_status IN ('verified','rejected') AND reviewed_by::text=current_setting('app.user_id',true));
 
 ALTER TABLE public.nodaltra_agro_lot_spec_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.nodaltra_agro_lot_spec_snapshots FORCE ROW LEVEL SECURITY;
@@ -477,8 +498,9 @@ CREATE POLICY nodaltra_agro_lot_spec_reviews_insert
 
 GRANT SELECT ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values,public.nodaltra_agro_ref_market_quote_spec_mappings TO nodaltra_app,nodaltra_agro_ingest;
 GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_lot_spec_snapshots,public.nodaltra_agro_lot_spec_reviews TO nodaltra_app;
-GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO nodaltra_agro_ingest;
-REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values,public.nodaltra_agro_ref_market_quote_spec_mappings FROM PUBLIC,anon,authenticated,nodaltra_app;
+GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO nodaltra_agro_ingest,nodaltra_app;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values FROM PUBLIC,anon,authenticated,nodaltra_app;
+REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings FROM PUBLIC,anon,authenticated,nodaltra_app,nodaltra_agro_ingest;
 REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_lot_spec_snapshots,public.nodaltra_agro_lot_spec_reviews FROM PUBLIC,anon,authenticated,nodaltra_app;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) TO nodaltra_app,nodaltra_agro_ingest;

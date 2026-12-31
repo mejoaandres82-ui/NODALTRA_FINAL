@@ -292,7 +292,8 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_agro_input_lots','nodaltra_agro_input_movements','nodaltra_agro_input_lot_status_events',
     'nodaltra_agro_cost_coverage_attestations',
     'nodaltra_agro_b2b_settlements','nodaltra_agro_b2b_settlement_lines',
-    'nodaltra_agro_lot_spec_snapshots','nodaltra_agro_lot_spec_reviews'
+    'nodaltra_agro_lot_spec_snapshots','nodaltra_agro_lot_spec_reviews',
+    'nodaltra_agro_ref_market_quote_spec_mappings'
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);
