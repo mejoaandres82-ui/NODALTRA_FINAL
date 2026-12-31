@@ -259,6 +259,9 @@ function allReadings(observations, pathwayIds, systemId, baseline) {
       && Number(observation.baselineVersion)===Number(baseline.version)
       && observation.systemId===systemId
       && pathwayIds.includes(observation.pathwayId)
+      && observation.healthStatus==="healthy"
+      && Number(observation.dataCompletenessPercent)>=baseline.monitoringPolicy.minimumDataCompletenessPercent
+      && Number(observation.sourceAvailabilityPercent)>=baseline.monitoringPolicy.minimumSourceAvailabilityPercent
     )
     .flatMap(observation=>(Array.isArray(observation.metrics)?observation.metrics:[]).map(metric=>({
       ...metric,
