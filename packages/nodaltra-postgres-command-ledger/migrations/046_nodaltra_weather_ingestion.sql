@@ -126,6 +126,8 @@ AS $$
   LIMIT 500;
 $$;
 
+DROP FUNCTION IF EXISTS public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb);
+
 CREATE OR REPLACE FUNCTION public.nodaltra_append_weather_observation(
   p_tenant_id text,
   p_location_id text,
@@ -134,12 +136,12 @@ CREATE OR REPLACE FUNCTION public.nodaltra_append_weather_observation(
   p_source_ref text,
   p_observation jsonb
 )
-RETURNS boolean
+RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path=pg_catalog,public
 SET row_security=off
-AS $$
+AS $
 DECLARE
   current_baseline public.nodaltra_operating_system_baselines%ROWTYPE;
   site jsonb;
@@ -157,7 +159,8 @@ DECLARE
   system_actor constant uuid := '00000000-0000-4000-8000-000000000046';
 BEGIN
   IF p_tenant_id IS NULL OR p_location_id IS NULL OR p_baseline_id IS NULL
-    OR p_baseline_version IS NULL OR p_source_ref NOT IN ('nasa_power_daily','met_norway_locationforecast')
+    OR p_baseline_version IS NULL OR p_source_ref IS NULL
+    OR p_source_ref NOT IN ('nasa_power_daily','met_norway_locationforecast')
     OR jsonb_typeof(p_observation) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid weather observation envelope' USING ERRCODE='22023';
   END IF;
@@ -181,7 +184,7 @@ BEGIN
     AND COALESCE(b.baseline_json #> '{dataPolicy,permittedPurposes}','[]'::jsonb) @> '["operational_monitoring"]'::jsonb
     AND COALESCE(b.baseline_json #> '{dataPolicy,permittedDataClasses}','[]'::jsonb) @> '["geospatial_location"]'::jsonb;
   IF NOT FOUND THEN
-    RETURN false;
+    RETURN 'stale_target';
   END IF;
 
   system_id := p_observation->>'systemId';
@@ -230,7 +233,7 @@ BEGIN
     AND configured.value->>'connectionStatus' IN ('owner_confirmed','connected')
     AND configured.value->'sourceRefs' @> jsonb_build_array(p_source_ref)
     AND configured.value->'dataClasses' @> '["geospatial_location"]'::jsonb;
-  IF NOT FOUND THEN RETURN false; END IF;
+  IF NOT FOUND THEN RETURN 'provider_not_authorized'; END IF;
 
   SELECT configured.value INTO site
   FROM jsonb_array_elements(current_baseline.baseline_json->'weatherSites') AS configured(value)
@@ -239,13 +242,13 @@ BEGIN
     AND configured.value->'providerIds' @> jsonb_build_array(p_source_ref)
     AND p_observation->'evidenceRefs' @> jsonb_build_array('weather_site:' || configured.value->>'siteId')
     AND p_observation->'evidenceRefs' @> jsonb_build_array('source:' || p_source_ref);
-  IF NOT FOUND THEN RETURN false; END IF;
+  IF NOT FOUND THEN RETURN 'provider_not_authorized'; END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM jsonb_array_elements(current_baseline.baseline_json->'pathways') AS pathway(value)
     WHERE pathway.value->>'pathwayId'=pathway_id
       AND pathway.value->'systemRefs' @> jsonb_build_array(system_id)
-  ) THEN RETURN false; END IF;
+  ) THEN RETURN 'provider_not_authorized'; END IF;
 
   IF pathway_id='crop_water_demand' THEN
     expected_source_metric := ARRAY[
@@ -291,7 +294,7 @@ BEGIN
   ON CONFLICT (tenant_id,location_id,observation_id) DO NOTHING;
 
   GET DIAGNOSTICS inserted_count = ROW_COUNT;
-  RETURN inserted_count=1;
+  RETURN CASE WHEN inserted_count=1 THEN 'inserted' ELSE 'duplicate' END;
 END;
 $$;
 
@@ -305,6 +308,6 @@ GRANT EXECUTE ON FUNCTION public.nodaltra_append_weather_observation(text,text,t
 COMMENT ON FUNCTION public.nodaltra_weather_ingestion_targets() IS
   'Returns a minimized validation snapshot only for current owner-consented weather sites; scheduled NODALTRA weather ingestion uses this instead of bypassing tenant RLS.';
 COMMENT ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) IS
-  'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; conflicts are idempotently ignored.';
+  'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; returns inserted, duplicate, stale_target or provider_not_authorized.';
 
 COMMIT;
