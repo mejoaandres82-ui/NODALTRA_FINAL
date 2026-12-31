@@ -65,6 +65,8 @@ jobs:
       - name: API tests
         working-directory: apps/nodaltra-api
         run: npm test
+      - name: Intelligence contracts and tenant-reference compatibility
+        run: npm --prefix packages/nodaltra-intelligence-contracts run check
       - name: Business model registry tests
         run: npm --prefix packages/nodaltra-business-models run check
       - name: Worker build

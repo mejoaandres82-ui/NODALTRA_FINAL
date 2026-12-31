@@ -26,7 +26,8 @@ The tables are tenant-and-location scoped, have RLS enabled and forced, and acce
 3. A permitted owner or manager appends observations to the approved version. Each observation records source, system, pathway, observation time, server recording time, data completeness, availability, metric values with exact units, anomalies and evidence references.
 4. NODALTRA recomputes readiness from the approved baseline, observation window, critical pathway coverage, freshness of observed and recorded times, data completeness, source availability, unresolved critical anomalies and measured outcomes.
 5. Only the registered owner can submit the explicit outcome review. The API stamps the actor and time. It cannot be performed or approved by an agent.
-6. The readiness endpoint reports the evidence-based status. It does not activate a network connection or grant an agent access.
+6. The registered owner can suspend an approved baseline. Suspension appends a version with monitoring consent revoked; earlier evidence remains immutable.
+6. The readiness endpoint reports the evidence-based status for the latest approved version. Observation history remains queryable across earlier versions; when the baseline changes, evidence is not silently carried into the new version. The readiness endpoint does not activate a network connection or grant an agent access.
 
 ## API surface
 
@@ -37,14 +38,15 @@ All routes require an authenticated user and the existing organization/location 
 | GET | `/baselines` | `operating_system.baseline.read` | Latest version of each baseline in the current scope |
 | POST | `/baselines` | `operating_system.baseline.manage` | Append pending baseline version; requires `expectedVersion` (0 for new) |
 | POST | `/baselines/:baselineId/approve` | `operating_system.baseline.manage` | Owner approves the exact pending version; appends approved version and grants read-only monitoring consent |
-| GET | `/baselines/:baselineId/observations` | `operating_system.monitoring.read` | Observations for the latest baseline version |
+| POST | `/baselines/:baselineId/suspend` | `operating_system.baseline.manage` | Owner revokes monitoring consent; appends a suspended version with a reason |
+| GET | `/baselines/:baselineId/observations` | `operating_system.monitoring.read` | Full observation history across baseline versions |
 | POST | `/baselines/:baselineId/observations` | `operating_system.monitoring.write` | Append one observation to the exact latest approved version |
 | GET | `/baselines/:baselineId/readiness` | `operating_system.monitoring.read` | Recompute trust readiness from persisted evidence |
 | POST | `/baselines/:baselineId/outcome-review` | `operating_system.outcome.review` | Owner-attested outcome assessment; never an agent approval |
 
 The baseline submission body is `{ expectedVersion, baseline }`. The API sets `version`, `tenantId`, `locationId`, `ownerActorId`, initial status and timestamps. The monitoring consent purpose list is preserved from the owner’s submission, but the status is forced to `not_granted` until the explicit approval endpoint.
 
-Baseline approval requires the exact current `expectedVersion` and a non-empty purpose list. The owner identity must match the user who owns the baseline. Approval appends a new version with `status=approved`, `monitoringConsent.status=granted`, and server-derived approval/consent timestamps.
+Baseline approval requires the exact current `expectedVersion` and a non-empty purpose list. Suspension requires the owner, the exact current `expectedVersion` and a reason; it sets the newest version to `suspended` with consent `revoked`, so new observations are blocked. A later restart requires a new baseline rather than mutating the suspended record. The owner identity must match the user who owns the baseline. Approval appends a new version with `status=approved`, `monitoringConsent.status=granted`, and server-derived approval/consent timestamps.
 
 Observation submission does not accept a client-provided tenant, location, actor or recording timestamp. The API derives scope from the authenticated context and sets `recordedAt` itself. Contract validation checks the exact baseline version, connected system, pathway references, allowed metrics, unit consistency and evidence references.
 

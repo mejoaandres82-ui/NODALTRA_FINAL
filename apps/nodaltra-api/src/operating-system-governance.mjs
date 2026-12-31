@@ -200,14 +200,65 @@ api.post("/baselines/:baselineId/approve", async context => {
   });
 });
 
+/** The registered owner can revoke monitoring without deleting evidence. */
+api.post("/baselines/:baselineId/suspend", async context => {
+  const env = context.env || {};
+  requireOrigin(context, env);
+  const body = ensureObject(await readJson(context, 4 * 1024), "baseline suspension");
+  exactKeys(body, ["expectedVersion", "reason"], "baseline suspension");
+  if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1) {
+    fail("BASELINE_REVISION_REQUIRED", "Indica la versión exacta del baseline que vas a suspender.");
+  }
+  if (typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 500) {
+    fail("SUSPENSION_REASON_REQUIRED", "Explica el motivo de la suspensión (máximo 500 caracteres).");
+  }
+  const baselineId = routeId(context.req.param("baselineId"));
+  return withScope(context, "operating_system.baseline.manage", async (client, authorization, user) => {
+    await acquireBaselineLock(client, authorization.tenantId, authorization.locationId, baselineId);
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId, true);
+    if (!latest || Number(latest.version) !== body.expectedVersion) {
+      fail("BASELINE_VERSION_CONFLICT", "La versión del baseline cambió o ya no existe.", 409);
+    }
+    const prior = latest.baselineJson;
+    if (prior.ownerActorId !== user.userId) {
+      throw new AuthorizationError("BASELINE_OWNER_MISMATCH", "Solo el propietario registrado puede suspender el monitoreo.", 403);
+    }
+    if (!["approved", "monitoring"].includes(prior.status)
+      || prior.monitoringConsent.status !== "granted") {
+      fail("BASELINE_NOT_ACTIVE", "Solo puede suspenderse un baseline aprobado con consentimiento vigente.", 409);
+    }
+    const revokedAt = nowIso();
+    const suspended = parseContract(() => validateOperatingSystemBaseline({
+      ...prior,
+      version: Number(latest.version) + 1,
+      status: "suspended",
+      monitoringConsent: {
+        ...prior.monitoringConsent,
+        status: "revoked",
+        revokedAt,
+        revocationReason: body.reason.trim()
+      }
+    }));
+    const saved = await insertBaseline(client, authorization, user, suspended);
+    return context.json({ ok: true, baseline: saved, monitoringAuthorized: false }, 201);
+  });
+});
+
 api.get("/baselines/:baselineId/observations", context => withScope(context, "operating_system.monitoring.read", async (client, authorization) => {
   const baselineId = routeId(context.req.param("baselineId"));
   const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
   if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
-  const observations = await observationsFor(
-    client, authorization.tenantId, authorization.locationId, baselineId, Number(latest.version)
+  const result = await client.query(
+    "SELECT observation_json AS observation FROM " + OBSERVATION_TABLE +
+    " WHERE tenant_id=$1 AND location_id=$2 AND baseline_id=$3" +
+    " ORDER BY baseline_version DESC,observed_at DESC,recorded_at DESC,observation_id DESC",
+    [authorization.tenantId, authorization.locationId, baselineId]
   );
-  return context.json({ baselineId, baselineVersion: Number(latest.version), observations });
+  return context.json({
+    baselineId,
+    latestBaselineVersion: Number(latest.version),
+    observations: result.rows.map(row => row.observation)
+  });
 }));
 
 /** Append one observation to the exact, owner-approved baseline version. */

@@ -78,7 +78,9 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_operational_monitoring_observations (
   CHECK (observation_json->>'baselineId'=baseline_id),
   CHECK ((observation_json->>'baselineVersion')::integer=baseline_version),
   CHECK (observation_json->>'systemId'=system_id),
-  CHECK (observation_json->>'pathwayId'=pathway_id)
+  CHECK (observation_json->>'pathwayId'=pathway_id),
+  CHECK ((observation_json->>'observedAt')::timestamptz=observed_at),
+  CHECK ((observation_json->>'recordedAt')::timestamptz=recorded_at)
 );
 
 CREATE INDEX IF NOT EXISTS nodaltra_os_observations_scope_recent
@@ -143,6 +145,63 @@ CREATE POLICY nodaltra_os_baselines_insert
     AND location_id=current_setting('app.location_id',true)
     AND owner_actor_id::text=current_setting('app.user_id',true)
     AND created_by::text=current_setting('app.user_id',true)
+    AND version=COALESCE((
+      SELECT MAX(previous.version)
+      FROM public.nodaltra_operating_system_baselines previous
+      WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
+        AND previous.location_id=nodaltra_operating_system_baselines.location_id
+        AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
+    ),0)+1
+    AND (
+      (
+        status='owner_review_pending'
+        AND baseline_json #>> '{monitoringConsent,status}'='not_granted'
+        AND baseline_json->>'approvedAt' IS NULL
+        AND baseline_json->>'approvedByActorId' IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
+          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
+            AND previous.location_id=nodaltra_operating_system_baselines.location_id
+            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
+            AND previous.version=nodaltra_operating_system_baselines.version-1
+            AND (previous.status IN ('suspended','retired') OR previous.owner_actor_id<>nodaltra_operating_system_baselines.owner_actor_id)
+        )
+      )
+      OR (
+        status='approved'
+        AND baseline_json #>> '{monitoringConsent,status}'='granted'
+        AND baseline_json->>'approvedByActorId'=current_setting('app.user_id',true)
+        AND baseline_json #>> '{monitoringConsent,grantedByActorId}'=current_setting('app.user_id',true)
+        AND baseline_json->>'approvedAt' IS NOT NULL
+        AND baseline_json #>> '{monitoringConsent,grantedAt}' IS NOT NULL
+        AND jsonb_array_length(COALESCE(baseline_json #> '{monitoringConsent,purposeCodes}','[]'::jsonb))>0
+        AND EXISTS (
+          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
+          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
+            AND previous.location_id=nodaltra_operating_system_baselines.location_id
+            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
+            AND previous.version=nodaltra_operating_system_baselines.version-1
+            AND previous.status='owner_review_pending'
+            AND previous.owner_actor_id=nodaltra_operating_system_baselines.owner_actor_id
+        )
+      )
+      OR (
+        status='suspended'
+        AND baseline_json #>> '{monitoringConsent,status}'='revoked'
+        AND baseline_json #>> '{monitoringConsent,revokedAt}' IS NOT NULL
+        AND COALESCE(baseline_json #>> '{monitoringConsent,revocationReason}','')<>''
+        AND EXISTS (
+          SELECT 1 FROM public.nodaltra_operating_system_baselines previous
+          WHERE previous.tenant_id=nodaltra_operating_system_baselines.tenant_id
+            AND previous.location_id=nodaltra_operating_system_baselines.location_id
+            AND previous.baseline_id=nodaltra_operating_system_baselines.baseline_id
+            AND previous.version=nodaltra_operating_system_baselines.version-1
+            AND previous.status IN ('approved','monitoring')
+            AND previous.baseline_json #>> '{monitoringConsent,status}'='granted'
+            AND previous.owner_actor_id=nodaltra_operating_system_baselines.owner_actor_id
+        )
+      )
+    )
     AND EXISTS (
       SELECT 1
       FROM public.nodaltra_memberships m
@@ -202,6 +261,23 @@ CREATE POLICY nodaltra_os_observations_insert
           OR (b.scope_type='location' AND b.scope_id=nodaltra_operational_monitoring_observations.location_id))
         AND rp.permission_code='operating_system.monitoring.write'
     )
+    AND EXISTS (
+      SELECT 1
+      FROM public.nodaltra_operating_system_baselines baseline
+      WHERE baseline.tenant_id=nodaltra_operational_monitoring_observations.tenant_id
+        AND baseline.location_id=nodaltra_operational_monitoring_observations.location_id
+        AND baseline.baseline_id=nodaltra_operational_monitoring_observations.baseline_id
+        AND baseline.version=nodaltra_operational_monitoring_observations.baseline_version
+        AND baseline.version=(
+          SELECT MAX(latest.version)
+          FROM public.nodaltra_operating_system_baselines latest
+          WHERE latest.tenant_id=baseline.tenant_id
+            AND latest.location_id=baseline.location_id
+            AND latest.baseline_id=baseline.baseline_id
+        )
+        AND baseline.status IN ('approved','monitoring')
+        AND baseline.baseline_json #>> '{monitoringConsent,status}'='granted'
+    )
   );
 
 DROP POLICY IF EXISTS nodaltra_os_outcomes_read ON public.nodaltra_operating_outcome_assessments;
@@ -233,6 +309,7 @@ CREATE POLICY nodaltra_os_outcomes_insert
     tenant_id=current_setting('app.tenant_id',true)
     AND location_id=current_setting('app.location_id',true)
     AND created_by::text=current_setting('app.user_id',true)
+    AND owner_review->>'actorId'=current_setting('app.user_id',true)
     AND EXISTS (
       SELECT 1
       FROM public.nodaltra_memberships m
@@ -246,6 +323,24 @@ CREATE POLICY nodaltra_os_outcomes_insert
         AND ((b.scope_type='tenant' AND b.scope_id='*')
           OR (b.scope_type='location' AND b.scope_id=nodaltra_operating_outcome_assessments.location_id))
         AND rp.permission_code='operating_system.outcome.review'
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM public.nodaltra_operating_system_baselines baseline
+      WHERE baseline.tenant_id=nodaltra_operating_outcome_assessments.tenant_id
+        AND baseline.location_id=nodaltra_operating_outcome_assessments.location_id
+        AND baseline.baseline_id=nodaltra_operating_outcome_assessments.baseline_id
+        AND baseline.version=nodaltra_operating_outcome_assessments.baseline_version
+        AND baseline.version=(
+          SELECT MAX(latest.version)
+          FROM public.nodaltra_operating_system_baselines latest
+          WHERE latest.tenant_id=baseline.tenant_id
+            AND latest.location_id=baseline.location_id
+            AND latest.baseline_id=baseline.baseline_id
+        )
+        AND baseline.status IN ('approved','monitoring')
+        AND baseline.baseline_json #>> '{monitoringConsent,status}'='granted'
+        AND baseline.owner_actor_id::text=current_setting('app.user_id',true)
     )
   );
 

@@ -349,15 +349,32 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     );
     const governanceBaseline = {
       schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
-      ownerActorId:userA,status:"draft",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
+      ownerActorId:userA,status:"owner_review_pending",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
       businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production"]},
-      systems:[],pathways:[],monitoringPolicy:{},monitoringConsent:{status:"not_granted"},
+      systems:[],pathways:[],monitoringPolicy:{},
+      monitoringConsent:{status:"not_granted",grantedByActorId:null,grantedAt:null,purposeCodes:["operational_monitoring"],revokedAt:null,revocationReason:null},
       dataPolicy:{},createdAt:"2026-12-30T12:00:00Z",approvedAt:null,approvedByActorId:null
     };
-    const governanceObservation = {
-      schemaVersion:1,observationId:"obs_qro_001",baselineId:"qro_producer_baseline",baselineVersion:1,
+    const approvedGovernanceBaseline = {
+      ...governanceBaseline,
+      version:2,
+      status:"approved",
+      monitoringConsent:{
+        status:"granted",grantedByActorId:userA,grantedAt:"2026-12-30T12:30:00Z",
+        purposeCodes:["operational_monitoring"],revokedAt:null,revocationReason:null
+      },
+      approvedAt:"2026-12-30T12:30:00Z",
+      approvedByActorId:userA
+    };
+    const staleGovernanceObservation = {
+      schemaVersion:1,observationId:"obs_qro_stale",baselineId:"qro_producer_baseline",baselineVersion:1,
       tenantId:"tenant-a",systemId:"farm_erp",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
       recordedAt:"2026-12-30T12:00:00Z"
+    };
+    const governanceObservation = {
+      schemaVersion:1,observationId:"obs_qro_001",baselineId:"qro_producer_baseline",baselineVersion:2,
+      tenantId:"tenant-a",systemId:"farm_erp",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
+      recordedAt:"2026-12-30T12:30:00Z"
     };
     const governanceApp = await app.connect();
     try {
@@ -367,18 +384,31 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         [userA]
       );
       await governanceApp.query(
-        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',1,$1,'draft',$2::jsonb,$1)",
+        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',1,$1,'owner_review_pending',$2::jsonb,$1)",
         [userA,JSON.stringify(governanceBaseline)]
       );
       await governanceApp.query(
-        "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_001','qro_producer_baseline',1,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:00:00Z',$1::jsonb,$2)",
+        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',2,$1,'approved',$2::jsonb,$1)",
+        [userA,JSON.stringify(approvedGovernanceBaseline)]
+      );
+      await governanceApp.query("SAVEPOINT stale_observation_check");
+      await assert.rejects(
+        () => governanceApp.query(
+          "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_stale','qro_producer_baseline',1,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:00:00Z',$1::jsonb,$2)",
+          [JSON.stringify(staleGovernanceObservation),userA]
+        ),
+        error => error.code==='42501'
+      );
+      await governanceApp.query("ROLLBACK TO SAVEPOINT stale_observation_check");
+      await governanceApp.query(
+        "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_001','qro_producer_baseline',2,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:30:00Z',$1::jsonb,$2)",
         [JSON.stringify(governanceObservation),userA]
       );
       await governanceApp.query(
-        "INSERT INTO nodaltra_operating_outcome_assessments(tenant_id,location_id,assessment_id,baseline_id,baseline_version,outcome_evidence,owner_review,readiness_snapshot,created_by) VALUES ('tenant-a','location-a','aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa','qro_producer_baseline',1,'[]'::jsonb,$1::jsonb,'{}'::jsonb,$2)",
-        [JSON.stringify({actorId:userA,decision:"confirmed",reviewedAt:"2026-12-30T12:00:00Z",evidenceRefs:["owner-note-1"]}),userA]
+        "INSERT INTO nodaltra_operating_outcome_assessments(tenant_id,location_id,assessment_id,baseline_id,baseline_version,outcome_evidence,owner_review,readiness_snapshot,created_by) VALUES ('tenant-a','location-a','aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa','qro_producer_baseline',2,'[]'::jsonb,$1::jsonb,'{}'::jsonb,$2)",
+        [JSON.stringify({actorId:userA,decision:"confirmed",reviewedAt:"2026-12-30T12:30:00Z",evidenceRefs:["owner-note-1"]}),userA]
       );
-      assert.equal((await governanceApp.query("SELECT baseline_id FROM nodaltra_operating_system_baselines")).rowCount,1);
+      assert.equal((await governanceApp.query("SELECT baseline_id FROM nodaltra_operating_system_baselines")).rowCount,2);
       assert.equal((await governanceApp.query("SELECT observation_id FROM nodaltra_operational_monitoring_observations")).rowCount,1);
       assert.equal((await governanceApp.query("SELECT assessment_id FROM nodaltra_operating_outcome_assessments")).rowCount,1);
       await governanceApp.query("SELECT set_config('app.location_id','location-a2',true)");
@@ -407,6 +437,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     });
     await assert.rejects(
       () => admin.query("UPDATE nodaltra_operating_system_baselines SET status='approved' WHERE baseline_id='qro_producer_baseline'"),
+      error => error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("DELETE FROM nodaltra_operational_monitoring_observations WHERE observation_id='obs_qro_001'"),
       error => error.code==='55000'
     );
 
