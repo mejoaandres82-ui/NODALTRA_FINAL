@@ -344,6 +344,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
@@ -723,9 +725,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await assert.rejects(()=>admin.query("UPDATE nodaltra_field_intakes SET payload='{}'::jsonb WHERE intake_id=$1",[intakeId]),error=>error.code==='55000');
     await assert.rejects(()=>admin.query("DELETE FROM nodaltra_field_intake_events WHERE event_id=$1",[intakeEventId]),error=>error.code==='55000');
 
-    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'team.manage'),('tenant-a',$1,'field.intake.submit')",[reviewerRole]);
-    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
 
     const signalNormal='abababab-abab-4bab-8bab-abababababab';
     const signalRestricted='bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';
