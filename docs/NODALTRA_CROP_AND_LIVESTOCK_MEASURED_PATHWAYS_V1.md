@@ -35,7 +35,7 @@ Observations continue to use the existing:
 - POST /api/intelligence/operating-system/baselines/:baselineId/observations
 - GET /api/intelligence/operating-system/baselines/:baselineId/observations
 
-The owner must approve the baseline and grant the read-only monitoring purpose before observations are accepted. Each observation must reference a registered system, pathway, metric, unit, source and evidence. The database remains tenant/location isolated, append-only, and evidence-linked.
+The owner must approve the baseline and grant the read-only monitoring purpose before observations are accepted. Each observation must reference a registered system, pathway, metric, unit, source and evidence. The analyzers consume only observations whose healthStatus is healthy and whose data completeness and source availability meet the minimum thresholds declared in that owner-approved baseline. Degraded or below-threshold observations are excluded rather than used to produce a current calculation. The database remains tenant/location isolated, append-only, and evidence-linked.
 
 ## 3. Typed monitoring evidence
 
@@ -94,7 +94,7 @@ The mass, area and moisture must share the same sample identifier, period and ev
 
 maize_reference_et0_mm_day must be sourced from a documented FAO-56 Penman–Monteith implementation or a documented weather provider that uses the method. The direct formula is exposed only when all of the required terms are supplied: net radiation, soil heat flux, mean air temperature, 2 m wind speed, saturation and actual vapor pressure, the slope of the saturation vapor-pressure curve, and the psychrometric constant.
 
-maize_crop_coefficient_kc must be classified as documented, cite both a source and a versioned crop/phenological profile, and be paired with maize_kc_stage_code for the same climate-day evidence reference.
+maize_crop_coefficient_kc must be classified as documented, cite both a source and a versioned crop/phenological profile, and be paired with maize_kc_stage_code for the same climate-day evidence reference. The documented Kc stage must equal the latest field-observed maize phenological stage and remain within the baseline freshness SLO. ETo must also carry a source evidence reference. If field stage, Kc stage, ETo provenance or freshness do not align, ETc is not calculated.
 
 The standard-condition calculation is:
 
