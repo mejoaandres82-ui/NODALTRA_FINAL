@@ -700,6 +700,9 @@ export function validateOperatingSystemBaseline(input) {
   if (weatherSites.length && !permittedDataClasses.includes("geospatial_location")) {
     fail("WEATHER_SITE_GEOSPATIAL_POLICY_REQUIRED", "Los sitios meteorológicos requieren geospatial_location en permittedDataClasses.");
   }
+  if (weatherSites.length && !purposeCodes.includes("operational_monitoring")) {
+    fail("WEATHER_SITE_MONITORING_PURPOSE_REQUIRED", "Los sitios meteorológicos requieren consentimiento explícito para operational_monitoring.");
+  }
   if (weatherSites.length && !systems.some(system =>
     system.integrationMode === "public_api_read" && system.dataClasses.includes("geospatial_location")
   )) {
