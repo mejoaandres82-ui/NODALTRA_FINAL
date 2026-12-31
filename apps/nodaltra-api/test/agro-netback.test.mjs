@@ -232,7 +232,8 @@ test("B2B settlement derives net payable from explicit minor-unit deductions",()
  assert.throws(()=>normalizeAgroSettlement({...payload,lines:[{...payload.lines[0],grossAmountMinor:"1.25"}]}),{code:"INVALID_GROSSAMOUNTMINOR"});
  assert.throws(()=>normalizeAgroSettlement({...payload,lines:[{...payload.lines[0],taxWithheldMinor:2000000}]}),{code:"DEDUCTIONS_EXCEED_GROSS"});
  assert.throws(()=>normalizeAgroSettlement({...payload,lines:[payload.lines[0],payload.lines[0]]}),{code:"DUPLICATE_FULFILLMENT"});
- assert.throws(()=>normalizeAgroSettlement({...payload,lines:[{...payload.lines[0],freightMinor:undefined}]}),{code:"MISSING_DEDUCTION_FIELD"});
+ const incomplete={...payload.lines[0]};delete incomplete.freightMinor;
+ assert.throws(()=>normalizeAgroSettlement({...payload,lines:[incomplete]}),{code:"MISSING_DEDUCTION_FIELD"});
 });
 test("an order without a seller statement cannot be netback verified",async()=>{
  const client=makeClient({coverageStatus:"complete",sales:true,settlement:false});

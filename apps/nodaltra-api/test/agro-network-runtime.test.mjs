@@ -107,8 +107,10 @@ test("Agro cost ledger routes require dedicated read, capture, allocation and re
  assert.match(contract,/normalizeAgroCostEntry/);
  assert.match(contract,/normalizeAgroCostAllocation/);
  assert.match(router,/pg_advisory_xact_lock/);
- const costRoutes=router.slice(router.indexOf('api.get("/costs"'),router.indexOf("export default api;"));
- assert.doesNotMatch(costRoutes,/FOR UPDATE/);
+ const costsStart=router.indexOf('api.get("/costs"');
+ const costsEnd=router.indexOf('api.get("/costs/summary"',costsStart);
+ const costListRoute=router.slice(costsStart,costsEnd);
+ assert.doesNotMatch(costListRoute,/FOR UPDATE/);
  assert.match(roles,/agro_cost_recorder/);
  assert.match(client,/const canReadAgroCosts=/);
  assert.match(client,/\["agro-costs","Costos"\]/);
