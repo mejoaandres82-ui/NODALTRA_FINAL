@@ -7,8 +7,8 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 const EXPECTED = {
-  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.settlement.manage","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
-  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.settlement.manage","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
+  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.settlement.manage","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine","agro.product-spec.read","agro.product-spec.declare","agro.product-spec.verify"],
+  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.settlement.manage","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine","agro.product-spec.read","agro.product-spec.declare","agro.product-spec.verify"],
   operator: ["operations.read","operations.manage"],
   viewer: ["operations.read"],
   procurement_clerk: ["procurement.assigned.read"],
@@ -17,7 +17,7 @@ const EXPECTED = {
   logistics_dispatcher: ["logistics.assigned.read"],
   carrier_driver: ["logistics.assigned.read"],
   field_advisor: ["field.assigned.read"],
-  quality_inspector: ["field.assigned.read"],
+  quality_inspector: ["field.assigned.read","agro.product-spec.read","agro.product-spec.verify"],
   case_owner: ["field.assigned.read"],
   auditor_readonly: ["security.audit.read"],
   agro_cost_recorder: ["agro.cost.read","agro.cost.capture"],
@@ -26,7 +26,7 @@ const EXPECTED = {
 };
 
 test("the complete system role catalog matches the approved least-privilege matrix v8", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 8);
+  assert.equal(ROLE_TEMPLATE_VERSION, 9);
   const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...actual.keys()].sort(), Object.keys(EXPECTED).sort());
   for (const [roleCode, expected] of Object.entries(EXPECTED)) {
@@ -42,7 +42,7 @@ test("assigned-only job profiles cannot cross procurement, logistics, finance or
     logistics_dispatcher: ["logistics.assigned.read"],
     carrier_driver: ["logistics.assigned.read"],
     field_advisor: ["field.assigned.read"],
-    quality_inspector: ["field.assigned.read"],
+    quality_inspector: ["field.assigned.read","agro.product-spec.read","agro.product-spec.verify"],
     case_owner: ["field.assigned.read"],
     auditor_readonly: ["security.audit.read"]
   };

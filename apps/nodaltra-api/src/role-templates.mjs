@@ -2,7 +2,7 @@
  * Versioned role templates used by NODALTRA bootstrap and membership invitations.
  * Assigned-read roles receive access only to records linked to their membership.
  */
-export const ROLE_TEMPLATE_VERSION = 8
+export const ROLE_TEMPLATE_VERSION = 9
 
 const OWNER_PERMISSIONS = Object.freeze([
   "operations.read", "operations.manage", "team.manage", "platform.organization.manage",
@@ -12,7 +12,8 @@ const OWNER_PERMISSIONS = Object.freeze([
   "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
   "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse",
   "agro.cost.coverage.attest", "agro.economics.read", "agro.settlement.manage",
-  "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive", "agro.inventory.issue", "agro.inventory.adjust", "agro.inventory.quarantine"
+  "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive", "agro.inventory.issue", "agro.inventory.adjust", "agro.inventory.quarantine",
+  "agro.product-spec.read", "agro.product-spec.declare", "agro.product-spec.verify"
 ]);
 
 const MANAGER_PERMISSIONS = Object.freeze([
@@ -24,7 +25,8 @@ const MANAGER_PERMISSIONS = Object.freeze([
   "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse",
   "agro.cost.coverage.attest", "agro.economics.read", "agro.settlement.manage",
   "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive",
-  "agro.inventory.issue", "agro.inventory.adjust", "agro.inventory.quarantine"
+  "agro.inventory.issue", "agro.inventory.adjust", "agro.inventory.quarantine",
+  "agro.product-spec.read", "agro.product-spec.declare", "agro.product-spec.verify"
 ]);
 
 export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
@@ -38,7 +40,7 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "logistics_dispatcher", name: "Coordinador de logística", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "carrier_driver", name: "Conductor", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
-  Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read", "agro.product-spec.read", "agro.product-spec.verify"]) }),
   Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) }),
   Object.freeze({ code: "agro_cost_recorder", name: "Capturista de costos", permissions: Object.freeze(["agro.cost.read", "agro.cost.capture"]) }),

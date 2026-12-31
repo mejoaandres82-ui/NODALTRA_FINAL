@@ -327,10 +327,11 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $function
 DECLARE v_quote record;v_schema record;
 BEGIN
   SELECT product_code INTO v_quote FROM public.nodaltra_agro_ref_market_quotes WHERE quote_id=NEW.quote_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Market quote does not exist' USING ERRCODE='23503'; END IF;
   SELECT product_code,schema_status INTO v_schema FROM public.nodaltra_agro_ref_product_spec_schemas
    WHERE schema_code=NEW.schema_code AND schema_version=NEW.schema_version;
-  IF NOT FOUND OR v_schema.schema_status='retired' OR v_quote.product_code<>v_schema.product_code THEN
-    RAISE EXCEPTION 'Market quote mapping schema does not match the quote product' USING ERRCODE='23514';
+  IF NOT FOUND OR v_schema.schema_status<>'active' OR v_quote.product_code<>v_schema.product_code THEN
+    RAISE EXCEPTION 'Market quote mapping schema does not match active quote product schema' USING ERRCODE='23514';
   END IF;
   PERFORM public.nodaltra_agro_validate_product_specification(NEW.schema_code,NEW.schema_version,NEW.normalized_specification);
   IF NEW.mapping_status='verified' AND (NEW.reviewed_by IS NULL OR NEW.reviewed_by=NEW.mapped_by) THEN
@@ -371,11 +372,45 @@ RETURNS TABLE(
   schema_code text,
   schema_version smallint,
   specification jsonb,
+  schema_definition jsonb,
   specification_reviewed_at timestamptz
 )
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
   SELECT md5('nodaltra-agro-public-lot-spec-v1:'||o.supply_offer_id::text),
-         o.product_category,o.product_code,s.schema_code,s.schema_version,s.specification,r.reviewed_at
+         o.product_category,o.product_code,s.schema_code,s.schema_version,s.specification,
+         jsonb_build_object(
+           'schemaCode',s.schema_code,
+           'schemaVersion',s.schema_version,
+           'productCategory',s.product_category,
+           'productCode',s.product_code,
+           'schemaName',s.schema_name,
+           'dimensions',(
+             SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'dimensionCode',d.dimension_code,
+               'displayName',d.display_name,
+               'valueMode',d.value_mode,
+               'unitCode',d.unit_code,
+               'comparisonRule',d.comparison_rule,
+               'requiredForComparability',d.required_for_comparability,
+               'tolerance',d.tolerance::text,
+               'minimumValue',d.minimum_value::text,
+               'maximumValue',d.maximum_value::text,
+               'values',COALESCE((
+                 SELECT jsonb_agg(jsonb_build_object(
+                   'valueCode',v.value_code,
+                   'valueNamespace',v.value_namespace,
+                   'displayLabel',v.display_label
+                 ) ORDER BY v.display_order,v.value_code)
+                 FROM public.nodaltra_agro_ref_product_spec_values v
+                 WHERE v.schema_code=d.schema_code AND v.schema_version=d.schema_version
+                   AND v.dimension_code=d.dimension_code
+               ),'[]'::jsonb)
+             ) ORDER BY d.display_order,d.dimension_code),'[]'::jsonb)
+             FROM public.nodaltra_agro_ref_product_spec_dimensions d
+             WHERE d.schema_code=s.schema_code AND d.schema_version=s.schema_version
+           )
+         ) AS schema_definition,
+         r.reviewed_at
     FROM public.nodaltra_agro_supply_offers o
     JOIN public.nodaltra_b2b_listings listing
       ON listing.tenant_id=o.seller_tenant_id AND listing.location_id=o.seller_location_id AND listing.listing_id=o.listing_id
@@ -418,9 +453,9 @@ BEGIN
  END LOOP;
 END;
 $rls$;
-ALTER TABLE public.nodaltra_agro_ref_market_quote_spec_mappings
-  ADD CONSTRAINT nodaltra_agro_ref_quote_mapping_ingest_insert
-  CHECK(mapping_status IN ('pending_review','verified','rejected'));
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_ingest_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_agro_ingest WITH CHECK(true);
 
 ALTER TABLE public.nodaltra_agro_lot_spec_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.nodaltra_agro_lot_spec_snapshots FORCE ROW LEVEL SECURITY;
@@ -446,6 +481,7 @@ GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values,public.nodaltra_agro_ref_market_quote_spec_mappings FROM PUBLIC,anon,authenticated,nodaltra_app;
 REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_lot_spec_snapshots,public.nodaltra_agro_lot_spec_reviews FROM PUBLIC,anon,authenticated,nodaltra_app;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) TO nodaltra_app,nodaltra_agro_ingest;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_lot_spec_snapshot_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_lot_spec_review_guard() FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_ref_quote_spec_mapping_guard() FROM PUBLIC,anon,authenticated;
