@@ -380,17 +380,31 @@ api.post("/baselines/:baselineId/weather-ingestion", async context => {
       if (!Array.isArray(baseline.weatherSites) || baseline.weatherSites.length === 0) {
         fail("WEATHER_SITE_NOT_CONFIGURED", "Registra y confirma primero un sitio meteorológico y la divulgación de coordenadas.", 409);
       }
-      return baseline.weatherSites.map(weatherSite => ({
-        tenantId: authorization.tenantId,
-        locationId: authorization.locationId,
-        baselineId,
-        baselineVersion: Number(latest.version),
-        ownerActorId: user.userId,
-        weatherSite,
-        validationBaseline: baseline,
-        lastNasaIngestedAt: null,
-        lastMetIngestedAt: null
-      }));
+      const targets = [];
+      for (const weatherSite of baseline.weatherSites) {
+        const lastSeen = await client.query(
+          "SELECT " +
+          "max(recorded_at) FILTER (WHERE observation_json->>'sourceRef'='nasa_power_daily') AS \"lastNasaIngestedAt\"," +
+          "max(recorded_at) FILTER (WHERE observation_json->>'sourceRef'='met_norway_locationforecast') AS \"lastMetIngestedAt\" " +
+          "FROM " + OBSERVATION_TABLE +
+          " WHERE tenant_id=$1 AND location_id=$2 AND baseline_id=$3 AND baseline_version=$4" +
+          " AND system_id='nodaltra_public_meteorology'" +
+          " AND observation_json->'evidenceRefs' @> jsonb_build_array($5)",
+          [authorization.tenantId,authorization.locationId,baselineId,Number(latest.version),"weather_site:" + weatherSite.siteId]
+        );
+        targets.push({
+          tenantId: authorization.tenantId,
+          locationId: authorization.locationId,
+          baselineId,
+          baselineVersion: Number(latest.version),
+          ownerActorId: user.userId,
+          weatherSite,
+          validationBaseline: baseline,
+          lastNasaIngestedAt: lastSeen.rows[0]?.lastNasaIngestedAt || null,
+          lastMetIngestedAt: lastSeen.rows[0]?.lastMetIngestedAt || null
+        });
+      }
+      return targets;
     }
   );
 
