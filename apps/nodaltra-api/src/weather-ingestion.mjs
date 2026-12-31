@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { withTransaction } from "./db.mjs";
+import { createPgPool, withTransaction } from "./db.mjs";
 import { validateOperatingSystemBaseline } from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
 import {
   buildNasaPowerDailyUrl,
@@ -125,7 +125,7 @@ function buildNasaObservation(target, row, recordedAt) {
     evidenceRefs
   };
 }
-function buildMetNorwayObservation(target, row) {
+function buildMetNorwayObservation(target, row, recordedAt = new Date().toISOString()) {
   const { baseline, site } = requiredWeatherIdentity(target);
   const observedAt = row.sourceUpdatedAt;
   const evidenceRefs = weatherEvidence(site.siteId, MET_SOURCE_ID, [
@@ -166,7 +166,7 @@ function buildMetNorwayObservation(target, row) {
     pathwayId: "meteorological_forecast_monitoring",
     sourceRef: MET_SOURCE_ID,
     observedAt,
-    recordedAt: new Date().toISOString(),
+    recordedAt,
     temporalKind: "forecast",
     validAt: row.validAt,
     healthStatus: "healthy",
@@ -281,7 +281,7 @@ export async function ingestWeatherTarget(target, {
         let sourceInserted = 0;
         let sourceDuplicates = 0;
         for (const row of rows) {
-          const observation = buildMetNorwayObservation(target, row);
+          const observation = buildMetNorwayObservation(target, row, now.toISOString());
           const inserted = await appendObservation(pool, target, observation);
           if (inserted) sourceInserted++; else sourceDuplicates++;
         }
@@ -311,7 +311,7 @@ export async function runScheduledWeatherIngestion(env, {
   fetchImpl = fetch,
   now = new Date()
 } = {}) {
-  const pool = (await import("./db.mjs")).createPgPool(env || {});
+  const pool = createPgPool(env || {});
   const targets = await withTransaction(pool, async client => {
     const result = await client.query(
       "SELECT tenant_id AS \"tenantId\",location_id AS \"locationId\",baseline_id AS \"baselineId\"," +
