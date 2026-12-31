@@ -238,9 +238,306 @@ BEGIN
     END IF;
 
     IF v_dimension.value_mode='numeric' THEN
-      IF jsonb_typeof(v_value->'value')<>'number'
+      IF jsonb_typeof(v_value->'value') NOT IN ('number','string')
+         OR (v_value->>'value') !~ '^-?(0|[1-9][0-9]*)(\\.[0-9]{1,8})?
+      IF (v_dimension.minimum_value IS NOT NULL AND (v_value->>'value')::numeric<v_dimension.minimum_value)
+         OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value THEN
+        RAISE EXCEPTION 'Numeric dimension % is outside the schema domain',v_dimension.dimension_code USING ERRCODE='23514';
+      END IF;
+    ELSIF v_dimension.value_mode='controlled' THEN
+      IF jsonb_typeof(v_value->'code')<>'string'
+         OR NOT EXISTS (
+           SELECT 1 FROM public.nodaltra_agro_ref_product_spec_values x
+            WHERE x.schema_code=p_schema_code AND x.schema_version=p_schema_version
+              AND x.dimension_code=v_dimension.dimension_code
+              AND x.value_namespace='NODALTRA' AND x.value_code=v_value->>'code'
+         ) THEN
+        RAISE EXCEPTION 'Dimension % must use a registered controlled value',v_dimension.dimension_code USING ERRCODE='23514';
+      END IF;
+    ELSE
+      IF jsonb_typeof(v_value->'schemeCode')<>'string'
+         OR jsonb_typeof(v_value->'code')<>'string'
+         OR (v_value->>'schemeCode') !~ '^[A-Z0-9][A-Z0-9_.:-]{1,79}$'
+         OR (v_value->>'code') !~ '^[A-Z0-9][A-Z0-9_.-]{0,79}$' THEN
+        RAISE EXCEPTION 'Dimension % requires exact schemeCode and code identifiers',v_dimension.dimension_code USING ERRCODE='23514';
+      END IF;
+    END IF;
+  END LOOP;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_lot_spec_snapshot_guard()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $function$
+DECLARE v_lot record; v_schema record;
+BEGIN
+  IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
+     OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true)
+     OR NEW.actor_id::text IS DISTINCT FROM current_setting('app.user_id',true) THEN
+    RAISE EXCEPTION 'Lot specification scope/actor mismatch' USING ERRCODE='42501';
+  END IF;
+  SELECT product_category,product_code INTO v_lot
+    FROM public.nodaltra_agro_lots
+   WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id
+     AND production_lot_id=NEW.production_lot_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Production lot not found' USING ERRCODE='23503'; END IF;
+  SELECT product_category,product_code,schema_status INTO v_schema
+    FROM public.nodaltra_agro_ref_product_spec_schemas
+   WHERE schema_code=NEW.schema_code AND schema_version=NEW.schema_version;
+  IF NOT FOUND OR v_schema.schema_status<>'active'
+     OR v_schema.product_category<>v_lot.product_category
+     OR v_schema.product_code IS DISTINCT FROM v_lot.product_code THEN
+    RAISE EXCEPTION 'Active product specification schema does not match lot category/product' USING ERRCODE='23514';
+  END IF;
+  PERFORM public.nodaltra_agro_validate_product_specification(NEW.schema_code,NEW.schema_version,NEW.specification);
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER nodaltra_agro_lot_spec_snapshot_guard
+BEFORE INSERT ON public.nodaltra_agro_lot_spec_snapshots
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_lot_spec_snapshot_guard();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_lot_spec_review_guard()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $function$
+DECLARE v_actor uuid;
+BEGIN
+  IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
+     OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true)
+     OR NEW.reviewed_by::text IS DISTINCT FROM current_setting('app.user_id',true) THEN
+    RAISE EXCEPTION 'Lot specification review scope/actor mismatch' USING ERRCODE='42501';
+  END IF;
+  SELECT actor_id INTO v_actor FROM public.nodaltra_agro_lot_spec_snapshots
+   WHERE tenant_id=NEW.tenant_id AND location_id=NEW.location_id AND snapshot_id=NEW.snapshot_id;
+  IF NOT FOUND OR v_actor=NEW.reviewed_by THEN
+    RAISE EXCEPTION 'Commercial specification declaration requires an independent reviewer' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER nodaltra_agro_lot_spec_review_guard
+BEFORE INSERT ON public.nodaltra_agro_lot_spec_reviews
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_lot_spec_review_guard();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_ref_quote_spec_mapping_guard()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $function$
+DECLARE v_quote record;v_schema record;
+BEGIN
+  SELECT product_code INTO v_quote FROM public.nodaltra_agro_ref_market_quotes WHERE quote_id=NEW.quote_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Market quote does not exist' USING ERRCODE='23503'; END IF;
+  SELECT product_code,schema_status INTO v_schema FROM public.nodaltra_agro_ref_product_spec_schemas
+   WHERE schema_code=NEW.schema_code AND schema_version=NEW.schema_version;
+  IF NOT FOUND OR v_schema.schema_status<>'active' OR v_quote.product_code<>v_schema.product_code THEN
+    RAISE EXCEPTION 'Market quote mapping schema does not match active quote product schema' USING ERRCODE='23514';
+  END IF;
+  PERFORM public.nodaltra_agro_validate_product_specification(NEW.schema_code,NEW.schema_version,NEW.normalized_specification);
+  IF current_user='nodaltra_app' AND NEW.mapping_status='pending_review'
+     AND NEW.mapped_by::text IS DISTINCT FROM current_setting('app.user_id',true) THEN
+    RAISE EXCEPTION 'Pending quote mapping must be declared by the authenticated data steward' USING ERRCODE='42501';
+  END IF;
+  IF NEW.mapping_status IN ('verified','rejected') THEN
+    IF NEW.reviewed_by::text IS DISTINCT FROM current_setting('app.user_id',true)
+       OR NEW.reviewed_by=NEW.mapped_by THEN
+      RAISE EXCEPTION 'Market quote mapping review must be performed by a different authenticated actor' USING ERRCODE='42501';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_ref_market_quote_spec_mappings pending
+       WHERE pending.quote_id=NEW.quote_id
+         AND pending.schema_code=NEW.schema_code
+         AND pending.schema_version=NEW.schema_version
+         AND pending.mapping_status='pending_review'
+         AND pending.mapped_by=NEW.mapped_by
+         AND pending.mapping_method=NEW.mapping_method
+         AND pending.mapping_evidence_reference=NEW.mapping_evidence_reference
+         AND pending.normalized_specification=NEW.normalized_specification
+         AND pending.revision<NEW.revision
+    ) THEN
+      RAISE EXCEPTION 'A reviewed mapping must reference an earlier unchanged pending declaration' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER nodaltra_agro_ref_quote_spec_mapping_guard
+BEFORE INSERT ON public.nodaltra_agro_ref_market_quote_spec_mappings
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_ref_quote_spec_mapping_guard();
+
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_reject_spec_mutation()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $function$
+BEGIN
+  RAISE EXCEPTION 'Agro commercial specifications and reviews are append-only' USING ERRCODE='55000';
+END;
+$function$;
+CREATE TRIGGER nodaltra_agro_lot_spec_snapshots_no_update
+BEFORE UPDATE OR DELETE ON public.nodaltra_agro_lot_spec_snapshots
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_reject_spec_mutation();
+CREATE TRIGGER nodaltra_agro_lot_spec_reviews_no_update
+BEFORE UPDATE OR DELETE ON public.nodaltra_agro_lot_spec_reviews
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_reject_spec_mutation();
+CREATE TRIGGER nodaltra_agro_ref_market_quote_spec_mappings_no_update
+BEFORE UPDATE OR DELETE ON public.nodaltra_agro_ref_market_quote_spec_mappings
+FOR EACH ROW EXECUTE FUNCTION public.nodaltra_agro_reject_spec_mutation();
+
+-- The latest lot specification is visible to buyers only through active published offers,
+-- and only after an independent verification. No tenant/location/lot identifiers or
+-- evidence references are projected.
+CREATE OR REPLACE FUNCTION public.nodaltra_agro_public_lot_spec_evidence_read()
+RETURNS TABLE(
+  public_ref text,
+  product_category text,
+  product_code text,
+  schema_code text,
+  schema_version smallint,
+  specification jsonb,
+  schema_definition jsonb,
+  specification_reviewed_at timestamptz
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $function$
+  SELECT md5('nodaltra-agro-public-lot-spec-v1:'||o.supply_offer_id::text),
+         o.product_category,o.product_code,s.schema_code,s.schema_version,s.specification,
+         jsonb_build_object(
+           'schemaCode',s.schema_code,
+           'schemaVersion',s.schema_version,
+           'productCategory',s.product_category,
+           'productCode',s.product_code,
+           'schemaName',s.schema_name,
+           'dimensions',(
+             SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'dimensionCode',d.dimension_code,
+               'displayName',d.display_name,
+               'valueMode',d.value_mode,
+               'unitCode',d.unit_code,
+               'comparisonRule',d.comparison_rule,
+               'requiredForComparability',d.required_for_comparability,
+               'tolerance',d.tolerance::text,
+               'minimumValue',d.minimum_value::text,
+               'maximumValue',d.maximum_value::text,
+               'values',COALESCE((
+                 SELECT jsonb_agg(jsonb_build_object(
+                   'valueCode',v.value_code,
+                   'valueNamespace',v.value_namespace,
+                   'displayLabel',v.display_label
+                 ) ORDER BY v.display_order,v.value_code)
+                 FROM public.nodaltra_agro_ref_product_spec_values v
+                 WHERE v.schema_code=d.schema_code AND v.schema_version=d.schema_version
+                   AND v.dimension_code=d.dimension_code
+               ),'[]'::jsonb)
+             ) ORDER BY d.display_order,d.dimension_code),'[]'::jsonb)
+             FROM public.nodaltra_agro_ref_product_spec_dimensions d
+             WHERE d.schema_code=s.schema_code AND d.schema_version=s.schema_version
+           )
+         ) AS schema_definition,
+         r.reviewed_at
+    FROM public.nodaltra_agro_supply_offers o
+    JOIN public.nodaltra_b2b_listings listing
+      ON listing.tenant_id=o.seller_tenant_id AND listing.location_id=o.seller_location_id AND listing.listing_id=o.listing_id
+    JOIN public.nodaltra_agro_lots l
+      ON l.tenant_id=o.seller_tenant_id AND l.location_id=o.seller_location_id AND l.production_lot_id=o.production_lot_id
+    JOIN LATERAL (
+      SELECT x.snapshot_id,x.schema_code,x.schema_version,x.specification
+        FROM public.nodaltra_agro_lot_spec_snapshots x
+       WHERE x.tenant_id=o.seller_tenant_id AND x.location_id=o.seller_location_id
+         AND x.production_lot_id=o.production_lot_id
+       ORDER BY x.revision DESC,x.created_at DESC LIMIT 1
+    ) s ON true
+    JOIN public.nodaltra_agro_lot_spec_reviews r
+      ON r.tenant_id=o.seller_tenant_id AND r.location_id=o.seller_location_id AND r.snapshot_id=s.snapshot_id
+     AND r.decision='verified'
+   WHERE o.status='published' AND o.quantity_available>0 AND listing.published=true AND listing.status='active';
+$function$;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_public_lot_spec_evidence_read() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.nodaltra_agro_public_lot_spec_evidence_read() TO anon,authenticated,nodaltra_app;
+CREATE OR REPLACE VIEW public.nodaltra_agro_public_lot_spec_evidence
+WITH(security_barrier=true,security_invoker=true)
+AS SELECT * FROM public.nodaltra_agro_public_lot_spec_evidence_read();
+REVOKE ALL ON TABLE public.nodaltra_agro_public_lot_spec_evidence FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON TABLE public.nodaltra_agro_public_lot_spec_evidence TO anon,authenticated,nodaltra_app;
+
+-- RLS on public reference metadata: product schemas/dimensions/values are readable
+-- by the API and the non-login ingestion identity, not directly by anonymous clients.
+DO $rls$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY[
+  'nodaltra_agro_ref_product_spec_schemas',
+  'nodaltra_agro_ref_product_spec_dimensions',
+  'nodaltra_agro_ref_product_spec_values',
+  'nodaltra_agro_ref_market_quote_spec_mappings'
+ ] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+  EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY',t);
+  EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO nodaltra_app,nodaltra_agro_ingest USING (true)',t||'_runtime_read',t);
+ END LOOP;
+END;
+$rls$;
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_ingest_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_agro_ingest WITH CHECK(mapping_status='pending_review');
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_declare_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_app
+ WITH CHECK(mapping_status='pending_review' AND mapped_by::text=current_setting('app.user_id',true));
+CREATE POLICY nodaltra_agro_ref_market_quote_spec_mapping_review_insert
+ ON public.nodaltra_agro_ref_market_quote_spec_mappings
+ FOR INSERT TO nodaltra_app
+ WITH CHECK(mapping_status IN ('verified','rejected') AND reviewed_by::text=current_setting('app.user_id',true));
+
+ALTER TABLE public.nodaltra_agro_lot_spec_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.nodaltra_agro_lot_spec_snapshots FORCE ROW LEVEL SECURITY;
+CREATE POLICY nodaltra_agro_lot_spec_snapshots_scope
+ ON public.nodaltra_agro_lot_spec_snapshots FOR SELECT TO nodaltra_app
+ USING(tenant_id=current_setting('app.tenant_id',true) AND location_id=current_setting('app.location_id',true));
+CREATE POLICY nodaltra_agro_lot_spec_snapshots_insert
+ ON public.nodaltra_agro_lot_spec_snapshots FOR INSERT TO nodaltra_app
+ WITH CHECK(tenant_id=current_setting('app.tenant_id',true) AND location_id=current_setting('app.location_id',true));
+
+ALTER TABLE public.nodaltra_agro_lot_spec_reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.nodaltra_agro_lot_spec_reviews FORCE ROW LEVEL SECURITY;
+CREATE POLICY nodaltra_agro_lot_spec_reviews_scope
+ ON public.nodaltra_agro_lot_spec_reviews FOR SELECT TO nodaltra_app
+ USING(tenant_id=current_setting('app.tenant_id',true) AND location_id=current_setting('app.location_id',true));
+CREATE POLICY nodaltra_agro_lot_spec_reviews_insert
+ ON public.nodaltra_agro_lot_spec_reviews FOR INSERT TO nodaltra_app
+ WITH CHECK(tenant_id=current_setting('app.tenant_id',true) AND location_id=current_setting('app.location_id',true));
+
+GRANT SELECT ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values,public.nodaltra_agro_ref_market_quote_spec_mappings TO nodaltra_app,nodaltra_agro_ingest;
+GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_lot_spec_snapshots,public.nodaltra_agro_lot_spec_reviews TO nodaltra_app;
+GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings TO nodaltra_agro_ingest,nodaltra_app;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_product_spec_schemas,public.nodaltra_agro_ref_product_spec_dimensions,public.nodaltra_agro_ref_product_spec_values FROM PUBLIC,anon,authenticated,nodaltra_app;
+REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings FROM PUBLIC,anon,authenticated,nodaltra_app,nodaltra_agro_ingest;
+REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_lot_spec_snapshots,public.nodaltra_agro_lot_spec_reviews FROM PUBLIC,anon,authenticated,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.nodaltra_agro_validate_product_specification(text,smallint,jsonb) TO nodaltra_app,nodaltra_agro_ingest;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_lot_spec_snapshot_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_lot_spec_review_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_ref_quote_spec_mapping_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_reject_spec_mutation() FROM PUBLIC,anon,authenticated;
+
+UPDATE public.nodaltra_roles SET template_version=9 WHERE is_system=true AND template_version<9;
+INSERT INTO public.nodaltra_role_permissions(tenant_id,role_id,permission_code)
+SELECT r.tenant_id,r.role_id,p.permission_code
+  FROM public.nodaltra_roles r
+ CROSS JOIN (VALUES
+  ('owner','agro.product-spec.read'),('owner','agro.product-spec.declare'),('owner','agro.product-spec.verify'),
+  ('manager','agro.product-spec.read'),('manager','agro.product-spec.declare'),('manager','agro.product-spec.verify'),
+  ('quality_inspector','agro.product-spec.read'),('quality_inspector','agro.product-spec.verify')
+ ) p(role_code,permission_code)
+ WHERE r.is_system=true AND r.code=p.role_code
+ON CONFLICT DO NOTHING;
+
+COMMENT ON TABLE public.nodaltra_agro_ref_product_spec_schemas IS
+ 'Versioned product_code-specific taxonomy; it is not an official grade standard unless a source namespace is explicitly identified.';
+COMMENT ON TABLE public.nodaltra_agro_lot_spec_snapshots IS
+ 'Immutable seller declarations for variety, quality grade, calibre, packaging, net content, condition and delivery basis.';
+COMMENT ON TABLE public.nodaltra_agro_lot_spec_reviews IS
+ 'Independent append-only review of a lot commercial specification snapshot.';
+COMMENT ON TABLE public.nodaltra_agro_ref_market_quote_spec_mappings IS
+ 'Source-specific reviewed mapping from raw market quote grade/presentation into a product taxonomy; no fuzzy or inferred mapping.';
+
          OR v_value->>'unit' IS DISTINCT FROM v_dimension.unit_code THEN
-        RAISE EXCEPTION 'Numeric dimension % requires value and unit %',v_dimension.dimension_code,v_dimension.unit_code USING ERRCODE='23514';
+        RAISE EXCEPTION 'Numeric dimension % requires an exact decimal value and unit %',v_dimension.dimension_code,v_dimension.unit_code USING ERRCODE='23514';
       END IF;
       IF (v_dimension.minimum_value IS NOT NULL AND (v_value->>'value')::numeric<v_dimension.minimum_value)
          OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value THEN
