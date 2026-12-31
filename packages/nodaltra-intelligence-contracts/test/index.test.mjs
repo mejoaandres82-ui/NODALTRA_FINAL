@@ -440,6 +440,111 @@ test("monitoring observations must match the exact owner-approved tenant, system
   assert.throws(() => validateOperationalMonitoringObservation(wrongUnit, baseline), { code: "OBSERVATION_METRIC_UNIT_MISMATCH" });
 });
 
+test("monitoring observations support bounded categorical and text values while preserving numeric-only outcome evaluation", () => {
+  const baseline = trustBaseline();
+  const pathway = baseline.pathways[0];
+  pathway.metrics.push(
+    {
+      metricId:"maize_phenological_stage",
+      description:"Etapa fenológica de maíz observada en campo.",
+      unit:"stage_code",
+      direction:"observe_only",
+      valueType:"category",
+      allowedValues:["VE","V1","V2","VT","R1","R2","R3","R4","R5","R6"],
+      baselineValue:null,targetValue:null,minimumValue:null,maximumValue:null,
+      criticality:"high",measurementMethod:"Field scouting with an identified observer."
+    },
+    {
+      metricId:"bovine_cohort_reference",
+      description:"Identificador de cohorte pecuaria.",
+      unit:"cohort_ref",
+      direction:"observe_only",
+      valueType:"text",
+      allowedValues:[],
+      baselineValue:null,targetValue:null,minimumValue:null,maximumValue:null,
+      criticality:"medium",measurementMethod:"Owner-maintained batch or cohort register."
+    },
+    {
+      metricId:"maize_stand_count",
+      description:"Número de plantas vivas dentro de una muestra medida.",
+      unit:"plants",
+      direction:"observe_only",
+      valueType:"number",
+      allowedValues:[],
+      baselineValue:null,targetValue:null,minimumValue:null,maximumValue:null,
+      criticality:"medium",measurementMethod:"Count all living plants inside the measured sample area."
+    }
+  );
+  const observation = {
+    ...trustObservation("obs_typed","20",baseline),
+    metrics:[
+      {metricId:"maize_phenological_stage",value:"R1",unit:"stage_code",classification:"observed",observedAt:"2026-12-20T12:00:00Z",evidenceRefs:["field_scout_001"]},
+      {metricId:"bovine_cohort_reference",value:"QRO-LOT-2026-08",unit:"cohort_ref",classification:"declared",observedAt:"2026-12-20T12:00:00Z",evidenceRefs:["herd_register_001"]},
+      {metricId:"maize_stand_count",value:84,unit:"plants",classification:"observed",observedAt:"2026-12-20T12:00:00Z",evidenceRefs:["sample_001"]}
+    ]
+  };
+  const normalizedBaseline = validateOperatingSystemBaseline(baseline);
+  const normalizedObservation = validateOperationalMonitoringObservation(observation,normalizedBaseline);
+  assert.equal(normalizedObservation.metrics[0].value,"R1");
+  assert.equal(normalizedObservation.metrics[1].value,"QRO-LOT-2026-08");
+  assert.equal(normalizedObservation.metrics[2].value,84);
+
+  const invalidCategory = {
+    ...observation,
+    metrics:[{...observation.metrics[0],value:"R7"}]
+  };
+  assert.throws(
+    () => validateOperationalMonitoringObservation(invalidCategory,normalizedBaseline),
+    {code:"OBSERVATION_METRIC_VALUE_NOT_ALLOWED"}
+  );
+  const invalidText = {
+    ...observation,
+    metrics:[{...observation.metrics[1],value:""}]
+  };
+  assert.throws(
+    () => validateOperationalMonitoringObservation(invalidText,normalizedBaseline),
+    {code:"INVALID_TEXT"}
+  );
+  const invalidNumeric = {
+    ...observation,
+    metrics:[{...observation.metrics[2],value:"eighty-four"}]
+  };
+  assert.throws(
+    () => validateOperationalMonitoringObservation(invalidNumeric,normalizedBaseline),
+    {code:"INVALID_NUMBER"}
+  );
+});
+
+test("outcome assessment cannot treat observe-only or categorical readings as target improvements", () => {
+  const baseline = trustBaseline();
+  baseline.pathways[0].metrics.push({
+    metricId:"maize_phenological_stage",
+    description:"Etapa fenológica de maíz observada en campo.",
+    unit:"stage_code",direction:"observe_only",valueType:"category",
+    allowedValues:["VE","V1","VT","R1","R2","R3","R4","R5","R6"],
+    baselineValue:null,targetValue:null,minimumValue:null,maximumValue:null,
+    criticality:"medium",measurementMethod:"Field scouting."
+  });
+  const observations = trustObservationSet(baseline);
+  observations[2].metrics.push({
+    metricId:"maize_phenological_stage",value:"R1",unit:"stage_code",
+    classification:"observed",observedAt:"2026-12-28T12:00:00Z",evidenceRefs:["stage_sample_001"]
+  });
+  assert.throws(
+    () => evaluateOperatingTrustReadiness({
+      baseline,observations,
+      outcomeEvidence:[{
+        metricId:"maize_phenological_stage",baselineValue:0,observedValue:1,unit:"stage_code",
+        observationId:"obs_three",evidenceRefs:["stage_sample_001"],
+        assessedByActorId:trustManagerId,assessedAt:"2026-12-29T13:00:00Z"
+      }],
+      ownerOutcomeReview:trustOwnerReview(baseline),
+      now:trustNow
+    }),
+    {code:"OUTCOME_METRIC_NOT_COMPARABLE"}
+  );
+});
+
 test("individual trust requires a sufficient healthy observation window, measured improvement and owner confirmation", () => {
   const baseline = trustBaseline();
   const observations = trustObservationSet(baseline);
