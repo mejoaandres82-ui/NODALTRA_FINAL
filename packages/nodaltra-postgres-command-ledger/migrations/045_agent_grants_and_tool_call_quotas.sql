@@ -458,4 +458,4 @@ GRANT SELECT,INSERT ON TABLE
 COMMENT ON TABLE public.nodaltra_agent_authorization_grants IS
   'Append-only, maker-checker agent capability grants, bound to one latest approved baseline version and one tenant/location.';
 COMMENT ON TABLE public.nodaltra_agent_tool_call_reservations IS
-  'Append-only successful read-tool quota reservations; each row stores metadata and measured limits, never tool payloads.';
+  'Append-only completed read-tool call evidence, including rejected over-limit results; stores metadata and measured limits, never tool payloads.';
