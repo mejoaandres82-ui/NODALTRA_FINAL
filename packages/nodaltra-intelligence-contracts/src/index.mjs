@@ -782,7 +782,7 @@ export function evaluateOperatingTrustReadiness(input) {
     });
   }
 
-  const outcomeEvidence = array(input.outcomeEvidence, "trustReadiness.outcomeEvidence", 0, 100).map((item, index) => {
+  const outcomeEvidence = array(input.outcomeEvidence ?? [], "trustReadiness.outcomeEvidence", 0, 100).map((item, index) => {
     const field = "outcomeEvidence[" + index + "]";
     object(item, field);
     exactKeys(item, [
@@ -900,7 +900,8 @@ export function validateAgentAuthorizationGrant(input) {
   };
   const purposeCodes = uniqueCodes(input.purposeCodes, "grant.purposeCodes", null, 1, 30);
   const toolCodes = uniqueCodes(input.toolCodes, "grant.toolCodes", null, 1, 30);
-  const allowedActionLevels = uniqueCodes(input.allowedActionLevels, "grant.allowedActionLevels", AGENT_DELEGABLE_ACTION_LEVELS, 1, 4);
+  const allowedActionLevels = uniqueCodes(input.allowedActionLevels, "grant.allowedActionLevels", ACTION_LEVELS, 1, 6);
+  if (allowedActionLevels.some(level => !AGENT_DELEGABLE_ACTION_LEVELS.has(level))) fail("NON_DELEGABLE_ACTION_LEVEL", "L4 y L5 no se delegan a agentes en el grant v1.");
   const requiredHumanRoles = uniqueCodes(input.requiredHumanRoles, "grant.requiredHumanRoles", null, 0, 20);
   const actionGrants = array(input.actionGrants, "grant.actionGrants", 1, 50).map((item, index) => {
     const field = "grant.actionGrants[" + index + "]";
@@ -908,7 +909,8 @@ export function validateAgentAuthorizationGrant(input) {
     exactKeys(item, ["actionCode","toolCode","actionLevel","purposeCode","resourceTypes"], field);
     const actionCode = code(item.actionCode, field + ".actionCode");
     const toolCode = code(item.toolCode, field + ".toolCode");
-    const actionLevel = oneOf(item.actionLevel, AGENT_DELEGABLE_ACTION_LEVELS, field + ".actionLevel");
+    const actionLevel = oneOf(item.actionLevel, ACTION_LEVELS, field + ".actionLevel");
+    if (!AGENT_DELEGABLE_ACTION_LEVELS.has(actionLevel)) fail("NON_DELEGABLE_ACTION_LEVEL", field + " no puede delegar L4 ni L5.");
     const purposeCode = code(item.purposeCode, field + ".purposeCode");
     const resourceTypes = uniqueCodes(item.resourceTypes, field + ".resourceTypes", null, 1, 30);
     if (!toolCodes.includes(toolCode) || !allowedActionLevels.includes(actionLevel)
