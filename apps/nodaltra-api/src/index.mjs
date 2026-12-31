@@ -13,6 +13,7 @@ import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
 import intelligenceApi, { resolveAgroLotDecisionContext } from "./intelligence.mjs";
 import operatingSystemGovernanceApi from "./operating-system-governance.mjs";
 import agentGovernanceApi, { executeAuthorizedAgentTool, AgentGrantRuntimeError } from "./agent-governance.mjs";
+import agentCatalogApi from "./agent-catalog.mjs";
 import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
@@ -185,6 +186,7 @@ app.route("/api/problems", problemResolutionApi);
 app.route("/api/intelligence/agro", intelligenceApi);
 app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
 app.route("/api/agents/governance", agentGovernanceApi);
+app.route("/api/agents/catalog", agentCatalogApi);
 
 app.post("/api/field/intakes", async context => {
   const env = context.env || {};
