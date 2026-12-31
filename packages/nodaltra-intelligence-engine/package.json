@@ -10,6 +10,6 @@
     ".": "./src/index.mjs"
   },
   "scripts": {
-    "check": "node --check src/index.mjs && node scripts/check-schemas.mjs && node --test ../../apps/nodaltra-api/test/intelligence-engine.test.mjs"
+    "check": "node --check src/index.mjs && node --check src/production-pathways.mjs && node scripts/check-schemas.mjs && node --test ../../apps/nodaltra-api/test/intelligence-engine.test.mjs"
   }
 }
