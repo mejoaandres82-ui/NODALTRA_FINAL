@@ -152,6 +152,43 @@ test("missing settled and reconciled cash never becomes realized price",async()=
  assert.deepEqual(result.realizedSales,[]);
 });
 
+test("parent-cycle or unit costs in the attested period block a lot floor until measured allocation",async()=>{
+ const client=makeClient({coverageStatus:"complete",sales:false});
+ const base=client.query.bind(client);
+ client.query=async(sql,params)=>{
+  if(sql.includes("GROUP BY a.target_type"))return {rowCount:1,rows:[{
+   target_type:"production_cycle",cost_entry_count:2,allocated_minor:"250000"
+  }]};
+  return base(sql,params);
+ };
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.priceFloor,null);
+ assert.ok(result.blockers.some(x=>x.code==="PARENT_COSTS_NOT_ALLOCATED_TO_LOT"));
+});
+
+test("coverage cannot exclude a cost concept that already has actual lot allocations",async()=>{
+ const client=makeClient({coverageStatus:"complete",sales:false});
+ const base=client.query.bind(client);
+ client.query=async(sql,params)=>{
+  if(sql.includes("nodaltra_agro_cost_coverage_attestations")){
+   const result=await base(sql,params);
+   result.rows[0].includedCostCodes=costCodes.filter(code=>code!=="seed");
+   result.rows[0].excludedCostCodes=["seed"];
+   return result;
+  }
+  return base(sql,params);
+ };
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.priceFloor,null);
+ assert.ok(result.blockers.some(x=>x.code==="ATTESTATION_EXCLUDES_CAPTURED_COSTS"));
+});
+
 test("no actual costs and mixed currencies keep price floor blocked",async()=>{
  const empty=makeClient({coverageStatus:"complete",sales:false});
  const original=empty.query.bind(empty);
