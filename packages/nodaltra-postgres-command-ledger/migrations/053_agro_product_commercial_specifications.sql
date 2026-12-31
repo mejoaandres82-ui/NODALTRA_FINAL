@@ -240,7 +240,10 @@ BEGIN
 
     IF v_dimension.value_mode='numeric' THEN
       IF jsonb_typeof(v_value->'value') NOT IN ('number','string')
-         OR (v_value->>'value') !~ '^-?(0|[1-9][0-9]*)(\\.[0-9]{1,8})?
+         OR (v_value->>'value') !~ '^-?(0|[1-9][0-9]*)(\.[0-9]{1,8})?$'
+         OR v_value->>'unit' IS DISTINCT FROM v_dimension.unit_code THEN
+        RAISE EXCEPTION 'Numeric dimension % requires an exact decimal value and unit %',v_dimension.dimension_code,v_dimension.unit_code USING ERRCODE='23514';
+      END IF;
       IF (v_dimension.minimum_value IS NOT NULL AND (v_value->>'value')::numeric<v_dimension.minimum_value)
          OR (v_dimension.maximum_value IS NOT NULL AND (v_value->>'value')::numeric>v_dimension.maximum_value) THEN
         RAISE EXCEPTION 'Numeric dimension % is outside the schema domain',v_dimension.dimension_code USING ERRCODE='23514';
