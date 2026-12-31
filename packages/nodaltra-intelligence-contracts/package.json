@@ -14,7 +14,7 @@
     "./specialist-agent-profile-schema": "./schemas/specialist-agent-profile.v1.schema.json"
   },
   "scripts": {
-    "check": "node --check src/index.mjs && node --test"
+    "check": "node --check src/index.mjs && node --check src/agent-specialist-registry.mjs && node --test"
   },
   "engines": {
     "node": ">=22.13.0"
