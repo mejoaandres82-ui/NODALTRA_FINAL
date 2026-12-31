@@ -330,6 +330,7 @@ function allReadings(observations, pathwayIds, systemId, baseline) {
       sourceRef:observation.sourceRef,
       temporalKind:observation.temporalKind || "observed",
       validAt:observation.validAt || null,
+      recordedAt:observation.recordedAt,
       observedAt:metric.observedAt || observation.observedAt,
       observationEvidenceRefs:observation.evidenceRefs || []
     })));
@@ -341,7 +342,12 @@ function latestReadingsByMetric(readings) {
   const map = new Map();
   for (const reading of readings) {
     const current=map.get(reading.metricId);
-    if (!current || Date.parse(reading.observedAt)>Date.parse(current.observedAt)) map.set(reading.metricId,reading);
+    if (!current
+      || Date.parse(reading.observedAt)>Date.parse(current.observedAt)
+      || (Date.parse(reading.observedAt)===Date.parse(current.observedAt)
+        && Date.parse(reading.recordedAt || 0)>Date.parse(current.recordedAt || 0))) {
+      map.set(reading.metricId,reading);
+    }
   }
   return map;
 }
@@ -358,7 +364,10 @@ function commonEvidenceGroup(readings, metricIds, prefix) {
     let complete=true;
     for (const metricId of metricIds) {
       const reading=byId.get(metricId).filter(item=>evidenceToken(item,prefix)===token)
-        .sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt))[0];
+        .sort((a,b)=>{
+          const observedDelta=Date.parse(b.observedAt)-Date.parse(a.observedAt);
+          return observedDelta || Date.parse(b.recordedAt || 0)-Date.parse(a.recordedAt || 0);
+        })[0];
       if (!reading) {complete=false;break;}
       selected[metricId]=reading;
     }
