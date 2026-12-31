@@ -970,6 +970,7 @@ export function authorizeAgentOperation(input) {
   });
   if (grant.status !== "active") return deny("GRANT_NOT_ACTIVE", "El grant no está activo.");
   if (Date.parse(now) < Date.parse(grant.validFrom)) return deny("GRANT_NOT_YET_VALID", "El grant todavía no entra en vigor.");
+  if (!grant.approvedAt || Date.parse(now) < Date.parse(grant.approvedAt)) return deny("GRANT_NOT_APPROVED_YET", "La aprobación humana del grant todavía no es efectiva.");
   if (Date.parse(now) >= Date.parse(grant.expiresAt)) return deny("GRANT_EXPIRED", "El grant expiró.");
   if (input.authenticatedTenantId !== grant.tenantId) return deny("TENANT_SCOPE_MISMATCH", "La organización autenticada no coincide con el grant.");
   if (input.agentId !== grant.agentId || input.serviceId !== grant.serviceId || input.serviceVersion !== grant.serviceVersion) {
@@ -1038,6 +1039,10 @@ export function validateNetworkInterconnectionConsent(input) {
   const counterpartyApproval = approval(input.counterpartyApproval, "consent.counterpartyApproval");
   if (status === "active" && (initiatorApproval.decision !== "approved" || counterpartyApproval.decision !== "approved")) {
     fail("BILATERAL_CONSENT_REQUIRED", "Una interconexión activa requiere aprobación explícita de ambas organizaciones.");
+  }
+  if (initiatorApproval.decision === "approved" && counterpartyApproval.decision === "approved"
+    && initiatorApproval.approvedByActorId === counterpartyApproval.approvedByActorId) {
+    fail("BILATERAL_APPROVERS_MUST_DIFFER", "La aprobación de cada organización debe provenir de identidades distintas.");
   }
   if (initiatorApproval.decision === "rejected" || counterpartyApproval.decision === "rejected") {
     if (status === "active") fail("REJECTED_CONSENT_CANNOT_ACTIVATE", "Una aprobación rechazada bloquea la interconexión.");

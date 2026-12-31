@@ -6,7 +6,11 @@
   "exports": {
     ".": "./src/index.mjs",
     "./service-profile-schema": "./schemas/service-intelligence-profile.v1.schema.json",
-    "./decision-context-schema": "./schemas/agent-decision-context.v1.schema.json"
+    "./decision-context-schema": "./schemas/agent-decision-context.v1.schema.json",
+    "./operating-baseline-schema": "./schemas/operating-system-baseline.v1.schema.json",
+    "./monitoring-observation-schema": "./schemas/operational-monitoring-observation.v1.schema.json",
+    "./agent-authorization-schema": "./schemas/agent-authorization-grant.v1.schema.json",
+    "./network-interconnection-consent-schema": "./schemas/network-interconnection-consent.v1.schema.json"
   },
   "scripts": {
     "check": "node --check src/index.mjs && node --test"

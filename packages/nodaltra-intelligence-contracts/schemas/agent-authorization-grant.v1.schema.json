@@ -71,7 +71,6 @@
       "if": {"properties": {"status": {"const": "active"}},"required": ["status"]},
       "then": {
         "properties": {"approvedByActorId": {"type": "string","format": "uuid"},"approvedAt": {"type": "string","format": "date-time"}},
-        "not": {"properties": {"issuedByActorId": {"const": {"$data": "1/approvedByActorId"}}}}
       }
     }
   ],
