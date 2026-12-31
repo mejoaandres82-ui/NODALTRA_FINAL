@@ -206,33 +206,36 @@ async function finishWeatherSourceSlot(pool, target, providerId, success) {
     return result.rows?.[0]?.finished === true;
   });
 }
-async function appendObservation(pool, target, observation) {
-  const validated = validateOperationalMonitoringObservation(
-    observation,
-    target.validationBaseline
+async function appendObservations(pool, target, observations) {
+  const validated = observations.map(observation =>
+    validateOperationalMonitoringObservation(observation,target.validationBaseline)
   );
   return withTransaction(pool, async client => {
-    const result = await client.query(
-      "SELECT public.nodaltra_append_weather_observation($1,$2,$3,$4,$5,$6::jsonb) AS outcome",
-      [
-        target.tenantId,
-        target.locationId,
-        target.baselineId,
-        Number(target.baselineVersion),
-        validated.sourceRef,
-        JSON.stringify(validated)
-      ]
-    );
-    const outcome = result.rows?.[0]?.outcome;
-    if (outcome === "stale_target" || outcome === "provider_not_authorized") {
-      throw Object.assign(new Error("La línea base, el consentimiento o el proveedor cambió durante la sincronización."), {
-        code: outcome === "stale_target" ? "WEATHER_TARGET_STALE" : "WEATHER_PROVIDER_NOT_AUTHORIZED"
-      });
+    let inserted=0;
+    let duplicates=0;
+    for (const observation of validated) {
+      const result = await client.query(
+        "SELECT public.nodaltra_append_weather_observation($1,$2,$3,$4,$5,$6::jsonb) AS outcome",
+        [
+          target.tenantId,
+          target.locationId,
+          target.baselineId,
+          Number(target.baselineVersion),
+          observation.sourceRef,
+          JSON.stringify(observation)
+        ]
+      );
+      const outcome = result.rows?.[0]?.outcome;
+      if (outcome === "stale_target" || outcome === "provider_not_authorized") {
+        throw Object.assign(new Error("La línea base, el consentimiento o el proveedor cambió durante la sincronización."), {
+          code: outcome === "stale_target" ? "WEATHER_TARGET_STALE" : "WEATHER_PROVIDER_NOT_AUTHORIZED"
+        });
+      }
+      if (outcome === "inserted") inserted++;
+      else if (outcome === "duplicate") duplicates++;
+      else throw Object.assign(new Error("La función SQL de ingesta devolvió un resultado no reconocido."), { code: "WEATHER_APPEND_RESULT_INVALID" });
     }
-    if (!["inserted", "duplicate"].includes(outcome)) {
-      throw Object.assign(new Error("La función SQL de ingesta devolvió un resultado no reconocido."), { code: "WEATHER_APPEND_RESULT_INVALID" });
-    }
-    return outcome;
+    return {inserted,duplicates};
   });
 }
 function validateTarget(target) {
@@ -284,15 +287,13 @@ export async function ingestWeatherTarget(target, {
         const endDate = isoDay(end);
         const response = await fetchNasaPowerDaily({ site, startDate, endDate, fetchImpl });
         const rows = parseNasaPowerDailyPayload(response.payload, { site });
-        let sourceInserted = 0;
-        let sourceDuplicates = 0;
         let sourceSkipped = 0;
-        for (const row of rows) {
-          const observation = buildNasaObservation(target, row, now.toISOString());
-          if (!observation) { sourceSkipped++; continue; }
-          const inserted = await appendObservation(pool, target, observation);
-          if (inserted === "inserted") sourceInserted++; else sourceDuplicates++;
-        }
+        const observations = rows.map(row => buildNasaObservation(target,row,now.toISOString()));
+        const validObservations = observations.filter(Boolean);
+        sourceSkipped = observations.length-validObservations.length;
+        const appendResult = await appendObservations(pool,target,validObservations);
+        const sourceInserted = appendResult.inserted;
+        const sourceDuplicates = appendResult.duplicates;
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
         report.skipped += sourceSkipped;
@@ -324,13 +325,12 @@ export async function ingestWeatherTarget(target, {
       try {
         const response = await fetchMetNorwayLocationforecast({ site, fetchImpl, userAgent });
         const rows = parseMetNorwayLocationforecast(response.payload, { maximumPeriods: 120 });
-        let sourceInserted = 0;
-        let sourceDuplicates = 0;
-        for (const row of rows) {
-          const observation = buildMetNorwayObservation(target, row, now.toISOString());
-          const inserted = await appendObservation(pool, target, observation);
-          if (inserted === "inserted") sourceInserted++; else sourceDuplicates++;
-        }
+        const observations = rows.map(row =>
+          buildMetNorwayObservation(target,row,now.toISOString())
+        );
+        const appendResult = await appendObservations(pool,target,observations);
+        const sourceInserted = appendResult.inserted;
+        const sourceDuplicates = appendResult.duplicates;
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
         await finishWeatherSourceSlot(pool, target, MET_SOURCE_ID, true);
