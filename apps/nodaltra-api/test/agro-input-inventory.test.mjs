@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeAgroInputItem, calculateAgroInputIssueValue, calculateAgroInputReceiptValue } from "../src/agro-input-inventory.mjs";
+import { normalizeAgroInputItem, calculateAgroInputIssueValue, calculateAgroInputReceiptValue, issueAgroInput, changeAgroInputLotStatus } from "../src/agro-input-inventory.mjs";
 
 const base={
  itemCode:"FEED-ALFALFA-001",
@@ -64,4 +64,18 @@ test("receipt and consumption value arithmetic uses exact quantities and integer
 test("input issue value rejects negative, zero or over-balance quantities",()=>{
  assert.throws(()=>calculateAgroInputIssueValue("0","1000","1"),{code:"INVALID_STOCK_VALUE"});
  assert.throws(()=>calculateAgroInputIssueValue("5","1000","6"),{code:"INVALID_STOCK_VALUE"});
+});
+
+
+test("input consumption and status events reject future timestamps before touching the database",async()=>{
+ const client={async query(){throw new Error("database must not be reached for invalid time");}};
+ const common={tenantId:"tenant-a",locationId:"location-a",userId:"user-a"};
+ await assert.rejects(()=>issueAgroInput(client,{
+  ...common,inputItemId:"55000000-0000-4000-8000-000000000001",
+  input:{quantity:"1",targetType:"herd_batch",targetId:"66000000-0000-4000-8000-000000000001",idempotencyKey:"future:issue:key:001",occurredAt:"2099-01-01T00:00:00.000Z"}
+ }),{code:"FUTURE_OCCURRED_AT"});
+ await assert.rejects(()=>changeAgroInputLotStatus(client,{
+  ...common,inputLotId:"55000000-0000-4000-8000-000000000001",
+  input:{status:"available",reason:"future state",idempotencyKey:"future:status:key:001",occurredAt:"2099-01-01T00:00:00.000Z"}
+ }),{code:"FUTURE_OCCURRED_AT"});
 });
