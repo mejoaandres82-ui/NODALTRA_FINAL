@@ -179,7 +179,7 @@ function renderShell(){
   !state.scope?.permissions?.includes("procurement.assigned.read")&&
   state.enabledModules.includes("agro_production");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad y precio"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[]),...(canReceiveAgroOnly?[["procurement","▤","Recepciones de insumos"]]:[])]},
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad y precio"]]:[]) ,...(state.scope?.permissions?.includes("agro.product-spec.read")?[["agro-product-specs","◧","Especificaciones comerciales"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[]),...(canReceiveAgroOnly?[["procurement","▤","Recepciones de insumos"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"CADENA DE VALOR",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Compras asignadas"]]:[]),
@@ -196,6 +196,7 @@ function renderShell(){
  if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
  if(canReadAgroCosts())tabs.push(["agro-costs","Costos"]);
  if(canReadAgroEconomics())tabs.push(["agro-netback","Rentabilidad"]);
+ if(state.scope?.permissions?.includes("agro.product-spec.read"))tabs.push(["agro-product-specs","Especificaciones"]);
  if(canReadAgroInputs())tabs.push(["agro-inputs","Insumos"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
@@ -475,6 +476,49 @@ async function loadAgroNetbackTab(page){
  const report=await api("/api/agro/network/economics/netback/"+encodeURIComponent(state.selectedNetbackLotId)+(query.toString()?"?"+query.toString():""));
  page.innerHTML=renderAgroNetbackWorkspace({lots,report,selectedLotId:state.selectedNetbackLotId,targetMarginBps,canAttest,canManageSettlements});
  $("#updated-at").textContent="Rentabilidad / netback · "+date(report.generatedAt);
+}
+
+
+function renderAgroCommercialSpecWorkspace({lots=[],selectedLotId="",schema=null,history=null,canDeclare=false,canVerify=false,error=""}={}){
+ const lotOptions=lots.map(x=>'<option value="'+esc(x.productionLotId)+'" '+(x.productionLotId===selectedLotId?"selected":"")+'>'+esc(x.lotCode)+' · '+esc(x.productName)+' · '+esc(x.productCode||"Sin código")+'</option>').join("");
+ const fields=(schema?.dimensions||[]).map(d=>{
+  const code=d.dimensionCode;
+  if(d.valueMode==="controlled")return '<label>'+esc(d.displayName)+'<select name="controlled_'+esc(code)+'" required><option value="">Selecciona</option>'+(d.values||[]).map(v=>'<option value="'+esc(v.valueCode)+'">'+esc(v.displayLabel)+'</option>').join("")+'</select></label>';
+  if(d.valueMode==="schemed")return '<section class="panel"><strong>'+esc(d.displayName)+'</strong><div class="form-grid"><label>Esquema / emisor<input name="scheme_'+esc(code)+'" maxlength="80" required placeholder="Identificador exacto"></label><label>Código<input name="code_'+esc(code)+'" maxlength="80" required placeholder="Código del esquema"></label></div><small class="muted">No se equipara automáticamente con otro estándar o grado.</small></section>';
+  return '<label>'+esc(d.displayName)+' ('+esc(d.unitCode)+')<input type="number" name="numeric_'+esc(code)+'" min="'+esc(d.minimumValue??"0.000001")+'" '+(d.maximumValue!=null?'max="'+esc(d.maximumValue)+'"':'')+' step="0.000001" required></label>';
+ }).join("");
+ const historyCards=(history?.snapshots||[]).map(snapshot=>{
+  const status=snapshot.decision||"pending_review";
+  const own=snapshot.declaredBy&&snapshot.declaredBy===state.user?.userId;
+  const reviewForm=canVerify&&!snapshot.decision&&!own?'<details class="panel"><summary>Revisar declaración #'+esc(snapshot.revision)+'</summary><form id="agro-commercial-spec-review-form" class="device-form"><input type="hidden" name="snapshotId" value="'+esc(snapshot.snapshotId)+'"><div class="form-grid"><label>Decisión<select name="decision"><option value="verified">Verificar</option><option value="rejected">Rechazar</option></select></label><label>Método de revisión<input name="method" maxlength="180" required></label></div><label>Evidencia revisada<input name="evidenceReference" maxlength="240" required></label><label>Motivo y alcance<textarea name="note" minlength="12" maxlength="1200" required rows="2"></textarea></label><button class="button primary" type="submit">Registrar revisión inmutable →</button></form></details>':own&&!snapshot.decision?'<p class="muted">La persona declarante no puede aprobar su propia especificación.</p>':"";
+  return '<article class="list-card"><div><strong>Revisión '+esc(snapshot.revision)+' · '+esc(status)+'</strong><small>'+esc(snapshot.evidenceType)+' · '+esc(snapshot.observedAt)+' · '+esc(snapshot.method)+'</small><small>Referencia: '+esc(snapshot.evidenceReference)+'</small>'+(snapshot.reviewedAt?'<small>Revisado: '+esc(snapshot.reviewedAt)+' · '+esc(snapshot.reviewMethod||"")+'</small>':'')+reviewForm+'</div><span class="pill">'+esc(status)+'</span></article>';
+ }).join("");
+ const capture=canDeclare&&schema?'<details class="panel" open><summary>Declarar especificación comercial · versión '+esc(schema.schemaVersion)+'</summary><form id="agro-commercial-spec-form" class="device-form"><input type="hidden" name="schemaCode" value="'+esc(schema.schemaCode)+'"><input type="hidden" name="schemaVersion" value="'+esc(schema.schemaVersion)+'"><input type="hidden" name="dimensionDefinitions" value="'+esc(JSON.stringify(schema.dimensions||[]))+'"><div class="form-grid">'+fields+'</div><div class="form-grid"><label>Origen de evidencia<select name="evidenceType" required><option value="producer_declared">Declaración del productor</option><option value="operator_measured">Medición por responsable</option><option value="instrument_measured">Instrumento de medición</option><option value="laboratory_test">Prueba de laboratorio</option><option value="certificate">Certificado</option></select></label><label>Fecha observada<input name="observedAt" type="datetime-local" required></label></div><div class="form-grid"><label>Método<input name="method" maxlength="180" required placeholder="Método de clasificación o medición"></label><label>Folio de evidencia<input name="evidenceReference" maxlength="240" required></label></div><label>Notas y alcance<textarea name="note" minlength="12" maxlength="1200" rows="3" required placeholder="Describe el método, lote y limitaciones de esta declaración."></textarea></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Guardar declaración inmutable →</button><p class="muted">Una declaración del productor no es una certificación. Solo una revisión independiente puede habilitar matching B2B.</p></form></details>':"";
+ return heading("AGRO / ESTÁNDARES COMERCIALES","Especificaciones por producto","Cada lote tiene una ficha versionada. Los compradores solo comparan fichas verificadas de forma independiente.")+
+  '<section class="panel"><form id="agro-commercial-spec-lot-form" class="device-form"><label>Lote productivo<select name="productionLotId" required>'+lotOptions+'</select></label><button class="button secondary" type="submit">Abrir lote →</button></form></section>'+
+  '<section class="panel"><span class="eyebrow">TAXONOMÍA ACTIVA</span><h2>'+esc(schema?.schemaName||"Sin taxonomía activa")+'</h2><p class="muted">'+(schema?esc(schema.productCategory)+" · "+esc(schema.productCode)+" · versión "+esc(schema.schemaVersion):"Este producto todavía no tiene un esquema comercial activo o no tiene productCode.")+'</p>'+(error?'<p class="muted">'+esc(error)+'</p>':"")+'</section>'+
+  capture+
+  '<section class="panel"><header><div><span class="eyebrow">HISTORIAL INMUTABLE</span><h2>Declaraciones y verificaciones</h2></div><b>'+(history?.snapshots?.length||0)+'</b></header><div class="panel-list">'+(historyCards||'<p class="empty">No hay declaraciones comerciales para este lote.</p>')+'</div></section>';
+}
+async function loadAgroProductSpecsTab(page){
+ const permissions=new Set(state.scope?.permissions||[]);
+ if(!permissions.has("agro.product-spec.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Especificaciones comerciales","Tu membresía no puede consultar estas fichas.");return;}
+ const lotsResult=await api("/api/agro/network/lots"),lots=lotsResult.lots||[];
+ if(!lots.length){page.innerHTML=heading("SIN LOTES","No hay lotes productivos","Registra producción y un productCode antes de declarar una ficha comercial.");return;}
+ if(!state.selectedCommercialSpecLotId||!lots.some(x=>x.productionLotId===state.selectedCommercialSpecLotId))state.selectedCommercialSpecLotId=lots[0].productionLotId;
+ const lot=lots.find(x=>x.productionLotId===state.selectedCommercialSpecLotId);
+ let schema=null,history=null,error="";
+ if(lot.productCode){
+  try{
+   const [schemaResult,historyResult]=await Promise.all([
+    api("/api/agro/network/product-specifications/"+encodeURIComponent(lot.productCode)+"?productCategory="+encodeURIComponent(lot.productCategory)),
+    api("/api/agro/network/lots/"+encodeURIComponent(lot.productionLotId)+"/commercial-specifications")
+   ]);
+   schema=schemaResult.schema||null;history=historyResult;
+  }catch(cause){error=cause.message||"No fue posible leer el esquema o historial del lote.";}
+ }else error="El lote no tiene productCode; se necesita identificar el producto antes de normalizar su ficha.";
+ page.innerHTML=renderAgroCommercialSpecWorkspace({lots,selectedLotId:state.selectedCommercialSpecLotId,schema,history,canDeclare:permissions.has("agro.product-spec.declare"),canVerify:permissions.has("agro.product-spec.verify"),error});
+ $("#updated-at").textContent="Especificación comercial · "+lot.lotCode;
 }
 
 function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
@@ -949,6 +993,8 @@ async function loadTab(){
      marketQuotesPanel+
      '<section class="panel"><header><div><span class="eyebrow">METODOLOGÍA</span><h2>Cómo interpretar estos datos</h2></div></header><div class="panel-list"><p class="muted">Carne en canal, peso vivo, leche, huevo, miel e inventario tienen unidades y periodos diferentes. El INPC mide precios al consumidor; el INPP mide precios al productor; ninguno equivale automáticamente al precio medio rural de un productor concreto.</p><p class="muted">Corte de producción más reciente: '+esc(data.asOf?.latestProductionPeriod||"—")+'. Corte de indicadores: '+esc(data.asOf?.latestPriceIndicatorPeriod||"—")+'. '+esc(ingestionLabel)+'.</p></div></section>';
     $("#updated-at").textContent="SIAP / INEGI · Corte "+(data.asOf?.latestProductionPeriod||"—");
+}else if(state.tab==="agro-product-specs"){
+    await loadAgroProductSpecsTab(page);
 }else if(state.tab==="agro-netback"){
    if(!canReadAgroEconomics()){
     page.innerHTML=heading("ACCESO RESTRINGIDO","Rentabilidad y precio","Tu membresía no tiene permiso para consultar la rentabilidad de los lotes.");return;
@@ -1591,6 +1637,38 @@ root.addEventListener("submit",async event=>{
    await loadTab();
   }catch(e){toast(e.message,true);}
  }
+  if(event.target.id==="agro-commercial-spec-lot-form"){
+   event.preventDefault();state.selectedCommercialSpecLotId=new FormData(event.target).get("productionLotId");await loadTab();
+  }
+  if(event.target.id==="agro-commercial-spec-form"){
+   event.preventDefault();
+   if(!state.scope?.permissions?.includes("agro.product-spec.declare")){toast("Tu rol no puede declarar especificaciones comerciales.",true);return;}
+   const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+   try{
+    const definitions=JSON.parse(values.dimensionDefinitions||"[]"),dimensions={};
+    for(const definition of definitions){
+     const code=definition.dimensionCode;
+     if(definition.valueMode==="controlled")dimensions[code]={code:values["controlled_"+code]};
+     else if(definition.valueMode==="schemed")dimensions[code]={schemeCode:values["scheme_"+code],code:values["code_"+code]};
+     else dimensions[code]={value:Number(values["numeric_"+code]),unit:definition.unitCode};
+    }
+    const observed=new Date(values.observedAt);if(!Number.isFinite(observed.getTime()))throw new Error("Indica una fecha de observación válida.");
+    const body={schemaVersion:Number(values.schemaVersion),specification:{schemaCode:values.schemaCode,schemaVersion:Number(values.schemaVersion),dimensions},evidenceType:values.evidenceType,method:values.method,evidenceReference:values.evidenceReference,observedAt:observed.toISOString(),note:values.note,idempotencyKey:values.idempotencyKey||crypto.randomUUID()};
+    form.elements.idempotencyKey.value=body.idempotencyKey;
+    const result=await api("/api/agro/network/lots/"+encodeURIComponent(state.selectedCommercialSpecLotId)+"/commercial-specifications",{method:"POST",body:JSON.stringify(body)});
+    toast(result.replayed?"La declaración ya existía; no se duplicó.":"Especificación comercial declarada; requiere revisión independiente.");await loadTab();
+   }catch(error){toast(error.message,true);}
+  }
+  if(event.target.id==="agro-commercial-spec-review-form"){
+   event.preventDefault();
+   if(!state.scope?.permissions?.includes("agro.product-spec.verify")){toast("Tu rol no puede revisar especificaciones comerciales.",true);return;}
+   const values=Object.fromEntries(new FormData(event.target).entries());
+   try{
+    await api("/api/agro/network/lots/"+encodeURIComponent(state.selectedCommercialSpecLotId)+"/commercial-specifications/"+encodeURIComponent(values.snapshotId)+"/reviews",{method:"POST",body:JSON.stringify({decision:values.decision,evidenceReference:values.evidenceReference,method:values.method,note:values.note})});
+    toast("Revisión independiente registrada como evento inmutable.");await loadTab();
+   }catch(error){toast(error.message,true);}
+  }
+
  if(event.target.id==="agro-netback-select-form"){
   event.preventDefault();
   const values=Object.fromEntries(new FormData(event.target).entries());

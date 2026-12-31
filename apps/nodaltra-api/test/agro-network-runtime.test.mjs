@@ -291,3 +291,11 @@ test("B2B market matching includes verified commercial specification diagnostics
  assert.match(migration,/nodaltra_agro_public_lot_spec_evidence/);
  assert.match(migration,/schema_definition jsonb/);
 });
+
+test("Agro commercial specification workspace supports declaration and independent review",async()=>{
+ const client=await read("../src/client.mjs");
+ assert.match(client,/agro-product-specs/);
+ assert.match(client,/agro-commercial-spec-form/);
+ assert.match(client,/agro-commercial-spec-review-form/);
+ assert.match(client,/La persona declarante no puede aprobarla/);
+});
