@@ -254,7 +254,7 @@ test("an order without a seller statement cannot be netback verified",async()=>{
  assert.equal(result.realizedSales[0].netSettlementPerDeliveredUnit,null);assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,null);
 });
 
-test("market quote remains context-only until lot quality and presentation can be matched",async()=>{
+test("market quote remains context-only until lot specification and quote mapping are independently verified",async()=>{
  const client=makeClient({marketQuote:{
   sourceCode:"SNIIM_QRO",sourceName:"Sistema Nacional de Información e Integración de Mercados",
   authority:"Secretaría de Economía",observedOn:"2026-12-01",marketCode:"QRO_ABASTO",
@@ -268,11 +268,13 @@ test("market quote remains context-only until lot quality and presentation can b
  assert.equal(result.marketReference.freshness,"aging");
  assert.equal(result.marketReference.comparability.productCode,"matched");
  assert.equal(result.marketReference.comparability.state,"matched");
- assert.equal(result.marketReference.comparability.qualityGrade,"unmatched");
- assert.equal(result.marketReference.comparability.presentation,"unmatched");
+ assert.equal(result.marketReference.comparability.lotSpecificationStatus,"missing");
+ assert.equal(result.marketReference.comparability.quoteMappingStatus,"missing");
+ assert.equal(result.marketReference.comparability.status,"lot_spec_missing");
+ assert.deepEqual(result.marketReference.comparability.matchedDimensions,[]);
  assert.equal(result.marketReference.comparability.farmGateEquivalent,false);
  assert.equal(result.marketReference.priceComparison,null);
- assert.match(result.marketReference.warning,/no tiene grado de calidad ni presentación comercial normalizados/);
+ assert.match(result.marketReference.warning,/no tiene una especificación comercial declarada/);
 });
 test("future-dated market observations are not treated as current references",async()=>{
  const client=makeClient({marketQuote:{

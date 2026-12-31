@@ -253,13 +253,13 @@ test("Agro B2B settlement is a protected append-only seller workflow",async()=>{
  assert.match(contract,/export function normalizeAgroSettlement/);assert.match(roles,/agro\.settlement\.manage/);
 });
 
-test("Agro market quotes stay context-only until quality and presentation are normalized",async()=>{
+test("Agro market quotes stay context-only until lot and quote specifications are independently verified",async()=>{
  const [engine,client]=await Promise.all([read("../src/agro-netback.mjs"),read("../src/client.mjs")]);
- assert.match(engine,/qualityGrade:"unmatched"/);
- assert.match(engine,/presentation:"unmatched"/);
+ assert.match(engine,/lotSpecificationStatus:lotSpec\?\.reviewDecision\?\?"missing"/);
+ assert.match(engine,/quoteMappingStatus:mapping\?\.mappingStatus\?\?"missing"/);
  assert.match(engine,/priceComparison:null/);assert.match(engine,/nodaltra_agro_ref_market_quote_spec_mappings/);
  assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
- assert.match(client,/No se calcula una brecha ni una recomendación/);
+ assert.match(client,/no se ha demostrado equivalencia comercial/);
 });
 
 test("Agro commercial specifications are versioned, reviewed independently and gate B2B matches",async()=>{
@@ -297,7 +297,7 @@ test("Agro commercial specification workspace supports declaration and independe
  assert.match(client,/agro-product-specs/);
  assert.match(client,/agro-commercial-spec-form/);
  assert.match(client,/agro-commercial-spec-review-form/);
- assert.match(client,/La persona declarante no puede aprobarla/);
+ assert.match(client,/La persona declarante no puede aprobar su propia especificación/);
 });
 
 test("product-spec workspace uses its own lot permission and supports independent source-quote mapping",async()=>{
