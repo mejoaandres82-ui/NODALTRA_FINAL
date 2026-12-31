@@ -274,6 +274,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(specProjection.rows[0].anon_execute,true);
     assert.equal(specProjection.rows[0].authenticated_execute,true);
     assert.equal(specProjection.rows[0].app_execute,true);
+     const projectionExecution=await admin.query("SELECT count(*)::integer AS rows FROM public.nodaltra_agro_public_lot_spec_evidence_read()");
+     assert.equal(projectionExecution.rowCount,1,"public specification projection SQL executes, including schema metadata joins");
+
     const specColumns=await admin.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_lot_spec_evidence'");
     const exposedSpecColumns=specColumns.rows.map(row=>row.column_name);
     for(const privateColumn of ['tenant_id','location_id','production_lot_id','seller_tenant_id','seller_location_id','actor_id','evidence_reference'])assert.equal(exposedSpecColumns.includes(privateColumn),false,'public lot specification projection must not expose '+privateColumn);

@@ -440,8 +440,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $funct
     JOIN public.nodaltra_agro_lots l
       ON l.tenant_id=o.seller_tenant_id AND l.location_id=o.seller_location_id AND l.production_lot_id=o.production_lot_id
     JOIN LATERAL (
-      SELECT x.snapshot_id,x.schema_code,x.schema_version,x.specification
+      SELECT x.snapshot_id,x.schema_code,x.schema_version,x.specification,ps.product_category,ps.product_code,ps.schema_name
         FROM public.nodaltra_agro_lot_spec_snapshots x
+        JOIN public.nodaltra_agro_ref_product_spec_schemas ps
+          ON ps.schema_code=x.schema_code AND ps.schema_version=x.schema_version
        WHERE x.tenant_id=o.seller_tenant_id AND x.location_id=o.seller_location_id
          AND x.production_lot_id=o.production_lot_id
        ORDER BY x.revision DESC,x.created_at DESC LIMIT 1
