@@ -493,6 +493,7 @@ AS $function$
 DECLARE
   lot_row public.nodaltra_agro_input_lots%ROWTYPE;
   previous_status text;
+  previous_occurred_at timestamptz;
   allowed boolean:=false;
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
@@ -515,7 +516,7 @@ BEGIN
     RAISE EXCEPTION 'Agro input lot does not exist in this location' USING ERRCODE='23503';
   END IF;
 
-  SELECT status INTO previous_status
+  SELECT status,occurred_at INTO previous_status,previous_occurred_at
     FROM public.nodaltra_agro_input_lot_status_events
    WHERE tenant_id=NEW.tenant_id
      AND location_id=NEW.location_id
@@ -523,6 +524,12 @@ BEGIN
    ORDER BY occurred_at DESC,status_event_id DESC
    LIMIT 1;
   previous_status:=COALESCE(previous_status,lot_row.initial_status);
+  IF NEW.occurred_at>now()+interval '5 minutes' THEN
+    RAISE EXCEPTION 'Agro input status event cannot be future dated' USING ERRCODE='23514';
+  END IF;
+  IF previous_occurred_at IS NOT NULL AND NEW.occurred_at<previous_occurred_at THEN
+    RAISE EXCEPTION 'Agro input status events must be chronological' USING ERRCODE='23514';
+  END IF;
 
   allowed:=CASE previous_status
     WHEN 'available' THEN NEW.status IN ('quarantined','blocked','recalled','disposed')
@@ -593,7 +600,7 @@ BEGIN
    WHERE tenant_id=NEW.tenant_id
      AND location_id=NEW.location_id
      AND input_item_id=lot_row.input_item_id;
-  IF NOT FOUND OR item_row.status<>'active' THEN
+  IF NOT FOUND OR (item_row.status<>'active' AND NEW.movement_type NOT IN ('reversal','waste')) THEN
     RAISE EXCEPTION 'Agro input item is inactive or missing' USING ERRCODE='23514';
   END IF;
 
@@ -636,6 +643,9 @@ BEGIN
     END IF;
     IF NEW.movement_type='waste' AND latest_status='disposed' THEN
       RAISE EXCEPTION 'Disposed input lot cannot receive another waste movement' USING ERRCODE='23514';
+    END IF;
+    IF NEW.movement_type='adjustment_in' AND latest_status IN ('recalled','disposed') THEN
+      RAISE EXCEPTION 'Recalled or disposed Agro input lot cannot be increased' USING ERRCODE='23514';
     END IF;
   END IF;
 
