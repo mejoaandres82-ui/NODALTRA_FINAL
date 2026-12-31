@@ -157,6 +157,7 @@ DECLARE
   expected_source_metric text[];
   inserted_count integer;
   system_actor constant uuid := '00000000-0000-4000-8000-000000000046';
+  expected_unit text;
 BEGIN
   IF p_tenant_id IS NULL OR p_location_id IS NULL OR p_baseline_id IS NULL
     OR p_baseline_version IS NULL OR p_source_ref IS NULL
@@ -164,6 +165,11 @@ BEGIN
     OR jsonb_typeof(p_observation) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid weather observation envelope' USING ERRCODE='22023';
   END IF;
+
+  -- Serialize against the exact same advisory key used by baseline version creation.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_tenant_id || ':' || p_location_id || ':' || p_baseline_id,0)
+  );
 
   SELECT * INTO current_baseline
   FROM public.nodaltra_operating_system_baselines b
@@ -268,21 +274,45 @@ BEGIN
   LOOP
     metric_id := metric_item->>'metricId';
     metric_classification := metric_item->>'classification';
+    expected_unit := CASE metric_id
+      WHEN 'maize_weather_tmax_c' THEN 'degC'
+      WHEN 'maize_weather_tmin_c' THEN 'degC'
+      WHEN 'maize_weather_dewpoint_c' THEN 'degC'
+      WHEN 'maize_weather_wind_10m_mps' THEN 'm/s'
+      WHEN 'maize_weather_solar_radiation_kwh_m2_day' THEN 'kWh/m2/day'
+      WHEN 'maize_reference_et0_mm_day' THEN 'mm/day'
+      WHEN 'weather_forecast_air_temperature_c' THEN 'degC'
+      WHEN 'weather_forecast_relative_humidity_pct' THEN '%'
+      WHEN 'weather_forecast_wind_speed_mps' THEN 'm/s'
+      WHEN 'weather_forecast_precipitation_next_1h_mm' THEN 'mm'
+      WHEN 'weather_forecast_precipitation_probability_next_1h_pct' THEN '%'
+      ELSE NULL
+    END;
     IF NOT (metric_id=ANY(expected_source_metric))
-      OR metric_item->>'unit' IS NULL
-      OR metric_item->>'observedAt' IS NULL
+      OR expected_unit IS NULL
+      OR metric_item->>'unit' IS DISTINCT FROM expected_unit
+      OR jsonb_typeof(metric_item->'value') IS DISTINCT FROM 'number'
+      OR metric_item->>'observedAt' IS DISTINCT FROM p_observation->>'observedAt'
       OR jsonb_typeof(metric_item->'evidenceRefs') IS DISTINCT FROM 'array'
       OR jsonb_array_length(metric_item->'evidenceRefs')=0
+      OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('source:' || p_source_ref))
+      OR NOT (metric_item->'evidenceRefs' @> jsonb_build_array('weather_site:' || site->>'siteId'))
       OR (p_source_ref='nasa_power_daily' AND (
         metric_classification NOT IN ('modelled','derived')
         OR metric_id='maize_reference_et0_mm_day' AND metric_classification<>'derived'
         OR metric_id<>'maize_reference_et0_mm_day' AND metric_classification<>'modelled'
       ))
       OR (p_source_ref='met_norway_locationforecast' AND metric_classification<>'forecast') THEN
-      RAISE EXCEPTION 'Weather metric is outside the provider allowlist or temporal classification'
+      RAISE EXCEPTION 'Weather metric is outside the provider value, unit, source or temporal allowlist'
         USING ERRCODE='22023';
     END IF;
   END LOOP;
+
+  IF (SELECT count(*) FROM jsonb_array_elements(p_observation->'metrics'))
+    <> (SELECT count(DISTINCT value->>'metricId') FROM jsonb_array_elements(p_observation->'metrics')) THEN
+    RAISE EXCEPTION 'Duplicate weather metric IDs are not permitted'
+      USING ERRCODE='22023';
+  END IF;
 
   INSERT INTO public.nodaltra_operational_monitoring_observations (
     tenant_id,location_id,observation_id,baseline_id,baseline_version,
