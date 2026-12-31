@@ -477,14 +477,30 @@ AS $function$
 DECLARE
   source_receipt uuid;
   source_line uuid;
+  source_tenant text;
+  source_location text;
 BEGIN
+  IF TG_OP='DELETE' THEN
+    source_receipt:=OLD.receipt_id;
+    source_tenant:=OLD.tenant_id;
+    source_location:=OLD.location_id;
+    IF TG_TABLE_NAME='nodaltra_goods_receipt_lines' THEN
+      source_line:=OLD.receipt_line_id;
+    END IF;
+  ELSE
+    source_receipt:=NEW.receipt_id;
+    source_tenant:=NEW.tenant_id;
+    source_location:=NEW.location_id;
+    IF TG_TABLE_NAME='nodaltra_goods_receipt_lines' THEN
+      source_line:=NEW.receipt_line_id;
+    END IF;
+  END IF;
+
   IF TG_TABLE_NAME='nodaltra_goods_receipt_lines' THEN
-    source_receipt:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_id ELSE NEW.receipt_id END;
-    source_line:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_line_id ELSE NEW.receipt_line_id END;
     IF EXISTS (
       SELECT 1 FROM public.nodaltra_agro_input_lots
-       WHERE tenant_id=COALESCE(NEW.tenant_id,OLD.tenant_id)
-         AND location_id=COALESCE(NEW.location_id,OLD.location_id)
+       WHERE tenant_id=source_tenant
+         AND location_id=source_location
          AND receipt_id=source_receipt
          AND receipt_line_id=source_line
     ) THEN
@@ -492,11 +508,10 @@ BEGIN
         USING ERRCODE='55000';
     END IF;
   ELSIF TG_TABLE_NAME='nodaltra_goods_receipts' THEN
-    source_receipt:=CASE WHEN TG_OP='DELETE' THEN OLD.receipt_id ELSE NEW.receipt_id END;
     IF EXISTS (
       SELECT 1 FROM public.nodaltra_agro_input_lots
-       WHERE tenant_id=COALESCE(NEW.tenant_id,OLD.tenant_id)
-         AND location_id=COALESCE(NEW.location_id,OLD.location_id)
+       WHERE tenant_id=source_tenant
+         AND location_id=source_location
          AND receipt_id=source_receipt
     ) THEN
       RAISE EXCEPTION 'Agro input receipt document is immutable after lot creation'
@@ -523,15 +538,27 @@ SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $function$
 BEGIN
+  IF TG_OP='DELETE' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=OLD.tenant_id
+         AND location_id=OLD.location_id
+         AND purchase_order_id=OLD.purchase_order_id
+         AND purchase_order_line_id=OLD.line_id
+    ) THEN
+      RAISE EXCEPTION 'Agro purchase line is immutable after receipt lot creation'
+        USING ERRCODE='55000';
+    END IF;
+    RETURN OLD;
+  END IF;
   IF EXISTS (
     SELECT 1 FROM public.nodaltra_agro_input_lots
      WHERE tenant_id=OLD.tenant_id
        AND location_id=OLD.location_id
        AND purchase_order_id=OLD.purchase_order_id
        AND purchase_order_line_id=OLD.line_id
-  ) THEN
-    IF TG_OP='DELETE'
-       OR NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
+  ) AND (
+       NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
        OR NEW.line_id IS DISTINCT FROM OLD.line_id
        OR NEW.supplier_item_id IS DISTINCT FROM OLD.supplier_item_id
        OR NEW.sku_snapshot IS DISTINCT FROM OLD.sku_snapshot
@@ -544,12 +571,11 @@ BEGIN
        OR NEW.line_total_minor IS DISTINCT FROM OLD.line_total_minor
        OR NEW.agro_input_item_id IS DISTINCT FROM OLD.agro_input_item_id
        OR NEW.agro_input_quantity_per_purchase_unit IS DISTINCT FROM OLD.agro_input_quantity_per_purchase_unit
-       OR NEW.agro_input_base_unit_snapshot IS DISTINCT FROM OLD.agro_input_base_unit_snapshot THEN
-      RAISE EXCEPTION 'Agro purchase line valuation and unit snapshot are immutable after receipt lot creation'
-        USING ERRCODE='55000';
-    END IF;
+       OR NEW.agro_input_base_unit_snapshot IS DISTINCT FROM OLD.agro_input_base_unit_snapshot
+  ) THEN
+    RAISE EXCEPTION 'Agro purchase line valuation and unit snapshot are immutable after receipt lot creation'
+      USING ERRCODE='55000';
   END IF;
-  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
 $function$;
@@ -565,21 +591,31 @@ SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $function$
 BEGIN
+  IF TG_OP='DELETE' THEN
+    IF EXISTS (
+      SELECT 1 FROM public.nodaltra_agro_input_lots
+       WHERE tenant_id=OLD.tenant_id
+         AND location_id=OLD.location_id
+         AND purchase_order_id=OLD.purchase_order_id
+    ) THEN
+      RAISE EXCEPTION 'Agro purchase order is immutable after input lot receipt'
+        USING ERRCODE='55000';
+    END IF;
+    RETURN OLD;
+  END IF;
   IF EXISTS (
     SELECT 1 FROM public.nodaltra_agro_input_lots
      WHERE tenant_id=OLD.tenant_id
        AND location_id=OLD.location_id
        AND purchase_order_id=OLD.purchase_order_id
   ) AND (
-    TG_OP='DELETE'
-    OR NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
+    NEW.purchase_order_id IS DISTINCT FROM OLD.purchase_order_id
     OR NEW.supplier_id IS DISTINCT FROM OLD.supplier_id
     OR NEW.currency IS DISTINCT FROM OLD.currency
   ) THEN
     RAISE EXCEPTION 'Agro purchase supplier and currency are immutable after input lot receipt'
       USING ERRCODE='55000';
   END IF;
-  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
 $function$;
