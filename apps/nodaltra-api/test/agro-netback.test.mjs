@@ -32,7 +32,7 @@ function attestation(overrides={}) {
     ,...overrides
   };
 }
-function makeClient({coverageStatus="complete",sales=true,settlement=true,marketQuote=null}={}) {
+function makeClient({coverageStatus="complete",sales=true,settlement=true,marketQuote=null,lotSpec=null,quoteMapping=null,specSchema=null,specDimensions=[]}={}) {
   const calls=[];
   return {
     calls,
@@ -75,6 +75,18 @@ function makeClient({coverageStatus="complete",sales=true,settlement=true,market
       }
       if(sql.includes("FROM public.nodaltra_agro_fulfillments WHERE")) {
         return sales?{rowCount:1,rows:[{fulfillmentId:"77777777-7777-4777-8777-777777777777",productionLotId:lotId,quantity:"90.000000",quantityUnit:"kg",status:"delivered"}]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_lot_spec_snapshots")) {
+        return lotSpec?{rowCount:1,rows:[lotSpec]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_ref_market_quote_spec_mappings")) {
+        return quoteMapping?{rowCount:1,rows:[quoteMapping]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_ref_product_spec_schemas")) {
+        return specSchema?{rowCount:1,rows:[specSchema]}:{rowCount:0,rows:[]};
+      }
+      if(sql.includes("FROM public.nodaltra_agro_ref_product_spec_dimensions d")) {
+        return {rowCount:specDimensions.length,rows:specDimensions};
       }
       if(sql.includes("FROM public.nodaltra_payment_records p")) {
         return {rowCount:1,rows:[{
@@ -276,4 +288,77 @@ test("future-dated market observations are not treated as current references",as
  assert.equal(result.marketReference.freshness,"invalid_future_date");
  assert.equal(result.marketReference.priceComparison,null);
  assert.match(result.marketReference.warning,/posterior a la fecha de evaluación/);
+});
+
+const commercialSchemaCode="agro.crop.tomate_saladette";
+const commercialSpecification={
+ schemaCode:commercialSchemaCode,
+ schemaVersion:1,
+ dimensions:{
+  quality_grade_code:{schemeCode:"MEX_SAGARPA_GRADE_V1",code:"PRIMERA"},
+  variety_code:{schemeCode:"NODALTRA_CULTIVAR_V1",code:"SALADette".toUpperCase()},
+  presentation_code:{code:"BOX"},
+  net_content:{value:"30",unit:"kg"},
+  condition_code:{code:"AMBIENT"},
+  delivery_basis_code:{code:"FARM_GATE"}
+ }
+};
+const commercialSpecSchemaRow={
+ schemaCode:commercialSchemaCode,schemaVersion:1,productCategory:"crop",productCode:"TOM-SAL",
+ schemaName:"Tomate saladette v1",schemaStatus:"active"
+};
+const commercialSpecDimensions=[
+ {dimensionCode:"quality_grade_code",displayName:"Grado",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]},
+ {dimensionCode:"variety_code",displayName:"Variedad",valueMode:"schemed",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[]},
+ {dimensionCode:"presentation_code",displayName:"Presentación",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"BOX",valueNamespace:"NODALTRA",displayLabel:"Caja"}]},
+ {dimensionCode:"net_content",displayName:"Contenido neto",valueMode:"numeric",unitCode:"kg",comparisonRule:"numeric_tolerance",requiredForComparability:true,tolerance:"0.01",minimumValue:"0.000001",maximumValue:"100000",values:[]},
+ {dimensionCode:"condition_code",displayName:"Conservación",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"AMBIENT",valueNamespace:"NODALTRA",displayLabel:"Ambiente"}]},
+ {dimensionCode:"delivery_basis_code",displayName:"Condición de entrega",valueMode:"controlled",unitCode:null,comparisonRule:"exact",requiredForComparability:true,tolerance:"0",minimumValue:null,maximumValue:null,values:[{valueCode:"FARM_GATE",valueNamespace:"NODALTRA",displayLabel:"En origen"}]}
+];
+test("market reference becomes comparable only with independently verified lot spec and quote mapping",async()=>{
+ const client=makeClient({
+  marketQuote:{
+   quoteId:"88888888-8888-4888-8888-888888888888",
+   sourceCode:"SNIIM_QRO",sourceName:"Sistema Nacional de Información e Integración de Mercados",
+   authority:"Secretaría de Economía",observedOn:"2026-12-20",marketCode:"QRO_ABASTO",
+   marketName:"Mercado de Abasto de Querétaro",origin:"Nacional",qualityGrade:"Primera",
+   presentation:"Caja 30 kg",normalizedMinPerKg:"18.000000",normalizedMaxPerKg:"24.000000",
+   normalizedModePerKg:"21.000000",currency:"MXN",normalizationMethod:"declared net content",
+   sourceUrl:"https://example.invalid/source",notes:"Referencia de prueba"
+  },
+  lotSpec:{
+   snapshotId:"66666666-6666-4666-8666-666666666666",
+   schemaCode:commercialSchemaCode,schemaVersion:1,specification:commercialSpecification,
+   revision:1,reviewDecision:"verified",reviewedAt:"2026-12-21T12:00:00.000Z"
+  },
+  quoteMapping:{
+   mappingStatus:"verified",
+   normalizedSpecification:{...commercialSpecification,dimensions:{...commercialSpecification.dimensions,net_content:{value:"30.005",unit:"kg"}}},
+   mappingMethod:"source_document",mappingEvidenceReference:"SNIIM-QRO-RAW-2026-12",
+   revision:2,mappedAt:"2026-12-21T10:00:00.000Z",reviewedAt:"2026-12-21T12:00:00.000Z"
+  },
+  specSchema:commercialSpecSchemaRow,
+  specDimensions:commercialSpecDimensions
+ });
+ const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
+ assert.equal(result.marketReference.status,"comparable");
+ assert.equal(result.marketReference.comparability.status,"compatible");
+ assert.equal(result.marketReference.comparability.lotSpecificationStatus,"verified");
+ assert.equal(result.marketReference.comparability.quoteMappingStatus,"verified");
+ assert.deepEqual(result.marketReference.comparability.missingDimensions,[]);
+ assert.deepEqual(result.marketReference.comparability.mismatchedDimensions,[]);
+ assert.equal(result.marketReference.useAsFarmGatePrice,false);
+ assert.equal(result.marketReference.priceComparison,null);
+});
+test("market reference stays context-only when source mapping is pending review",async()=>{
+ const client=makeClient({
+  marketQuote:{quoteId:"88888888-8888-4888-8888-888888888888",sourceCode:"SNIIM_QRO",sourceName:"SNIIM",observedOn:"2026-12-20",marketCode:"QRO",marketName:"Mercado de Abasto",origin:"Nacional",qualityGrade:"Primera",presentation:"Caja",normalizedMinPerKg:"18",normalizedMaxPerKg:"24",normalizedModePerKg:"21",currency:"MXN"},
+  lotSpec:{snapshotId:"66666666-6666-4666-8666-666666666666",schemaCode:commercialSchemaCode,schemaVersion:1,specification:commercialSpecification,revision:1,reviewDecision:"verified"},
+  quoteMapping:{mappingStatus:"pending_review",normalizedSpecification:commercialSpecification},
+  specSchema:commercialSpecSchemaRow,specDimensions:commercialSpecDimensions
+ });
+ const result=await readAgroLotNetback(client,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,now:new Date("2026-12-30T18:00:00.000Z")});
+ assert.equal(result.marketReference.status,"context_only");
+ assert.equal(result.marketReference.comparability.status,"quote_mapping_unverified");
+ assert.equal(result.marketReference.priceComparison,null);
 });
