@@ -142,3 +142,14 @@ La consulta muestra origen, presentación/calidad disponible, fecha, fuente y et
 - Asignación automática de costos padre mediante proxies o promedios no observados.
 - Deducciones por línea de liquidación B2B, cálculo netback final, CFDI/SAT, contabilidad certificada o política NIF/IFRS.
 - Conversión FX, conversión dimensional o datos faltantes inferidos.
+
+ 
+## Addendum — liquidación B2B y netback neto por entrega
+
+La liquidación separa cuatro conceptos: valor contractual bruto, deducciones documentadas, neto pagadero y efectivo neto recibido. Cada declaración inmutable del vendedor se desglosa por entrega confirmada y lote de producción.
+
+PostgreSQL calcula el neto pagadero como bruto menos descuentos, devoluciones, bonificaciones, retenciones, impuestos retenidos, penalizaciones, comisiones, flete y otras deducciones. Los importes se guardan como unidades monetarias menores enteras. La suma del bruto debe coincidir con el total de la única línea contractual y la cantidad liquidada debe cubrir todas las entregas; una constraint trigger diferida rechaza cualquier declaración incompleta.
+
+El netback neto por unidad procede del neto pagadero dividido entre la cantidad efectivamente entregada y liquidada. El efectivo neto por unidad solo aparece cuando todos los pagos por cobrar están liquidados, cada uno tiene conciliación `matched` en un lote `reconciled`, y la suma coincide exactamente con el neto pagadero. La emisión de un estado de cuenta no se trata como dinero cobrado.
+
+**Límites v1:** pedido de una sola línea, entrega completa, una moneda y un lote de producción; una declaración por pedido. No admite pedidos multilínea, liquidación parcial, notas de crédito/débito correctivas ni distribución automática entre lotes. Las correcciones requerirán otro flujo append-only. La referencia de evidencia es interna: no valida CFDI, SAT, tasas fiscales ni autenticidad externa del estado de cuenta.

@@ -243,3 +243,10 @@ test("lot netback and full-cost attestation APIs use manager-only permissions an
  assert.match(client,/agro-netback-select-form/);
  assert.match(client,/Guardar declaración append-only/);
 });
+
+test("Agro B2B settlement is a protected append-only seller workflow",async()=>{
+ const [router,engine,contract,roles]=await Promise.all([read("../src/agro-network.mjs"),read("../src/agro-netback.mjs"),read("../src/agro-settlements.mjs"),read("../src/role-templates.mjs")]);
+ assert.match(router,/api\.post\("\/settlements"/);assert.match(router,/agro\.settlement\.manage/);assert.match(router,/normalizeAgroSettlement/);
+ assert.match(engine,/nodaltra_agro_b2b_settlements/);assert.match(engine,/netSettlementPerDeliveredUnit/);
+ assert.match(contract,/export function normalizeAgroSettlement/);assert.match(roles,/agro\.settlement\.manage/);
+});

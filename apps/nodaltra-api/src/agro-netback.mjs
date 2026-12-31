@@ -138,24 +138,40 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     [tenantId,locationId,productionLotId]
   );
   for(const order of salesResult.rows) {
+    const fulfillmentResult=await client.query(
+      "SELECT fulfillment_id AS \"fulfillmentId\",production_lot_id AS \"productionLotId\",quantity::text AS quantity,quantity_unit AS \"quantityUnit\",status FROM public.nodaltra_agro_fulfillments WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND order_id=$3 ORDER BY created_at,fulfillment_id",
+      [tenantId,locationId,order.orderId]
+    );
+    const settlementResult=await client.query(
+      "SELECT h.settlement_id AS \"settlementId\",h.statement_reference AS \"statementReference\",h.issued_on AS \"issuedOn\",h.currency,h.production_lot_id AS \"productionLotId\",h.expected_fulfillment_count AS \"expectedFulfillmentCount\",h.expected_quantity::text AS \"expectedQuantity\",h.expected_gross_minor::text AS \"expectedGrossMinor\",count(l.line_id)::integer AS \"lineCount\",COALESCE(sum(l.quantity_settled),0)::text AS \"settledQuantity\",COALESCE(sum(l.gross_amount_minor),0)::text AS \"grossAmountMinor\",COALESCE(sum(l.discount_minor),0)::text AS \"discountMinor\",COALESCE(sum(l.returns_minor),0)::text AS \"returnsMinor\",COALESCE(sum(l.rebate_minor),0)::text AS \"rebateMinor\",COALESCE(sum(l.withholding_minor),0)::text AS \"withholdingMinor\",COALESCE(sum(l.tax_withheld_minor),0)::text AS \"taxWithheldMinor\",COALESCE(sum(l.penalty_minor),0)::text AS \"penaltyMinor\",COALESCE(sum(l.commission_minor),0)::text AS \"commissionMinor\",COALESCE(sum(l.freight_minor),0)::text AS \"freightMinor\",COALESCE(sum(l.other_deduction_minor),0)::text AS \"otherDeductionMinor\",COALESCE(sum(l.net_payable_minor),0)::text AS \"netPayableMinor\",COALESCE(jsonb_agg(jsonb_build_object('fulfillmentId',l.fulfillment_id,'productionLotId',l.production_lot_id,'quantity',l.quantity_settled::text,'quantityUnit',l.quantity_unit,'grossAmountMinor',l.gross_amount_minor::text,'discountMinor',l.discount_minor::text,'returnsMinor',l.returns_minor::text,'rebateMinor',l.rebate_minor::text,'withholdingMinor',l.withholding_minor::text,'taxWithheldMinor',l.tax_withheld_minor::text,'penaltyMinor',l.penalty_minor::text,'commissionMinor',l.commission_minor::text,'freightMinor',l.freight_minor::text,'otherDeductionMinor',l.other_deduction_minor::text,'netPayableMinor',l.net_payable_minor::text) ORDER BY l.fulfillment_id) FILTER(WHERE l.line_id IS NOT NULL),'[]'::jsonb) AS lines FROM public.nodaltra_agro_b2b_settlements h LEFT JOIN public.nodaltra_agro_b2b_settlement_lines l ON l.tenant_id=h.tenant_id AND l.location_id=h.location_id AND l.settlement_id=h.settlement_id WHERE h.tenant_id=$1 AND h.location_id=$2 AND h.order_id=$3 AND h.production_lot_id=$4 GROUP BY h.settlement_id,h.statement_reference,h.issued_on,h.currency,h.production_lot_id,h.expected_fulfillment_count,h.expected_quantity,h.expected_gross_minor",
+      [tenantId,locationId,order.orderId,productionLotId]
+    );
+    const statement=settlementResult.rows[0]??null;
+    const settlementComplete=Boolean(statement&&Number(statement.lineCount)===Number(statement.expectedFulfillmentCount)&&scaled(statement.settledQuantity)===scaled(statement.expectedQuantity)&&BigInt(statement.grossAmountMinor)===BigInt(statement.expectedGrossMinor));
+    const settlement=statement?{
+      settlementId:statement.settlementId,statementReference:statement.statementReference,issuedOn:statement.issuedOn,
+      currency:statement.currency,productionLotId:statement.productionLotId,expectedFulfillmentCount:statement.expectedFulfillmentCount,
+      grossAmountMinor:statement.grossAmountMinor,
+      totalDeductionsMinor:String(BigInt(statement.discountMinor)+BigInt(statement.returnsMinor)+BigInt(statement.rebateMinor)+BigInt(statement.withholdingMinor)+BigInt(statement.taxWithheldMinor)+BigInt(statement.penaltyMinor)+BigInt(statement.commissionMinor)+BigInt(statement.freightMinor)+BigInt(statement.otherDeductionMinor)),
+      deductions:{discountMinor:statement.discountMinor,returnsMinor:statement.returnsMinor,rebateMinor:statement.rebateMinor,withholdingMinor:statement.withholdingMinor,taxWithheldMinor:statement.taxWithheldMinor,penaltyMinor:statement.penaltyMinor,commissionMinor:statement.commissionMinor,freightMinor:statement.freightMinor,otherDeductionMinor:statement.otherDeductionMinor},
+      netPayableMinor:statement.netPayableMinor,lines:statement.lines,complete:settlementComplete
+    }:null;
     const payment=await client.query(
       "SELECT count(*)::integer AS \"paymentCount\",count(*) FILTER (WHERE p.status='settled')::integer AS \"settledPaymentCount\",count(*) FILTER (WHERE p.status='settled' AND EXISTS (SELECT 1 FROM public.nodaltra_reconciliation_lines rl JOIN public.nodaltra_reconciliation_batches rb ON rb.tenant_id=rl.tenant_id AND rb.location_id=rl.location_id AND rb.batch_id=rl.batch_id WHERE rl.tenant_id=p.tenant_id AND rl.location_id=p.location_id AND rl.payment_id=p.payment_id AND rl.match_status='matched' AND rb.status='reconciled' AND rb.currency=p.currency AND rl.currency=p.currency AND rl.statement_amount_minor=p.amount_minor AND rl.payment_amount_minor=p.amount_minor))::integer AS \"matchedSettledPaymentCount\",COALESCE(sum(p.amount_minor) FILTER (WHERE p.status='settled'),0)::text AS \"settledAmountMinor\",COALESCE(sum(p.amount_minor) FILTER (WHERE p.status='settled' AND EXISTS (SELECT 1 FROM public.nodaltra_reconciliation_lines rl JOIN public.nodaltra_reconciliation_batches rb ON rb.tenant_id=rl.tenant_id AND rb.location_id=rl.location_id AND rb.batch_id=rl.batch_id WHERE rl.tenant_id=p.tenant_id AND rl.location_id=p.location_id AND rl.payment_id=p.payment_id AND rl.match_status='matched' AND rb.status='reconciled' AND rb.currency=p.currency AND rl.currency=p.currency AND rl.statement_amount_minor=p.amount_minor AND rl.payment_amount_minor=p.amount_minor)),0)::text AS \"reconciledAmountMinor\" FROM public.nodaltra_payment_records p WHERE p.tenant_id=$1 AND p.location_id=$2 AND p.direction='receivable' AND p.source_type='b2b_order' AND p.source_id=$3::uuid",
       [tenantId,locationId,order.orderId]
     );
     const p=payment.rows[0];
-    const fullDelivery=order.orderLineCount===1&&order.orderUnit===lot.quantityUnit&&
-      scaled(order.deliveredQuantity)===scaled(order.orderedQuantity)&&["delivered","completed"].includes(order.orderStatus);
-    const fullyReconciled=Number(p.paymentCount)>0&&p.paymentCount===p.settledPaymentCount&&
-      p.paymentCount===p.matchedSettledPaymentCount&&BigInt(p.reconciledAmountMinor)===BigInt(order.contractTotalMinor);
-    const cashPrice=fullDelivery&&fullyReconciled?unitMajorPrice(p.reconciledAmountMinor,order.deliveredQuantity):null;
+    const fullDelivery=order.orderLineCount===1&&order.orderUnit===lot.quantityUnit&&scaled(order.deliveredQuantity)===scaled(order.orderedQuantity)&&fulfillmentResult.rows.length===Number(order.fulfillmentCount)&&fulfillmentResult.rows.length>0&&fulfillmentResult.rows.every(row=>row.status==="delivered"&&row.quantityUnit===lot.quantityUnit&&row.productionLotId===productionLotId);
+    const fullyReconciled=Boolean(fullDelivery&&settlementComplete&&Number(p.paymentCount)>0&&p.paymentCount===p.settledPaymentCount&&p.paymentCount===p.matchedSettledPaymentCount&&BigInt(p.reconciledAmountMinor)===BigInt(statement.netPayableMinor));
+    const cashPrice=fullyReconciled?unitMajorPrice(p.reconciledAmountMinor,order.deliveredQuantity):null;
+    const netSettlementPrice=fullDelivery&&settlementComplete?unitMajorPrice(statement.netPayableMinor,statement.settledQuantity):null;
     output.realizedSales.push({
-      orderId:order.orderId,orderStatus:order.orderStatus,orderedQuantity:order.orderedQuantity,
-      deliveredQuantity:order.deliveredQuantity,quantityUnit:order.orderUnit,
-      contractTotalMinor:order.contractTotalMinor,currency:order.currency,
-      settledAmountMinor:p.settledAmountMinor,reconciledAmountMinor:p.reconciledAmountMinor,
-      fullyDelivered:fullDelivery,fullySettledAndReconciled:fullyReconciled,
-      cashReceivedPerDeliveredUnit:cashPrice,
-      readiness:!fullDelivery?"delivery_incomplete":!fullyReconciled?"settlement_not_fully_reconciled":"verified_cash_realization"
+      orderId:order.orderId,orderStatus:order.orderStatus,orderedQuantity:order.orderedQuantity,deliveredQuantity:order.deliveredQuantity,
+      quantityUnit:order.orderUnit,contractTotalMinor:order.contractTotalMinor,currency:order.currency,
+      settledAmountMinor:p.settledAmountMinor,reconciledAmountMinor:p.reconciledAmountMinor,fullyDelivered:fullDelivery,
+      fullySettledAndReconciled:fullyReconciled,settlement,settlementStatus:!settlement?"missing":!settlementComplete?"incomplete":"complete",
+      netSettlementPerDeliveredUnit:netSettlementPrice,cashReceivedPerDeliveredUnit:cashPrice,fulfillments:fulfillmentResult.rows,
+      readiness:!fullDelivery?"delivery_incomplete":!settlement?"settlement_statement_missing":!settlementComplete?"settlement_incomplete":!fullyReconciled?"settlement_not_fully_reconciled":"verified_net_settlement"
     });
   }
 

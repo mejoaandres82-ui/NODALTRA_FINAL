@@ -766,6 +766,8 @@ api.post("/settlements",async ctx=>{
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_b2b_settlement_idempotency:'||$1||':'||$2||':'||$3,0))",[a.tenantId,a.locationId,normalized.idempotencyKey]);
   const prior=await c.query("SELECT settlement_id AS \"settlementId\",request_sha256 AS \"requestSha256\" FROM public.nodaltra_agro_b2b_settlements WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",[a.tenantId,a.locationId,normalized.idempotencyKey]);
   if(prior.rowCount){if(prior.rows[0].requestSha256!==requestHash)fail("IDEMPOTENCY_CONFLICT","La clave ya se utilizó con otra liquidación.",409);return{settlementId:prior.rows[0].settlementId,replayed:true};}
+  const existingOrderSettlement=await c.query("SELECT settlement_id FROM public.nodaltra_agro_b2b_settlements WHERE tenant_id=$1 AND location_id=$2 AND order_id=$3",[a.tenantId,a.locationId,normalized.orderId]);
+  if(existingOrderSettlement.rowCount)fail("SETTLEMENT_ALREADY_EXISTS","Este pedido ya tiene una declaración de liquidación inmutable.",409);
   const or=await c.query("SELECT buyer_tenant_id AS \"buyerTenantId\",buyer_location_id AS \"buyerLocationId\",order_id AS \"orderId\",status,total_minor::text AS \"totalMinor\",currency FROM public.nodaltra_b2b_orders WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND order_id=$3 FOR UPDATE",[a.tenantId,a.locationId,normalized.orderId]);
   if(!or.rowCount)fail("B2B_ORDER_NOT_FOUND","Pedido B2B no encontrado para esta sucursal.",404);
   const order=or.rows[0];if(!["delivered","completed"].includes(order.status))fail("ORDER_NOT_FULLY_DELIVERED","La liquidación exige que el pedido esté entregado por completo.",409);
