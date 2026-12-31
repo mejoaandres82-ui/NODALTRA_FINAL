@@ -15,7 +15,7 @@ const keyFor=(prefix,...parts)=>prefix+":"+hash(parts.join(":")).slice(0,40);
 const text=(v,n,max,{optional=false}={})=>{if(optional&&(v==null||v===""))return null;if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_"+n.toUpperCase().replace(/[^A-Z0-9]+/g,"_"),n+" no válido.");return v.trim();};
 const dec=(v,n)=>{const x=typeof v==="number"&&Number.isFinite(v)?String(v):v;if(typeof x!=="string"||!DECIMAL.test(x)||Number(x)<=0)fail("INVALID_"+n.toUpperCase(),n+" debe ser decimal positivo de hasta seis posiciones.");return x;};
 const id=(v,n)=>{if(typeof v!=="string"||!UUID.test(v))fail("INVALID_"+n.toUpperCase(),"Identificador "+n+" no válido.");return v;};
-const stamp=(v)=>{const d=v==null?new Date():new Date(v);if(!Number.isFinite(d.getTime()))fail("INVALID_OCCURRED_AT","Fecha del movimiento no válida.");return d.toISOString();};
+const stamp=(v)=>{const d=v==null?new Date():new Date(v);if(!Number.isFinite(d.getTime()))fail("INVALID_OCCURRED_AT","Fecha del movimiento no válida.");if(d.getTime()>Date.now()+300000)fail("FUTURE_OCCURRED_AT","El evento no puede registrarse con fecha futura.");return d.toISOString();};
 const minor=(v,n,{zero=false}={})=>{if(!Number.isSafeInteger(v)||v<(zero?0:1))fail("INVALID_"+n.toUpperCase(),n+" debe ser entero en unidades menores.");return v;};
 const scaled=v=>{const [w,f=""]=String(v).split(".");return BigInt(w)*1000000n+BigInt((f+"000000").slice(0,6));};
 const scaledText=v=>{const n=v<0n?-v:v,whole=n/1000000n,fraction=(n%1000000n).toString().padStart(6,"0").replace(/0+$/,"");return (v<0n?"-":"")+whole+(fraction?"."+fraction:"");};
