@@ -461,7 +461,7 @@ BEGIN
     ELSE interval '5 hours'
   END;
 
-  INSERT INTO public.nodaltra_weather_ingestion_checkpoints (
+  INSERT INTO public.nodaltra_weather_ingestion_checkpoints AS checkpoint (
     tenant_id,location_id,baseline_id,baseline_version,site_id,provider_id,
     last_attempt_at,next_allowed_at,last_outcome
   ) VALUES (
@@ -475,7 +475,7 @@ BEGIN
     next_allowed_at=clock_timestamp()+source_interval,
     last_outcome='started',
     updated_at=clock_timestamp()
-  WHERE public.nodaltra_weather_ingestion_checkpoints.next_allowed_at <= clock_timestamp()
+  WHERE checkpoint.next_allowed_at <= clock_timestamp()
   RETURNING 1 INTO reserved;
 
   RETURN FOUND;
