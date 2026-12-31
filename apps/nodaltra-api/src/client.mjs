@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],operatingBaselines:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -103,6 +103,7 @@ function renderShell(){
    ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
   ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
+  {label:"GOBERNANZA OPERATIVA",items:[...((state.scope?.permissions?.includes("operating_system.baseline.read")||state.scope?.permissions?.includes("operating_system.monitoring.read"))?[["operating-system","◎","Mi operación"]]:[])]},
   {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[])]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
@@ -111,6 +112,7 @@ function renderShell(){
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
  if(state.enabledModules.includes("agro_marketplace"))tabs.push(["agro-network","Red B2B"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
+ if(state.scope?.permissions?.includes("operating_system.baseline.read")||state.scope?.permissions?.includes("operating_system.monitoring.read"))tabs.push(["operating-system","Mi operación"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
  if(state.enabledModules.includes("procurement")&&state.scope?.permissions?.includes("procurement.read"))tabs.push(["procurement","Compras"]);
  if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&state.scope?.permissions?.includes("logistics.read"))tabs.push(["logistics","Logística"]);
@@ -501,12 +503,42 @@ async function loadAgroNetworkTab(page){
  $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
+async function loadOperatingSystemTab(page){
+ const permissions=state.scope?.permissions||[];
+ if(!permissions.includes("operating_system.baseline.read")&&!permissions.includes("operating_system.monitoring.read")){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Gobernanza operativa","Tu rol no tiene permiso para consultar los sistemas y procesos de esta organización.");
+  return;
+ }
+ const data=await api("/api/intelligence/operating-system/baselines");
+ const baselines=await Promise.all((data.baselines||[]).map(async baseline=>{
+  const path="/api/intelligence/operating-system/baselines/"+encodeURIComponent(baseline.baselineId);
+  const [observationData,readinessData]=await Promise.all([
+   api(path+"/observations"),
+   api(path+"/readiness")
+  ]);
+  return {baseline,observations:observationData.observations||[],readiness:readinessData.readiness||null};
+ }));
+ state.operatingBaselines=baselines;
+ const {renderOperatingSystemWorkspace}=await import("./operating-system-view.mjs");
+ page.innerHTML=renderOperatingSystemWorkspace({
+  baselines,
+  permissions,
+  canManage:permissions.includes("operating_system.baseline.manage"),
+  industryCode:state.businessProfile?.industryCode||"agriculture"
+ });
+ $("#updated-at").textContent="Gobernanza operativa · "+date(new Date().toISOString());
+}
+
 async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
  try{
-  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"){
+  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="operating-system"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
+   return;
+  }
+  if(state.tab==="operating-system"){
+   await loadOperatingSystemTab(page);
    return;
   }
   if(state.tab==="requests"){
@@ -756,6 +788,150 @@ async function logout(){
 }
 
 root.addEventListener("submit",async event=>{
+
+ if(event.target.id==="operating-baseline-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const n=key=>Number(values[key]);
+  const numericKeys=["systemInterval","baselineValue","targetValue","minimumObservationWindowDays","minimumObservationsPerCriticalPathway","freshnessSloMinutes","minimumDataCompletenessPercent","minimumSourceAvailabilityPercent"];
+  if(numericKeys.some(key=>!Number.isFinite(n(key)))){
+   toast("Revisa los valores numéricos del baseline.",true);return;
+  }
+  const systemId=String(values.systemId||"").trim().toLowerCase();
+  const activityCode=String(values.activityCode||"").trim().toLowerCase();
+  const dataClass=values.dataClass;
+  const baseline={
+   baselineId:String(values.baselineId||"").trim().toLowerCase(),
+   jurisdiction:{countryCode:"MX",stateCode:String(values.stateCode||"").trim().toUpperCase()||null,
+    municipalityCode:String(values.municipalityCode||"").trim()||null},
+   businessProfile:{
+    industryCode:String(values.industryCode||"").trim().toLowerCase(),
+    organizationType:values.organizationType,activityCodes:[activityCode]
+   },
+   systems:[{
+    systemId,systemType:values.systemType,displayName:String(values.systemName||"").trim(),
+    ownerRole:String(values.ownerRole||"").trim().toLowerCase(),integrationMode:"manual_attestation",
+    accessMode:"read_only",credentialReference:null,sourceRefs:[],dataClasses:[dataClass],
+    criticality:values.systemCriticality,expectedIntervalMinutes:n("systemInterval"),connectionStatus:"owner_confirmed"
+   }],
+   pathways:[{
+    pathwayId:"primary_pathway",activityCode,displayName:String(values.pathwayName||"").trim(),
+    systemRefs:[systemId],participantRoles:[values.organizationType,"owner"],dataClasses:[dataClass],
+    criticality:values.metricCriticality,expectedIntervalMinutes:n("systemInterval"),
+    metrics:[{
+     metricId:"primary_metric",description:String(values.metricDescription||"").trim(),
+     unit:String(values.metricUnit||"").trim(),direction:values.metricDirection,
+     baselineValue:n("baselineValue"),targetValue:n("targetValue"),minimumValue:null,maximumValue:null,
+     criticality:values.metricCriticality,measurementMethod:String(values.measurementMethod||"").trim()
+    }],
+    controlPoints:[{
+     controlId:"primary_control",ownerRole:"owner",
+     requirement:String(values.controlRequirement||"").trim(),criticality:values.metricCriticality
+    }]
+   }],
+   monitoringPolicy:{
+    minimumObservationWindowDays:n("minimumObservationWindowDays"),
+    minimumObservationsPerCriticalPathway:n("minimumObservationsPerCriticalPathway"),
+    freshnessSloMinutes:n("freshnessSloMinutes"),
+    minimumDataCompletenessPercent:n("minimumDataCompletenessPercent"),
+    minimumSourceAvailabilityPercent:n("minimumSourceAvailabilityPercent"),
+    requireOwnerOutcomeReview:true
+   },
+   monitoringConsent:{purposeCodes:["operational_monitoring"]},
+   dataPolicy:{
+    permittedPurposes:["operational_monitoring"],permittedDataClasses:[dataClass],
+    retentionPolicyRef:String(values.retentionPolicyRef||"").trim().toLowerCase(),
+    modelTrainingAllowed:false,crossTenantSharingAllowed:false
+   }
+  };
+  try{
+   await api("/api/intelligence/operating-system/baselines",{method:"POST",body:JSON.stringify({expectedVersion:0,baseline})});
+   toast("Mapa guardado. El consentimiento sigue pendiente hasta la aprobación del propietario.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.matches(".os-approve-form")){
+  event.preventDefault();
+  const form=event.target,baselineId=form.dataset.osApprove,expectedVersion=Number(form.elements.expectedVersion.value);
+  try{
+   await api("/api/intelligence/operating-system/baselines/"+encodeURIComponent(baselineId)+"/approve",{
+    method:"POST",body:JSON.stringify({expectedVersion})
+   });
+   toast("Baseline aprobado. El monitoreo de solo lectura quedó autorizado para la finalidad declarada.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.matches(".os-observation-form")){
+  event.preventDefault();
+  const form=event.target,baselineId=form.dataset.osObservation;
+  const item=state.operatingBaselines.find(entry=>entry.baseline.baselineId===baselineId);
+  if(!item){toast("Actualiza el baseline antes de registrar evidencia.",true);return;}
+  const values=Object.fromEntries(new FormData(form).entries());
+  const baseline=item.baseline;
+  const system=baseline.systems.find(entry=>entry.systemId===values.systemId);
+  const pathway=baseline.pathways.find(entry=>entry.pathwayId===values.pathwayId);
+  const metric=pathway?.metrics.find(entry=>entry.metricId===values.metricId);
+  const observedDate=new Date(values.observedAt),metricValue=Number(values.metricValue);
+  const completeness=Number(values.dataCompletenessPercent),availability=Number(values.sourceAvailabilityPercent);
+  const evidenceRef=String(values.evidenceRef||"").trim();
+  if(!system||!pathway||!metric||!Number.isFinite(metricValue)||!Number.isFinite(observedDate.getTime())||!evidenceRef||
+     completeness<0||completeness>100||availability<0||availability>100){
+   toast("Revisa sistema, proceso, métrica, fecha, porcentajes y referencia de evidencia.",true);return;
+  }
+  const observedAt=observedDate.toISOString();
+  const body={
+   observationId:"obs_"+crypto.randomUUID().replaceAll("-",""),baselineVersion:baseline.version,
+   systemId:system.systemId,pathwayId:pathway.pathwayId,sourceRef:system.systemId,observedAt,
+   healthStatus:values.healthStatus,dataCompletenessPercent:completeness,sourceAvailabilityPercent:availability,
+   metrics:[{metricId:metric.metricId,value:metricValue,unit:String(values.metricUnit||"").trim(),
+    classification:"declared",observedAt,evidenceRefs:[evidenceRef]}],
+   anomalies:[],evidenceRefs:[evidenceRef]
+  };
+  try{
+   await api("/api/intelligence/operating-system/baselines/"+encodeURIComponent(baselineId)+"/observations",{
+    method:"POST",body:JSON.stringify(body)
+   });
+   toast("Observación declarada y guardada como evidencia inmutable.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ if(event.target.matches(".os-outcome-form")){
+  event.preventDefault();
+  const form=event.target,baselineId=form.dataset.osOutcome;
+  const item=state.operatingBaselines.find(entry=>entry.baseline.baselineId===baselineId);
+  if(!item){toast("Actualiza el baseline antes de revisar el resultado.",true);return;}
+  const values=Object.fromEntries(new FormData(form).entries());
+  const baseline=item.baseline;
+  const metric=baseline.pathways.flatMap(pathway=>pathway.metrics).find(entry=>entry.metricId===values.metricId);
+  const observation=item.observations.find(entry=>entry.observationId===values.observationId);
+  const measuredMetric=observation?.metrics?.find(entry=>entry.metricId===metric?.metricId);
+  const evidenceRef=[
+   ...(measuredMetric?.evidenceRefs||[]),
+   ...(observation?.evidenceRefs||[])
+  ][0]||"";
+  const observedValue=Number(values.observedValue);
+  if(!metric||!observation||!measuredMetric||!evidenceRef||!Number.isFinite(observedValue)){
+   toast("La observación seleccionada no contiene una medición y referencia compatibles con la métrica.",true);return;
+  }
+  const body={
+   expectedBaselineVersion:baseline.version,decision:values.decision,evidenceRefs:[evidenceRef],
+   outcomeEvidence:[{
+    metricId:metric.metricId,baselineValue:metric.baselineValue,observedValue,unit:metric.unit,
+    observationId:observation.observationId,evidenceRefs:[evidenceRef]
+   }]
+  };
+  try{
+   const result=await api("/api/intelligence/operating-system/baselines/"+encodeURIComponent(baselineId)+"/outcome-review",{
+    method:"POST",body:JSON.stringify(body)
+   });
+   toast("Revisión humana registrada · "+(result.readiness?.status||"evaluación guardada")+".");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
 
  if(event.target.id==="supplier-form"){
   event.preventDefault();
@@ -1166,6 +1342,19 @@ root.addEventListener("submit",async event=>{
 
 root.addEventListener("click",async event=>{
 
+ const operatingSuspend=event.target.closest("[data-os-suspend]");
+ if(operatingSuspend){
+  const reason=window.prompt("Motivo de suspensión y revocación del monitoreo (obligatorio):","");
+  if(!String(reason||"").trim())return;
+  try{
+   await api("/api/intelligence/operating-system/baselines/"+encodeURIComponent(operatingSuspend.dataset.osSuspend)+"/suspend",{
+    method:"POST",body:JSON.stringify({expectedVersion:Number(operatingSuspend.dataset.version),reason:String(reason).trim()})
+   });
+   toast("Monitoreo suspendido y consentimiento revocado. El historial permanece intacto.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  const poOpen=event.target.closest("[data-po-open]");
  if(poOpen){state.selectedPurchaseOrderId=poOpen.dataset.poOpen;await loadTab();return;}
  const poTransition=event.target.closest("[data-po-transition]");
@@ -1436,6 +1625,7 @@ async function enterWorkspace(preferredTab=null){
   if(readPermissions[state.tab]&&!state.scope?.permissions?.includes(readPermissions[state.tab]))state.tab="overview";
   if((state.tab==="team"||state.tab==="requests")&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
+  if(state.tab==="operating-system"&&!state.scope?.permissions?.includes("operating_system.baseline.read")&&!state.scope?.permissions?.includes("operating_system.monitoring.read"))state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
   if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace"))state.tab="overview";
  }

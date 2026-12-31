@@ -26,8 +26,9 @@ WHERE r.code='manager'
 ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
 
 INSERT INTO public.nodaltra_role_permissions (tenant_id, role_id, permission_code)
-SELECT r.tenant_id, r.role_id, 'operating_system.monitoring.read'
+SELECT r.tenant_id, r.role_id, permission.permission_code
 FROM public.nodaltra_roles r
+CROSS JOIN (VALUES ('operating_system.baseline.read'),('operating_system.monitoring.read')) AS permission(permission_code)
 WHERE r.code='operator'
 ON CONFLICT (tenant_id, role_id, permission_code) DO NOTHING;
 
