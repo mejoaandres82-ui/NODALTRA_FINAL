@@ -104,6 +104,13 @@ Only `nodaltra_app` can execute these two functions. The runtime receives neithe
 
 Observations are append-only. Deterministic IDs are derived from the baseline/site/provider/time/value identity, and the table's unique key makes identical replays idempotent. New forecast issue times remain distinct records. If the baseline version changes or consent is revoked, the SQL append function refuses the old target.
 
+Provider polling cadence is protected independently of the observation ledger through the private `nodaltra_weather_ingestion_checkpoints` table. The table stores the last attempt, next allowed time, last success and outcome for each tenant/location/baseline/site/provider key. Runtime code cannot read or write this table directly; it can only:
+
+- claim a polling slot through `nodaltra_claim_weather_source_slot(...)`, which atomically checks the latest approved owner consent and reserves a 24-hour NASA or five-hour MET interval;
+- finish a claim through `nodaltra_finish_weather_source_slot(...)`, recording success or failure without changing measurement evidence.
+
+The same reservation is shared by cron and manual collection. Failed provider calls still consume the polling interval; a failed request cannot be hammered through repeated manual clicks or simultaneous Worker invocations. A baseline-version change and a request already in flight are serialized using the baseline advisory lock before a new claim or append proceeds.
+
 The SQL ingestion actor is the fixed NODALTRA system actor `00000000-0000-4000-8000-000000000046`; provider identity remains in `sourceRef` and the source/site/collector evidence references.
 
 ## 5. Runtime entry points
