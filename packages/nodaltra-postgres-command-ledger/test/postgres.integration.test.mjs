@@ -448,11 +448,18 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       );
     }
     const governanceColumnPrivileges = await admin.query(
-      "SELECT table_name,column_name,privilege_type FROM information_schema.column_privileges " +
-      "WHERE table_schema='public' AND table_name=ANY($1) AND grantee='nodaltra_app'",
+      "SELECT c.relname AS table_name,a.attname AS column_name,r.rolname AS grantee," +
+      "x.privilege_type " +
+      "FROM pg_attribute a " +
+      "JOIN pg_class c ON c.oid=a.attrelid " +
+      "JOIN pg_namespace n ON n.oid=c.relnamespace " +
+      "CROSS JOIN LATERAL aclexplode(a.attacl) x " +
+      "JOIN pg_roles r ON r.oid=x.grantee " +
+      "WHERE n.nspname='public' AND c.relname=ANY($1) " +
+      "AND a.attnum>0 AND NOT a.attisdropped AND r.rolname='nodaltra_app'",
       [governanceTableNames]
     );
-    assert.equal(governanceColumnPrivileges.rowCount, 0, 'table-level SELECT/INSERT grants must be the only grants; no direct column-level privilege may remain');
+    assert.equal(governanceColumnPrivileges.rowCount, 0, 'nodaltra_app must have no direct column-level ACL entries; SELECT/INSERT are table-level only');
 
     await assert.rejects(
       () => admin.query("UPDATE nodaltra_operating_system_baselines SET status='approved' WHERE baseline_id='qro_producer_baseline'"),
