@@ -751,7 +751,7 @@ test("maize samples cannot be combined across identifiers or replace missing Kc 
 
 test("maize method calculations reject incomplete meteorology and nonphysical sample inputs", () => {
   const yieldResult=calculateMaizeGrainYieldAt14Pct({grainMassKg:8.6,sampleAreaM2:10,grainMoisturePct:14});
-  assert.equal(yieldResult.value,10000);
+  assert.equal(yieldResult.value,8600);
   assert.equal(yieldResult.targetMoisturePct,14);
   assert.throws(
     ()=>calculateMaizeGrainYieldAt14Pct({grainMassKg:8.6,sampleAreaM2:0,grainMoisturePct:14}),
