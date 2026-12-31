@@ -112,8 +112,9 @@ export function validateGrantBaselineBinding(grant, baseline, request = null) {
   const consentPurposes = new Set(baseline.monitoringConsent?.purposeCodes || []);
 
   for (const systemId of grant.scope.systemIds) {
-    if (!systems.has(systemId)) {
-      throw new AgentGrantRuntimeError("AGENT_SYSTEM_OUTSIDE_BASELINE", "El grant incluye un sistema que no está en la línea base aprobada.");
+    const system = systems.get(systemId);
+    if (!system || system.accessMode !== "read_only") {
+      throw new AgentGrantRuntimeError("AGENT_SYSTEM_OUTSIDE_BASELINE", "El grant requiere un sistema registrado con acceso explícitamente read-only en la línea base aprobada.");
     }
   }
   for (const pathwayId of grant.scope.pathwayIds) {
@@ -323,6 +324,12 @@ export async function executeAuthorizedAgentTool(client, {
   }
   if (!request || typeof request !== "object" || Array.isArray(request)) {
     throw new TypeError("Agent tool request policy is required.");
+  }
+  if (request.actionLevel !== "L1") {
+    throw new AgentGrantRuntimeError(
+      "AGENT_ACTION_LEVEL_NOT_EXECUTABLE",
+      "Este runtime ejecuta únicamente lecturas L1. L0/L2/L3 requieren rutas separadas de metadatos, borradores o revisión humana."
+    );
   }
 
   const candidates = await client.query(
