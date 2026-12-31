@@ -21,7 +21,7 @@ const EXPECTED = {
   case_owner: ["field.assigned.read"],
   auditor_readonly: ["security.audit.read"],
   agro_cost_recorder: ["agro.cost.read","agro.cost.capture"],
-  agro_input_storekeeper: ["agro.inventory.read","agro.inventory.receive","agro.inventory.issue","agro.cost.capture"],
+  agro_input_storekeeper: ["agro.inventory.read","agro.inventory.receive","agro.inventory.issue"],
   agro_input_controller: ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.adjust","agro.inventory.quarantine"]
 };
 
