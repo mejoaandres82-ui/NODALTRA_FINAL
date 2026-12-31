@@ -10,6 +10,7 @@ import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostE
 import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 import { readAgroLotNetback, validateAgroCostCoverageAttestation } from "./agro-netback.mjs";
 import { normalizeAgroSettlement } from "./agro-settlements.mjs";
+import { normalizeAgroCommercialSpecification, normalizeAgroCommercialRequirements, evaluateAgroCommercialSpecCompatibility } from "./agro-product-specs.mjs";
 
 const api=new Hono(), poolFor=env=>createPgPool(env);
 const COST_TARGET_COLUMN=Object.freeze({
@@ -33,26 +34,53 @@ const dt=(v,n)=>{if(v==null||v==="")return null;const d=new Date(v);if(Number.is
 const js=(v,def)=>JSON.stringify(v==null?def:v);
 const totalMinor=(q,p)=>{const [w,f=""]=String(q).split("."),s=1000000n,n=BigInt(w)*s+BigInt((f+"000000").slice(0,6)),t=(n*BigInt(p)+s/2n)/s;if(t>BigInt(Number.MAX_SAFE_INTEGER))fail("AMOUNT_TOO_LARGE","Importe demasiado grande.");return Number(t);};
 async function scoped(ctx,permission,module,fn){const env=ctx.env||{},user=await requireUser(ctx,env),scope=scopeHeaders(ctx);if(!scope.tenantId||!scope.locationId)throw new AuthorizationError("SCOPE_REQUIRED","Selecciona una organización y sucursal.",400);return withTransaction(poolFor(env),async client=>{const auth=await authorizeScope(client,{userId:user.userId,tenantId:scope.tenantId,locationId:scope.locationId},permission);const p=await client.query("SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",[auth.tenantId]);assertBusinessModelModule(p.rows[0]?.profile_json??null,module);return fn(client,auth,user);});}
+
+async function loadAgroProductSpecSchema(client,productCategory,productCode,schemaVersion=null){
+ const result=await client.query(
+  "SELECT schema_code,schema_version,product_category,product_code,schema_name FROM public.nodaltra_agro_ref_product_spec_schemas WHERE product_category=$1 AND product_code=$2 AND schema_status='active' AND ($3::smallint IS NULL OR schema_version=$3) ORDER BY schema_version DESC LIMIT 1",
+  [productCategory,productCode,schemaVersion]
+ );
+ if(!result.rowCount)fail("PRODUCT_SPEC_SCHEMA_NOT_FOUND","No existe una taxonomía comercial activa para este producto.",404);
+ const row=result.rows[0];
+ const dims=await client.query(
+  "SELECT d.dimension_code,d.display_name,d.value_mode,d.unit_code,d.comparison_rule,d.required_for_comparability,d.tolerance::text,d.minimum_value::text,d.maximum_value::text,COALESCE(jsonb_agg(jsonb_build_object('valueCode',v.value_code,'valueNamespace',v.value_namespace,'displayLabel',v.display_label) ORDER BY v.display_order,v.value_code) FILTER(WHERE v.value_code IS NOT NULL),'[]'::jsonb) AS values FROM public.nodaltra_agro_ref_product_spec_dimensions d LEFT JOIN public.nodaltra_agro_ref_product_spec_values v ON v.schema_code=d.schema_code AND v.schema_version=d.schema_version AND v.dimension_code=d.dimension_code WHERE d.schema_code=$1 AND d.schema_version=$2 GROUP BY d.schema_code,d.schema_version,d.dimension_code,d.display_name,d.value_mode,d.unit_code,d.comparison_rule,d.required_for_comparability,d.tolerance,d.minimum_value,d.maximum_value,d.display_order ORDER BY d.display_order,d.dimension_code",
+  [row.schema_code,row.schema_version]
+ );
+ return {
+  schemaCode:row.schema_code,schemaVersion:row.schema_version,
+  productCategory:row.product_category,productCode:row.product_code,schemaName:row.schema_name,
+  dimensions:dims.rows.map(d=>({
+   dimensionCode:d.dimension_code,displayName:d.display_name,valueMode:d.value_mode,
+   unitCode:d.unit_code,comparisonRule:d.comparison_rule,
+   requiredForComparability:d.required_for_comparability,tolerance:d.tolerance,
+   minimumValue:d.minimum_value,maximumValue:d.maximum_value,values:d.values
+  }))
+ };
+}
+
 const origin=ctx=>requireOrigin(ctx,ctx.env||{});
 
 export function scoreAgroOffer(d,o){
  const qualityCompatibility=evaluateAgroQualityCompatibility(d,o);
- const breakdown={product:0,region:0,price:0,quantity:0,delivery:0,quality:0};
+ const schema=o.commercial_spec_schema??null;
+ const commercialSpecCompatibility=evaluateAgroCommercialSpecCompatibility(d,o,schema);
+ const breakdown={product:0,region:0,price:0,quantity:0,delivery:0,quality:0,commercialSpec:0};
  const product=d.product_category===o.product_category&&((d.product_code&&o.product_code&&d.product_code===o.product_code)||String(d.product_name||"").trim().toLowerCase()===String(o.product_name||"").trim().toLowerCase());
- if(!product||d.quantity_unit!==o.quantity_unit||d.currency!==o.currency||!qualityCompatibility.eligible){
-  return{eligible:false,score:0,breakdown,qualityCompatibility,scoreBasis:{earned:0,available:0}};
+ if(!product||d.quantity_unit!==o.quantity_unit||d.currency!==o.currency||!qualityCompatibility.eligible||!commercialSpecCompatibility.eligible){
+  return{eligible:false,score:0,breakdown,qualityCompatibility,commercialSpecCompatibility,scoreBasis:{earned:0,available:0}};
  }
- breakdown.product=35;
- if(d.destination_municipality_code&&d.destination_municipality_code===o.municipality_code)breakdown.region=20;else if(d.destination_state_code===o.state_code)breakdown.region=10;
+ breakdown.product=30;
+ if(d.destination_municipality_code&&d.destination_municipality_code===o.municipality_code)breakdown.region=15;else if(d.destination_state_code===o.state_code)breakdown.region=8;
  if(d.target_price_minor==null||Number(o.price_minor)<=Number(d.target_price_minor))breakdown.price=15;
  const remaining=Math.max(0,Number(d.quantity_requested)-Number(d.quantity_committed||0)-Number(d.quantity_fulfilled||0));
  if(Number(o.quantity_available)>=Math.min(remaining,Number(o.minimum_quantity)))breakdown.quantity=10;else if(Number(o.quantity_available)>0)breakdown.quantity=5;
  const overlap=(!d.delivery_until||!o.delivery_from||new Date(o.delivery_from)<=new Date(d.delivery_until))&&(!d.delivery_from||!o.delivery_until||new Date(o.delivery_until)>=new Date(d.delivery_from));
  if(overlap)breakdown.delivery=10;
  if(qualityCompatibility.status==="compatible")breakdown.quality=10;
+ if(commercialSpecCompatibility.status==="compatible")breakdown.commercialSpec=10;
  const earned=Object.values(breakdown).reduce((sum,value)=>sum+value,0);
- const available=qualityCompatibility.status==="not_requested"?90:100;
- return{eligible:true,score:Math.round(earned/available*100),breakdown,qualityCompatibility,scoreBasis:{earned,available}};
+ const available=100-(qualityCompatibility.status==="not_requested"?10:0)-(commercialSpecCompatibility.status==="not_requested"?10:0);
+ return{eligible:true,score:Math.round(earned/available*100),breakdown,qualityCompatibility,commercialSpecCompatibility,scoreBasis:{earned,available}};
 }
 async function appendTrace(c,a,u,lot,event,details){const locked=await c.query("SELECT production_lot_id FROM nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 FOR UPDATE",[a.tenantId,a.locationId,lot]);if(!locked.rowCount)fail("LOT_NOT_FOUND","Lote no encontrado.",404);const prev=await c.query("SELECT sequence,event_hash FROM nodaltra_agro_traceability_events WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 ORDER BY sequence DESC LIMIT 1",[a.tenantId,a.locationId,lot]);const sequence=Number(prev.rows[0]?.sequence||0)+1,previousHash=prev.rows[0]?.event_hash||null,occurredAt=new Date(),payload=JSON.stringify({tenantId:a.tenantId,locationId:a.locationId,lot,event,sequence,previousHash,actorId:u.userId,occurredAt:occurredAt.toISOString(),details}),hash=createHash("sha256").update(payload).digest("hex");const r=await c.query(`INSERT INTO nodaltra_agro_traceability_events(tenant_id,location_id,traceability_event_id,production_lot_id,sequence,event_type,occurred_at,actor_id,details,previous_hash,event_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) RETURNING sequence,event_type AS "eventType",occurred_at AS "occurredAt",previous_hash AS "previousHash",event_hash AS "eventHash"`,[a.tenantId,a.locationId,randomUUID(),lot,sequence,event,occurredAt,u.userId,JSON.stringify(details),previousHash,hash]);return r.rows[0];}
 
