@@ -100,7 +100,19 @@
             "pattern": "^[a-z][a-z0-9_.-]{1,63}$"
           },
           "value": {
-            "type": "number"
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180
+              },
+              {
+                "type": "boolean"
+              }
+            ]
           },
           "unit": {
             "type": "string",
