@@ -16,15 +16,22 @@ function decimal(value,name){
  const normalizedFraction=fraction.replace(/0+$/,"");
  return whole+(normalizedFraction?"."+normalizedFraction:"");
 }
+function decimalUnits(value,name){
+ const normalized=decimal(value,name),negative=normalized.startsWith("-");
+ const raw=negative?normalized.slice(1):normalized;
+ const [whole,fraction=""]=raw.split(".");
+ const units=BigInt(whole)*100000000n+BigInt((fraction+"00000000").slice(0,8));
+ return negative?-units:units;
+}
 function normalizeDimensionValue(dimension,input){
  if(!isRecord(input))throw specError("INVALID_SPEC_DIMENSION","La dimensión "+dimension.dimensionCode+" debe ser un objeto.");
  if(dimension.valueMode==="numeric"){
   onlyKeys(input,new Set(["value","unit"]),"numeric_spec_dimension");
   if(input.unit!==dimension.unitCode)throw specError("SPEC_UNIT_MISMATCH","La dimensión "+dimension.dimensionCode+" requiere "+dimension.unitCode+".");
   const value=decimal(input.value,dimension.dimensionCode);
-  const numeric=Number(value);
-  if(dimension.minimumValue!=null&&numeric<Number(dimension.minimumValue))throw specError("SPEC_VALUE_BELOW_MINIMUM","La dimensión "+dimension.dimensionCode+" está debajo del mínimo del esquema.");
-  if(dimension.maximumValue!=null&&numeric>Number(dimension.maximumValue))throw specError("SPEC_VALUE_ABOVE_MAXIMUM","La dimensión "+dimension.dimensionCode+" supera el máximo del esquema.");
+  const numeric=decimalUnits(value,dimension.dimensionCode);
+  if(dimension.minimumValue!=null&&numeric<decimalUnits(dimension.minimumValue,dimension.dimensionCode))throw specError("SPEC_VALUE_BELOW_MINIMUM","La dimensión "+dimension.dimensionCode+" está debajo del mínimo del esquema.");
+  if(dimension.maximumValue!=null&&numeric>decimalUnits(dimension.maximumValue,dimension.dimensionCode))throw specError("SPEC_VALUE_ABOVE_MAXIMUM","La dimensión "+dimension.dimensionCode+" supera el máximo del esquema.");
   return {value,unit:dimension.unitCode};
  }
  if(dimension.valueMode==="controlled"){
@@ -73,8 +80,10 @@ function sameDimension(dimension,left,right){
  if(!left||!right)return false;
  if(dimension.valueMode==="numeric"){
   if(left.unit!==right.unit||left.unit!==dimension.unitCode)return false;
-  const tolerance=dimension.comparisonRule==="numeric_tolerance"?Number(dimension.tolerance||0):0;
-  return dimension.comparisonRule==="exact"?left.value===right.value:Math.abs(Number(left.value)-Number(right.value))<=tolerance;
+  if(dimension.comparisonRule==="exact")return left.value===right.value;
+  const delta=decimalUnits(left.value,dimension.dimensionCode)-decimalUnits(right.value,dimension.dimensionCode);
+  const absoluteDelta=delta<0n?-delta:delta;
+  return absoluteDelta<=decimalUnits(dimension.tolerance||"0",dimension.dimensionCode);
  }
  if(dimension.valueMode==="controlled")return left.code===right.code;
  return left.schemeCode===right.schemeCode&&left.code===right.code;

@@ -113,3 +113,13 @@ test("commercial demand is hard-blocked when the lot specification is not indepe
  assert.equal(verified.eligible,true);
  assert.equal(verified.status,"compatible");
 });
+
+test("commercial numeric tolerance uses exact decimal arithmetic at large magnitudes",()=>{
+ const schema={...commercialSchema,dimensions:commercialSchema.dimensions.map(d=>d.dimensionCode==="net_content"?{...d,tolerance:"0",maximumValue:"9999999999"}:d)};
+ const left=normalizeAgroCommercialSpecification(commercialSpec("MEX_SAGARPA_GRADE_V1","PRIMERA","1000000000.00000001"),schema);
+ const right=normalizeAgroCommercialSpecification(commercialSpec("MEX_SAGARPA_GRADE_V1","PRIMERA","1000000000.00000002"),schema);
+ const result=compareAgroCommercialSpecifications(left,right,schema);
+ assert.equal(result.eligible,false);
+ assert.equal(result.status,"incompatible");
+ assert.ok(result.mismatchedDimensions.includes("net_content"));
+});
