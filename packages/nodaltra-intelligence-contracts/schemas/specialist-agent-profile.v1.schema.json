@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/schemas/specialist-agent-profile.v1.schema.json",
+  "title": "NODALTRA Specialist Agent Profile v1",
+  "description": "Server-authored specialist process profile. A catalog entry does not activate an agent or create an authorization grant.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion","agentId","serviceId","serviceVersion","displayName","domain","lifecycleStatus","runtimeStatus",
+    "grantable","intendedRoles","requiredSystemTypes","requiredDataClasses","purposeCodes","processes",
+    "decisionOutputs","humanApprovalRequiredFor","toolMappings","boundaries"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "agentId": { "$ref": "#/$defs/code" },
+    "serviceId": { "$ref": "#/$defs/code" },
+    "serviceVersion": { "type": "integer", "minimum": 1 },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "domain": { "$ref": "#/$defs/code" },
+    "lifecycleStatus": { "enum": ["candidate","research_pending","implementation_in_progress"] },
+    "runtimeStatus": { "enum": ["catalog_only","restricted_tool_mapped"] },
+    "grantable": { "type": "boolean" },
+    "intendedRoles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/code" } },
+    "requiredSystemTypes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/code" } },
+    "requiredDataClasses": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/code" } },
+    "purposeCodes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/code" } },
+    "processes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["activityCode","pathwayId","sequence","requiredDataClasses","monitoredVariables"],
+        "properties": {
+          "activityCode": { "$ref": "#/$defs/code" },
+          "pathwayId": { "$ref": "#/$defs/code" },
+          "sequence": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/code" } },
+          "requiredDataClasses": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/code" } },
+          "monitoredVariables": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/code" } }
+        }
+      }
+    },
+    "decisionOutputs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/code" } },
+    "humanApprovalRequiredFor": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 3, "maxLength": 180 } },
+    "toolMappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["systemId","systemType","pathwayId","resourceType","dataClass","purposeCode","toolCode","actionCode","actionLevel"],
+        "properties": {
+          "systemId": { "$ref": "#/$defs/code" },
+          "systemType": { "$ref": "#/$defs/code" },
+          "pathwayId": { "$ref": "#/$defs/code" },
+          "resourceType": { "$ref": "#/$defs/code" },
+          "dataClass": { "$ref": "#/$defs/code" },
+          "purposeCode": { "$ref": "#/$defs/code" },
+          "toolCode": { "$ref": "#/$defs/code" },
+          "actionCode": { "$ref": "#/$defs/code" },
+          "actionLevel": { "const": "L1" }
+        }
+      }
+    },
+    "boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["businessSideEffects","crossTenantAccess","externalDisclosure","modelTraining","maximumRuntimeActionLevel","prohibitedActions"],
+      "properties": {
+        "businessSideEffects": { "const": false },
+        "crossTenantAccess": { "const": false },
+        "externalDisclosure": { "const": false },
+        "modelTraining": { "const": false },
+        "maximumRuntimeActionLevel": { "type": ["string","null"], "enum": ["L1",null] },
+        "prohibitedActions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 3, "maxLength": 180 } }
+      }
+    }
+  },
+  "$defs": {
+    "code": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" }
+  }
+}
