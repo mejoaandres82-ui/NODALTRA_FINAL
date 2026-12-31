@@ -108,15 +108,6 @@ export function validateGrantBaselineBinding(grant, baseline, request = null) {
     );
   }
 
-  try {
-    validateSpecialistAgentBaselineBinding(grant, baseline);
-  } catch (error) {
-    throw new AgentGrantRuntimeError(
-      error?.code || "AGENT_PROFILE_BASELINE_MISMATCH",
-      error?.message || "El grant no coincide con el registro server-side de especialidades."
-    );
-  }
-
   const systems = new Map((baseline.systems || []).map(item => [item.systemId, item]));
   const pathways = new Map((baseline.pathways || []).map(item => [item.pathwayId, item]));
   const systemIds = new Set(grant.scope.systemIds);
@@ -169,6 +160,15 @@ export function validateGrantBaselineBinding(grant, baseline, request = null) {
       || !(pathway.dataClasses || []).includes(request.dataClass)) {
       throw new AgentGrantRuntimeError("AGENT_TOOL_BASELINE_MISMATCH", "La herramienta solicitada no coincide con el sistema, pathway y clase de datos aprobados.");
     }
+  }
+
+  try {
+    validateSpecialistAgentBaselineBinding(grant, baseline);
+  } catch (error) {
+    throw new AgentGrantRuntimeError(
+      error?.code || "AGENT_PROFILE_BASELINE_MISMATCH",
+      error?.message || "El grant no coincide con el registro server-side de especialidades."
+    );
   }
   return true;
 }
