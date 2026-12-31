@@ -660,12 +660,16 @@ export function validateOperatingSystemBaseline(input) {
         fail("WEATHER_PROVIDER_NOT_REGISTERED", field + " autoriza un proveedor que no está registrado en un sistema public_api_read: " + providerId);
       }
     }
+    const elevationMeters = finiteNumber(site.elevationMeters, field + ".elevationMeters");
+    if (!Number.isInteger(elevationMeters)) {
+      fail("WEATHER_SITE_ELEVATION_INTEGER_REQUIRED", field + ".elevationMeters debe ser entero en metros para el pronóstico MET Norway.");
+    }
     return {
       siteId,
       displayName: text(site.displayName, field + ".displayName", 120),
       latitude: finiteNumber(site.latitude, field + ".latitude"),
       longitude: finiteNumber(site.longitude, field + ".longitude"),
-      elevationMeters: finiteNumber(site.elevationMeters, field + ".elevationMeters"),
+      elevationMeters,
       providerIds,
       externalDisclosureAcknowledged: true,
       confirmedByActorId,
