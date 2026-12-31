@@ -299,7 +299,7 @@ export async function ingestWeatherTarget(target, {
         for (const row of rows) {
           const observation = buildMetNorwayObservation(target, row, now.toISOString());
           const inserted = await appendObservation(pool, target, observation);
-          if (inserted) sourceInserted++; else sourceDuplicates++;
+          if (inserted === "inserted") sourceInserted++; else sourceDuplicates++;
         }
         report.inserted += sourceInserted;
         report.duplicates += sourceDuplicates;
