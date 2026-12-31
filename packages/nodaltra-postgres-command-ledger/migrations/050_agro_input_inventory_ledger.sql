@@ -993,7 +993,7 @@ SELECT r.tenant_id,r.role_id,p.permission_code
   FROM public.nodaltra_roles r
   CROSS JOIN (VALUES
     ('agro.inventory.read'),('agro.inventory.receive'),
-    ('agro.inventory.issue'),('agro.cost.capture')
+    ('agro.inventory.issue')
   ) AS p(permission_code)
  WHERE r.is_system=true
    AND r.code='agro_input_storekeeper'
