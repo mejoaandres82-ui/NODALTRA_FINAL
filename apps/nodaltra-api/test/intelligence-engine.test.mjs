@@ -851,3 +851,29 @@ test("bovine pathway with mismatched scale, weighing protocol or period abstains
   assert.ok(result.missingInformation.some(item=>item.includes("báscula")));
   assert.ok(result.missingInformation.some(item=>item.includes("periodo")));
 });
+
+
+test("maize ETc abstains when documented Kc stage differs from observed field phenology", () => {
+  const baseline=productionBaselineFixture();
+  const stageAt="2026-12-20T08:00:00Z";
+  const climateAt="2026-12-20T12:00:00Z";
+  const observations=[
+    productionObservation({
+      id:"observed_maize_stage",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+      observedAt:stageAt,
+      metrics:[reading("maize_phenological_stage","R1","stage_code",stageAt,["field_scout_001"])]
+    }),
+    productionObservation({
+      id:"documented_kc_different_stage",pathwayId:"crop_water_demand",systemId:"nodaltra_agro_production",
+      observedAt:climateAt,
+      metrics:[
+        reading("maize_reference_et0_mm_day",4,"mm/day",climateAt,["climate_day:2026-12-20","source:FAO56_PM_ET0"]),
+        reading("maize_crop_coefficient_kc",0.8,"dimensionless",climateAt,["climate_day:2026-12-20","source:INIFAP_KC_TABLE","kc_profile:maize_qro_r2"],"documented"),
+        reading("maize_kc_stage_code","R2","stage_code",climateAt,["climate_day:2026-12-20","kc_profile:maize_qro_r2"],"documented")
+      ]
+    })
+  ];
+  const result=evaluateMaizeProductionPathway({baseline,observations});
+  assert.equal(result.calculations.some(item=>item.metricId==="maize_standard_crop_evapotranspiration_mm_day"),false);
+  assert.ok(result.missingInformation.some(item=>item.includes("etapa fenológica observada coincidente")));
+});
