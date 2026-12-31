@@ -228,7 +228,7 @@ api.get("/demand/:demandId/matches",async ctx=>{
         ON pe.public_ref=md5('nodaltra-agro-public-lot-spec-v1:'||o.supply_offer_id::text)
      WHERE o.status='published' AND o.quantity_available>0
        AND l.published=true AND l.status='active'
-       AND o.product_category=$1 AND o.product_code IS NOT DISTINCT FROM $2
+       AND o.product_category=$1 AND ($2::text IS NULL OR o.product_code=$2)
        AND o.quantity_unit=$3 AND o.currency=$4
      ORDER BY o.updated_at DESC LIMIT 500`,
    [demand.product_category,demand.product_code,demand.quantity_unit,demand.currency]

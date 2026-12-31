@@ -257,7 +257,7 @@ test("Agro market quotes stay context-only until quality and presentation are no
  const [engine,client]=await Promise.all([read("../src/agro-netback.mjs"),read("../src/client.mjs")]);
  assert.match(engine,/qualityGrade:"unmatched"/);
  assert.match(engine,/presentation:"unmatched"/);
- assert.match(engine,/priceComparison:null/);
+ assert.match(engine,/priceComparison:null/);assert.match(engine,/nodaltra_agro_ref_market_quote_spec_mappings/);
  assert.match(client,/REFERENCIA DE MERCADO · SOLO CONTEXTO/);
  assert.match(client,/No se calcula una brecha ni una recomendación/);
 });
@@ -276,4 +276,18 @@ test("Agro commercial specifications are versioned, reviewed independently and g
  assert.match(migration,/nodaltra_agro_lot_spec_reviews/);
  assert.match(migration,/schema_definition jsonb/);
  assert.match(roles,/ROLE_TEMPLATE_VERSION = 9/);
+});
+
+test("B2B market matching includes verified commercial specification diagnostics",async()=>{
+ const [router,contract,migration]=await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/agro-product-specs.mjs"),
+  read("../../../packages/nodaltra-postgres-command-ledger/migrations/053_agro_product_commercial_specifications.sql")
+ ]);
+ assert.match(router,/commercial_requirements/);
+ assert.match(router,/commercialSpecExclusions/);
+ assert.match(router,/commercial_spec_status/);
+ assert.match(contract,/status:"insufficient_evidence"/);
+ assert.match(migration,/nodaltra_agro_public_lot_spec_evidence/);
+ assert.match(migration,/schema_definition jsonb/);
 });

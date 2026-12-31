@@ -188,6 +188,29 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
              has_table_privilege('nodaltra_app','public.nodaltra_agro_b2b_settlement_lines','DELETE') AS app_line_delete
     `);
     assert.deepEqual(settlementAcl.rows[0],{anon_read:false,authenticated_insert:false,app_header_read:true,app_header_insert:true,app_header_update:false,app_line_read:true,app_line_insert:true,app_line_delete:false},'Settlement tables are participant-readable and append-only');
+
+    const commercialSpecAcl=await admin.query(`
+      SELECT has_table_privilege('anon','public.nodaltra_agro_ref_product_spec_schemas','SELECT') AS anon_schema_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_product_spec_schemas','SELECT') AS app_schema_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_product_spec_schemas','INSERT') AS app_schema_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','SELECT') AS app_snapshot_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','INSERT') AS app_snapshot_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_snapshots','UPDATE') AS app_snapshot_update,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','SELECT') AS app_review_read,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','INSERT') AS app_review_insert,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_lot_spec_reviews','DELETE') AS app_review_delete,
+             has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS app_mapping_insert,
+             has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quote_spec_mappings','INSERT') AS ingest_mapping_insert
+    `);
+    assert.deepEqual(commercialSpecAcl.rows[0],{
+      anon_schema_read:false,app_schema_read:true,app_schema_insert:false,
+      app_snapshot_read:true,app_snapshot_insert:true,app_snapshot_update:false,
+      app_review_read:true,app_review_insert:true,app_review_delete:false,
+      app_mapping_insert:false,ingest_mapping_insert:true
+    },'commercial specs are append-only and market mappings are ingestor-owned');
+    assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_product_spec_schemas WHERE schema_status='active'")).rows[0].count),11,'v1 taxonomy is seeded only for the eleven known reference product codes');
+    assert.equal(Number((await admin.query("SELECT count(*) FROM public.nodaltra_agro_ref_market_quote_spec_mappings WHERE mapping_status='verified'")).rows[0].count),0,'raw market quotes are never silently mapped or auto-approved');
+
     const problemRls = await admin.query(`
       SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -234,6 +257,26 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(qualityProjection.rows[0].anon_execute,true);
     assert.equal(qualityProjection.rows[0].authenticated_execute,true);
     assert.equal(qualityProjection.rows[0].app_execute,true);
+
+    const specProjection=await admin.query(`
+      SELECT p.prosecdef,array_to_string(p.proconfig,',') AS config,
+             has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+             has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
+             has_function_privilege('nodaltra_app',p.oid,'EXECUTE') AS app_execute
+      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='nodaltra_agro_public_lot_spec_evidence_read'
+    `);
+    assert.equal(specProjection.rowCount,1,'lot specification public projection function exists');
+    assert.equal(specProjection.rows[0].prosecdef,true,'lot specification projection uses a narrow SECURITY DEFINER');
+    assert.match(specProjection.rows[0].config||"",/search_path=pg_catalog, public/);
+    assert.equal(specProjection.rows[0].anon_execute,true);
+    assert.equal(specProjection.rows[0].authenticated_execute,true);
+    assert.equal(specProjection.rows[0].app_execute,true);
+    const specColumns=await admin.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_lot_spec_evidence'");
+    const exposedSpecColumns=specColumns.rows.map(row=>row.column_name);
+    for(const privateColumn of ['tenant_id','location_id','production_lot_id','seller_tenant_id','seller_location_id','actor_id','evidence_reference'])assert.equal(exposedSpecColumns.includes(privateColumn),false,'public lot specification projection must not expose '+privateColumn);
+    assert.equal(exposedSpecColumns.includes('schema_definition'),true,'public projection includes only the versioned public schema definition');
+
     const qualityProjectionColumns = await admin.query(
       "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='nodaltra_agro_public_quality_evidence'"
     );
