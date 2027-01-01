@@ -211,7 +211,7 @@ AS $$
         AND configured.value->>'accessMode'='read_only'
         AND configured.value->>'connectionStatus' IN ('owner_confirmed','connected')
         AND configured.value->'dataClasses' @> '["geospatial_location"]'::jsonb
-        AND configured.value->'sourceRefs' @> site.value->'providerIds'
+        AND (configured.value->'sourceRefs') @> (site.value->'providerIds')
     )
     AND EXISTS (
       SELECT 1 FROM jsonb_array_elements(b.baseline_json->'pathways') AS pathway(value)
