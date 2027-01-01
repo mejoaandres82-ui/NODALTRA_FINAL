@@ -1294,6 +1294,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             ['91000000-0000-4000-8000-000000000001',lotId,userB]
           );
           assert.equal(costInsert.rowCount,1);
+          await costWriter.query("SAVEPOINT cost_entry_spoof");
           await assert.rejects(
             ()=>costWriter.query(
               "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,production_lot_id,cost_code,description,record_basis,evidence_status,allocation_status,amount_minor,currency,occurred_on,source_ref,evidence_refs,idempotency_key,created_by) VALUES('tenant-b','location-b',$1,$2,'seed','Actor spoof test','actual','declared','direct',100,'MXN',DATE '2026-12-15','spoof:entry','[]'::jsonb,'lot-cost-entry-forged',$3)",
@@ -1301,11 +1302,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             ),
             error=>error.message.includes("author must match")
           );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_entry_spoof");
+          await costWriter.query("RELEASE SAVEPOINT cost_entry_spoof");
           assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
           await assert.rejects(
             ()=>admin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=0 WHERE production_lot_id=$1",[lotId]),
             error=>error.message.includes("append-only")
           );
+          await costWriter.query("SAVEPOINT cost_self_review");
           await assert.rejects(
             ()=>costWriter.query(
               "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'verified','Self review must fail','[\"self-review\"]'::jsonb,'lot-cost-review-self',$3)",
@@ -1313,7 +1317,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             ),
             error=>error.message.includes("different authorized actor")
           );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_self_review");
+          await costWriter.query("RELEASE SAVEPOINT cost_self_review");
           await costWriter.query("SELECT set_config('app.user_id',$1,true)",[reviewerId]);
+          await costWriter.query("SAVEPOINT cost_review_spoof");
           await assert.rejects(
             ()=>costWriter.query(
               "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'rejected','Actor spoof review','[]'::jsonb,'lot-cost-review-forged',$3)",
@@ -1321,6 +1328,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             ),
             error=>error.message.includes("reviewer must match")
           );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_review_spoof");
+          await costWriter.query("RELEASE SAVEPOINT cost_review_spoof");
           await costWriter.query(
             "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'verified','Factura cotejada con documento de compra','[\"reviewed-folio:QRO-001\"]'::jsonb,'lot-cost-review-0001',$3)",
             ['92000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',reviewerId]

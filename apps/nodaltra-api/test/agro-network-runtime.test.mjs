@@ -109,7 +109,7 @@ test("lot cost capture requires independent review and decision UI exposes evide
  assert.match(intelligence,/FROM public\.nodaltra_agro_ref_market_quotes/);
  assert.match(intelligence,/FROM public\.nodaltra_agro_ref_crop_production/);
  assert.match(engine,/commission_and_deductions/);
- assert.match(engine,/No se calcula ingreso neto ni punto de equilibrio/);
+ assert.match(engine,/Faltan costos de venta explícitos; se omiten neto y punto de equilibrio/);
  assert.match(engine,/seller_asking_reference/);
  assert.match(client,/Registrar costo del lote/);
  assert.match(client,/Guardar revisión independiente/);
