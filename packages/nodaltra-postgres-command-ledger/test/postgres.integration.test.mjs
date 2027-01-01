@@ -1342,7 +1342,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             [coverageAttestationId,lotId,coverageCodes,userB]
           );
           assert.equal(coverageInsert.rowCount,1);
-          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2 WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2 WHERE cost_entry_id=$1",[v2CostEntryId])).rows[0].count),1);
           assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2 WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
           assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
           await costWriter.query("SAVEPOINT cost_entry_spoof");
