@@ -269,10 +269,12 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     [tenantId, locationId, lot.productionLotId]
   );
   const coverage = coverageResult.rows[0] || null;
-  const allocationReadComplete = rows.length < 1000 && legacyRows.length < 500 && legacy.schemaAvailable;
+  const allocationReadComplete = rows.length < 1000;
+  const legacyReadComplete = legacyRows.length < 500 && legacy.schemaAvailable;
   const contextMaterial = {
     allocationReadComplete,
     legacyLedgerAvailable: legacy.schemaAvailable,
+    legacyReadComplete,
     version: "nodaltra-agro-lot-cost-context/v2",
     ledgerSchema: "versioned_v2_plus_legacy_v1",
     tenantId, locationId,
@@ -304,12 +306,12 @@ export async function readAgroLotAppendOnlyCostContext(client, {
   };
   return {
     available: true, schemaVersion: 2,
-    truncated: !allocationReadComplete,
+    truncated: !allocationReadComplete || !legacyReadComplete,
     costRows, parentAllocations, coverageAvailable: coverageResult.schemaAvailable,
     coverage, contextMaterial,
     allocationCount: rows.length + legacyRows.length,
     parentAllocationCount: parentAllocations.length,
     legacyLedgerAvailable: legacy.schemaAvailable,
-    legacyReadComplete: legacyRows.length < 500 && legacy.schemaAvailable
+    legacyReadComplete
   };
 }
