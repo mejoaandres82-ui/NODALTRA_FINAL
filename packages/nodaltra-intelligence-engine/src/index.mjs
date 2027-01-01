@@ -206,6 +206,7 @@ export async function buildAgroLotDecisionContext(input) {
   const excludedCapturedCostCount = productionCosts.filter(row=>excludedCostCodes.includes(row.costCode)).length;
   const outOfCoverageCostCount = productionCosts.filter(row=>row.occurredOn && ((costCoveragePeriodStart && row.occurredOn < costCoveragePeriodStart) || (costCoveragePeriodEnd && row.occurredOn > costCoveragePeriodEnd))).length;
   const allocationReadComplete = lotCostContextMaterial?.allocationReadComplete !== false;
+  const mixedProductionCostCurrencies = productionCosts.some(row=>row.currencyCode !== (lot.currency || "MXN"));
   const parentCostAllocations = Array.isArray(lotCostContextInput.parentCostAllocations) ? lotCostContextInput.parentCostAllocations : [];
   const parentCostAllocationCount = Number.isInteger(lotCostContextInput.parentAllocationCount)
     ? lotCostContextInput.parentAllocationCount : parentCostAllocations.length;
@@ -213,7 +214,7 @@ export async function buildAgroLotDecisionContext(input) {
     && lotCostContextStatus === "complete" && costCoverageStatus === "complete"
     && costCoverageScope === "full_economic" && parentCostAllocationCount === 0
     && excludedCapturedCostCount === 0 && outOfCoverageCostCount === 0
-    && allocationReadComplete && Boolean(lotCostContextSha256);
+    && allocationReadComplete && !mixedProductionCostCurrencies && Boolean(lotCostContextSha256);
   const costEvidenceHash = await sha256Hex(productionCosts.map(row=>({
     costId:row.costId,costCode:row.costCode,amountMinor:row.amountMinor,currencyCode:row.currencyCode,
     recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,reviewStatus:row.reviewStatus,
@@ -425,7 +426,7 @@ export async function buildAgroLotDecisionContext(input) {
         saleQuantity:lot.quantityAvailable
       })
     : [];
-  if (Number.isFinite(availableQuantity) && availableQuantity > 0 && lot.quantityUnit) {
+  if (Number.isFinite(availableQuantity) && availableQuantity > 0 && lot.quantityUnit && !mixedProductionCostCurrencies) {
     saleEconomics = calculateAgroSaleEconomics({
       schemaVersion:1,currencyCode:lot.currency||"MXN",
       commercialQuantity:{value:String(lot.quantityAvailable),unit:lot.quantityUnit},
@@ -449,6 +450,7 @@ export async function buildAgroLotDecisionContext(input) {
       ...(parentCostAllocationCount > 0 ? ["parent_cost_allocations_require_lot_distribution"] : []),
       ...(excludedCapturedCostCount > 0 ? ["attestation_excludes_actual_costs_allocated_to_lot"] : []),
       ...(outOfCoverageCostCount > 0 ? ["actual_costs_outside_attested_period"] : []),
+      ...(mixedProductionCostCurrencies ? ["mixed_production_cost_currencies_require_explicit_fx_reconciliation"] : []),
       ...(!allocationReadComplete ? ["cost_allocation_read_limit_exceeded"] : [])
     ];
     saleEconomics = {
@@ -508,6 +510,7 @@ export async function buildAgroLotDecisionContext(input) {
   if (excludedCapturedCostCount > 0) missingEconomicInputs.push("attestation_excludes_actual_costs_allocated_to_lot");
   if (outOfCoverageCostCount > 0) missingEconomicInputs.push("actual_costs_outside_attested_period");
   if (!allocationReadComplete) missingEconomicInputs.push("cost_allocation_read_limit_exceeded");
+  if (mixedProductionCostCurrencies) missingEconomicInputs.push("mixed_production_cost_currencies_require_explicit_fx_reconciliation");
   if (lotCostContextStatus === "legacy_schema") missingEconomicInputs.push("append_only_lot_cost_allocation_ledger_required");
   const permissions = new Set(Array.isArray(input.permissions) ? input.permissions : []);
   const allowedActionLevels = ["L0"];
