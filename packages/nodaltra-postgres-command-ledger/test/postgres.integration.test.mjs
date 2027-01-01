@@ -1305,27 +1305,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           await costWriter.query("ROLLBACK TO SAVEPOINT cost_entry_spoof");
           await costWriter.query("RELEASE SAVEPOINT cost_entry_spoof");
           assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
-          const costAdmin=await admin.connect();
-          try {
-            await costAdmin.query('BEGIN');
-            await costAdmin.query("SELECT set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)");
-            await costAdmin.query("SAVEPOINT cost_entry_immutable");
-            await assert.rejects(
-              ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=0 WHERE production_lot_id=$1",[lotId]),
-              error=>error.message.includes("append-only")
-            );
-            await costAdmin.query("ROLLBACK TO SAVEPOINT cost_entry_immutable");
-            await costAdmin.query("SAVEPOINT cost_review_immutable");
-            await assert.rejects(
-              ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_reviews SET review_note='tampered' WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001']),
-              error=>error.message.includes("append-only")
-            );
-            await costAdmin.query("ROLLBACK TO SAVEPOINT cost_review_immutable");
-            await costAdmin.query('ROLLBACK');
-          } catch(error) {
-            try { await costAdmin.query('ROLLBACK'); } catch {}
-            throw error;
-          } finally { costAdmin.release(); }
           await costWriter.query("SAVEPOINT cost_self_review");
           await assert.rejects(
             ()=>costWriter.query(
@@ -1359,6 +1338,29 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           await costWriter.query('COMMIT');
         } catch(error) { await costWriter.query('ROLLBACK'); throw error; }
         finally { costWriter.release(); }
+        // Verify the immutable triggers after the writer transaction has committed
+        // so the administrative connection can see and actually target the rows.
+        const costAdmin=await admin.connect();
+        try {
+          await costAdmin.query('BEGIN');
+          await costAdmin.query("SELECT set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)");
+          await costAdmin.query("SAVEPOINT cost_entry_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=0 WHERE production_lot_id=$1",[lotId]),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT cost_entry_immutable");
+          await costAdmin.query("SAVEPOINT cost_review_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_reviews SET review_note='tampered' WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001']),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT cost_review_immutable");
+          await costAdmin.query('ROLLBACK');
+        } catch(error) {
+          try { await costAdmin.query('ROLLBACK'); } catch {}
+          throw error;
+        } finally { costAdmin.release(); }
         const crossTenantCostReader=await app.connect();
         try {
           await crossTenantCostReader.query('BEGIN');
