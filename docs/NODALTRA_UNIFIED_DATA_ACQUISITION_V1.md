@@ -62,6 +62,15 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 - Worker secrets: `INEGI_BIE_TOKEN` and `INEGI_BIE_ALLOWED_INDICATORS` (comma-separated indicator IDs).
 - The route uses `operations.read`; the connector rejects indicators outside the allowlist and limits series to 500 observations.
 
+#### Automated reference-series persistence
+- Workflow: `.github/workflows/nodaltra-inegi-bie-ingestion.yml`, scheduled monthly and also manually triggerable.
+- Importer: `node scripts/import-inegi-bie-series.mjs --dry-run`; production write mode uses the same command without `--dry-run`.
+- Required GitHub Actions secrets: `INEGI_BIE_TOKEN`, `INEGI_BIE_SERIES_CONFIG_JSON`, and `NODALTRA_AGRO_INGEST_DATABASE_URL`.
+- The JSON secret must contain a curated array of series objects with `indicatorId`, `indicatorCode`, `indicatorName`, `geographyCode`, `geographyLabel`, `unit`, `periodFrequency` (`annual`, `monthly`, or `quarterly`), `sourceFrequencyCode`, `sourceUnitCode`, `sourceUnitMultiplier`, `variationBasis`, `referenceBase`, and `observationStatus`. There are no default indicator IDs; each ID and its meaning must be reviewed before allowlisting.
+- The importer preserves the raw `TIME_PERIOD`, published update date, frequency, unit metadata, observation status/exception, geographic source code and response SHA-256. It requires the returned `FREQ`, `UNIT` and `UNIT_MULT` to match the allowlist exactly; it parses period bounds using the configured frequency, so an ambiguous code such as `2026/1` is never guessed as a month or quarter. Source values are retained without implicit multiplication, so the configured `unit` label must reflect the exact published multiplier.
+- Writes target `nodaltra_agro_ref_indicators` only under `SET ROLE nodaltra_agro_ingest`; the application role retains SELECT only. The import-run ledger is idempotent by source SHA-256. The new data is visible through the existing read-only agro-economic intelligence query and appears in the baseline acquisition plan after the first successful load.
+- Missing secrets cause the scheduled job to skip safely. A dry-run must validate the complete series batch before any database write. This branch adds the pipeline but does not claim that the production database has already been migrated or populated.
+
 ### INEGI DENUE
 - `GET /api/agro/inegi/denue?municipality=22014&activity=431110&start=1&limit=20`
 - Worker secrets: `INEGI_DENUE_TOKEN` and `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` (comma-separated six-digit SCIAN classes).
@@ -95,7 +104,9 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 | Secret | Purpose |
 |---|---|
 | `INEGI_BIE_TOKEN` | INEGI BIE API token |
-| `INEGI_BIE_ALLOWED_INDICATORS` | Exact approved BIE indicator IDs |
+| `INEGI_BIE_ALLOWED_INDICATORS` | Exact approved BIE indicator IDs for the query endpoint |
+| `INEGI_BIE_SERIES_CONFIG_JSON` | Curated JSON allowlist mapping official indicator IDs to unit, frequency, geography and semantic contract |
+
 | `INEGI_DENUE_TOKEN` | INEGI DENUE API token |
 | `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` | Exact approved six-digit SCIAN activity classes |
 | `SENSORTHINGS_CONNECTIONS_JSON` | Tenant/location/system-specific HTTPS origin and bearer token registry |
@@ -106,7 +117,7 @@ Missing secrets cause the corresponding connector or importer to fail closed. No
 
 ## Remaining connector work
 
-1. Add a versioned domain dictionary and curated allowlist for economic indicators (INEGI BIE) relevant to crop, livestock, inputs and destination markets; avoid enabling arbitrary indicators.
+1. Curate and configure the first approved INEGI BIE indicator IDs and semantic mappings for crop, livestock, input-cost and destination-market context; the ingestion pipeline now exists, but IDs are intentionally not guessed or enabled by default.
 2. Configure actual tenant SensorThings endpoints only after the owner registers the system and confirms the approved origin.
 3. Add spatial geometry intersection against owner-approved parcels, then assess cloud mask, acquisition date, pixel resolution and seasonal validity before producing any derived agronomic feature.
 4. Add ADAPT 2.0 collection mapping with explicit unit conversion and lineage tests before allowing any data into operational ledgers.
@@ -118,7 +129,7 @@ No cross-tenant pooling, public producer profile, contact scraping, write-back t
 
 ## Follow-on implementation order
 
-1. Configure the BIE indicator and DENUE SCIAN allowlists with the initial Mexico agro-economic series and target activity classes.
+1. Configure the reviewed BIE series JSON and DENUE SCIAN allowlist; BIE ingestion will remain safely skipped until the three required secrets are configured and migration 049 is applied.
 2. Add owner-approved SensorThings connector configurations for systems already operated by each organization.
 3. Add spatial intersection and quality scoring for STAC imagery; do not infer yield or crop condition from asset metadata alone.
 4. Map ADAPT 2.0 subsets into crop/farm/operation contracts with explicit unit conversion and immutable source lineage.

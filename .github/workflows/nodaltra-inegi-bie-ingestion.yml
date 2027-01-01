@@ -1,0 +1,106 @@
+name: NODALTRA Agro — INEGI BIE controlled series ingestion
+
+on:
+  pull_request:
+    paths:
+      - "packages/nodaltra-postgres-command-ledger/**"
+      - "apps/nodaltra-api/src/agro-economic-intelligence.mjs"
+      - "apps/nodaltra-api/src/operating-system-governance.mjs"
+      - ".github/workflows/nodaltra-inegi-bie-ingestion.yml"
+  schedule:
+    - cron: "31 7 5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-inegi-bie-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate INEGI BIE mapper and PostgreSQL controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodaltra_ci_password
+          POSTGRES_DB: nodaltra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodaltra_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install PostgreSQL ledger dependencies
+        working-directory: packages/nodaltra-postgres-command-ledger
+        run: npm install --no-audit --no-fund
+      - name: Validate migrations, importers and ledger integration
+        working-directory: packages/nodaltra-postgres-command-ledger
+        run: npm run check
+      - name: Validate API tests and Worker build
+        working-directory: apps/nodaltra-api
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+          npm run build
+
+  ingest:
+    name: Refresh allowlisted public INEGI BIE series
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install pinned ingestion dependencies
+        working-directory: packages/nodaltra-postgres-command-ledger
+        run: npm install --no-audit --no-fund
+      - name: Check private credentials and explicit series configuration
+        id: preflight
+        env:
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
+          INEGI_BIE_API_TOKEN: ${{ secrets.INEGI_BIE_TOKEN }}
+          INEGI_BIE_SERIES_CONFIG_JSON: ${{ secrets.INEGI_BIE_SERIES_CONFIG_JSON }}
+        shell: bash
+        run: |
+          missing=()
+          [[ -n "$NODALTRA_AGRO_INGEST_DATABASE_URL" ]] || missing+=("NODALTRA_AGRO_INGEST_DATABASE_URL")
+          [[ -n "$INEGI_BIE_API_TOKEN" ]] || missing+=("INEGI_BIE_TOKEN")
+          [[ -n "$INEGI_BIE_SERIES_CONFIG_JSON" ]] || missing+=("INEGI_BIE_SERIES_CONFIG_JSON")
+          if (( ${#missing[@]} > 0 )); then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            printf '::notice::INEGI BIE ingestion skipped; missing required GitHub secrets: %s\n' "${missing[*]}"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Dry-run all configured series before PostgreSQL writes
+        if: steps.preflight.outputs.enabled == 'true'
+        working-directory: packages/nodaltra-postgres-command-ledger
+        env:
+          INEGI_BIE_API_TOKEN: ${{ secrets.INEGI_BIE_TOKEN }}
+          INEGI_BIE_SERIES_CONFIG_JSON: ${{ secrets.INEGI_BIE_SERIES_CONFIG_JSON }}
+        run: node scripts/import-inegi-bie-series.mjs --dry-run
+      - name: Persist series under the dedicated ingestion identity
+        if: steps.preflight.outputs.enabled == 'true'
+        working-directory: packages/nodaltra-postgres-command-ledger
+        env:
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
+          INEGI_BIE_API_TOKEN: ${{ secrets.INEGI_BIE_TOKEN }}
+          INEGI_BIE_SERIES_CONFIG_JSON: ${{ secrets.INEGI_BIE_SERIES_CONFIG_JSON }}
+        run: node scripts/import-inegi-bie-series.mjs

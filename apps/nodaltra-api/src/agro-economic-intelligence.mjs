@@ -28,6 +28,7 @@ export async function readAgroEconomicIntelligence(client, { stateCode = "MX-QRO
              FROM nodaltra_agro_ref_indicators i
              JOIN nodaltra_agro_ref_sources s USING (source_code)
             WHERE i.geography_code = $1
+               OR i.geography_code LIKE $1 || '-%'
                OR i.geography_code IN ('MX', 'MX-URBAN', 'MX-RURAL')
          ) latest
         WHERE row_number = 1

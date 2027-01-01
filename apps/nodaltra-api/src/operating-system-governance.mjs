@@ -152,6 +152,10 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
       "SELECT count(*)::integer AS total,max(observed_on)::text AS latest_observed_on,max(reviewed_at) AS latest_reviewed_at FROM public.nodaltra_agro_ref_market_quotes WHERE source_code=$1 AND review_status='human_reviewed'",
       ["SNIIM_REVIEWED_CAPTURE"]
     );
+    const bieReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(period_end)::text AS latest_period_end,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_indicators WHERE source_code=$1",
+      ["INEGI_BIE_API"]
+    );
     const cropSource = plan.recommendations.find(item => item.sourceId === "siap_agricultural_municipal");
     if (cropSource && Number(cropReadiness.rows[0]?.total || 0) > 0) {
       cropSource.status = "platform_reference_available";
@@ -173,6 +177,17 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
       sniimSource.latestObservedOn = sniimReadiness.rows[0].latest_observed_on;
       sniimSource.latestReviewedAt = sniimReadiness.rows[0].latest_reviewed_at;
       sniimSource.nextAction = "Las cotizaciones revisadas están disponibles como referencia de mercado. No son precio pagado al productor ni una oferta vinculante.";
+    }
+    const bieSource = plan.recommendations.find(item => item.sourceId === "inegi_bie_api");
+    if (bieSource && Number(bieReadiness.rows[0]?.total || 0) > 0) {
+      bieSource.status = "platform_reference_available";
+      bieSource.authorized = true;
+      bieSource.blockers = [];
+      bieSource.gates.ingestionVerified = true;
+      bieSource.recordsAvailable = Number(bieReadiness.rows[0].total);
+      bieSource.latestPeriodEnd = bieReadiness.rows[0].latest_period_end;
+      bieSource.latestImportedAt = bieReadiness.rows[0].latest_imported_at;
+      bieSource.nextAction = "Las series INEGI BIE configuradas están disponibles en el ledger público para contexto económico. No equivalen a precio de compra ni a inventario de una empresa.";
     }
     plan.statusCounts = plan.recommendations.reduce((counts,item) => {
       counts[item.status] = (counts[item.status] || 0) + 1;

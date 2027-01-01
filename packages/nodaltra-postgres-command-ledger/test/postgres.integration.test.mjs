@@ -198,9 +198,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         (source_code,observed_on,market_code,market_name,state_code,product_code,product_name,product_category,origin,quality_grade,presentation,presentation_quantity,presentation_unit,price_min,price_max,price_mode,normalized_min_per_kg,normalized_max_per_kg,normalized_mode_per_kg,normalization_method,source_url,source_sha256,source_record_id,reviewed_at,reviewed_by_hash,review_status)
         VALUES ('SNIIM_REVIEWED_CAPTURE',DATE '2026-12-31','QRO_TEST_MARKET','Mercado de prueba','MX-QRO','tomate_prueba','Tomate de prueba','frutas_hortalizas','Querétaro','Primera','caja',20,'kg',100,120,110,5,6,5.5,'presentation_quantity_to_kg:20','https://www.economia-sniim.gob.mx/Nuevo/',repeat('d',64),'TEST-QUOTE-1',now(),repeat('e',64),'human_reviewed')`);
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1);
+      await ingestClient.query(`INSERT INTO nodaltra_agro_ref_indicators
+        (source_code,indicator_code,indicator_name,period_start,period_end,geography_code,geography_label,value,unit,variation_basis,reference_base,observation_status,source_url,metadata)
+        VALUES ('INEGI_BIE_API','test.inpc.annual','Indicador de prueba INEGI BIE',DATE '2025-01-01',DATE '2025-12-31','MX-QRO','Querétaro',4.25,'%','annual_pct','INPC','official','https://www.inegi.org.mx/servicios/api-indicadores/','{"indicatorId":"123456","timePeriod":"2025"}'::jsonb)`);
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_indicators WHERE source_code='INEGI_BIE_API'")).rows[0].count), 1);
       await ingestClient.query("SET LOCAL ROLE nodaltra_app");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1, "application role can read imported public crop reference data");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1, "application role can read reviewed SNIIM quotes");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_indicators WHERE source_code='INEGI_BIE_API'")).rows[0].count), 1, "application role can read persisted INEGI BIE series");
       await ingestClient.query("ROLLBACK");
     } catch (error) {
       try { await ingestClient.query("ROLLBACK"); } catch {}
