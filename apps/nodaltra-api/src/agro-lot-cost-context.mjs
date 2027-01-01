@@ -39,31 +39,44 @@ function normalizedEvidenceStatus(status, evidence) {
   return "declared";
 }
 
-function toDirectCost(row) {
-  const amountMinor = String(row.netAllocatedMinor ?? "0");
-  if (!/^(?:0|[1-9][0-9]*)$/.test(amountMinor) || BigInt(amountMinor) <= 0n) return null;
-  const evidenceStatus = normalizedEvidenceStatus(row.captureEvidenceStatus, row.evidence);
+function toDirectCostGroup(rows) {
+  const first = rows[0];
+  const netAllocatedMinor = rows.reduce((sum, row) => sum + BigInt(String(row.netAllocatedMinor || "0")), 0n);
+  if (netAllocatedMinor <= 0n) return null;
+  const evidence = first.evidence;
+  const evidenceStatus = normalizedEvidenceStatus(first.captureEvidenceStatus, evidence);
+  const methods = [...new Set(rows.map(row=>row.allocationMethod).filter(Boolean))].sort();
+  const drivers = rows.map(row=>({value:row.driverValue,unit:row.driverUnit}));
   return {
-    costId: row.costEntryId,
-    costCode: row.costCode,
-    description: row.costCode,
-    recordBasis: row.recordBasis,
+    costId: first.costEntryId,
+    costCode: first.costCode,
+    description: first.costCode,
+    recordBasis: first.recordBasis,
     evidenceStatus,
-    reviewStatus: row.captureEvidenceStatus === "verified"
-      ? "verified" : row.captureEvidenceStatus === "disputed" ? "rejected" : "pending_review",
-    allocationStatus: row.allocationMethod === "direct" ? "direct" : "allocated",
-    allocationMethod: row.allocationMethod,
-    allocationDriverValue: row.driverValue,
-    allocationDriverUnit: row.driverUnit,
-    allocationId: row.allocationId,
-    allocationSha256: row.allocationSha256,
-    sourceSha256: row.entrySha256,
-    amountMinor,
-    currencyCode: row.currency,
-    occurredOn: row.occurredOn,
-    sourceRef: "agro-cost-ledger:" + row.costEntryId,
-    evidenceRefs: evidenceStatus === "documented" ? evidenceReferences(row.evidence) : []
+    reviewStatus: first.captureEvidenceStatus === "verified" && evidenceStatus === "documented"
+      ? "verified" : first.captureEvidenceStatus === "disputed" ? "rejected" : "pending_review",
+    allocationStatus: methods.length === 1 && methods[0] === "direct" ? "direct" : "allocated",
+    allocationMethod: methods.length === 1 ? methods[0] : "mixed",
+    allocationDriverValue: drivers.length === 1 ? drivers[0].value : null,
+    allocationDriverUnit: drivers.length === 1 ? drivers[0].unit : null,
+    allocationCount: rows.length,
+    amountMinor: netAllocatedMinor.toString(),
+    currencyCode: first.currency,
+    occurredOn: first.occurredOn,
+    sourceRef: "agro-cost-ledger:" + first.costEntryId,
+    evidenceRefs: evidenceStatus === "documented" ? evidenceReferences(evidence) : []
   };
+}
+
+function aggregateDirectCosts(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    if (row.targetType !== "production_lot") continue;
+    const list = groups.get(row.costEntryId) || [];
+    list.push(row);
+    groups.set(row.costEntryId, list);
+  }
+  return [...groups.values()].map(toDirectCostGroup).filter(Boolean);
 }
 
 function fingerprintRow(row) {
@@ -153,10 +166,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
   }
 
   const rows = ledger.rows;
-  const costRows = rows
-    .filter(row => row.targetType === "production_lot")
-    .map(toDirectCost)
-    .filter(Boolean);
+  const costRows = aggregateDirectCosts(rows);
   const parentAllocations = rows
     .filter(row => row.targetType !== "production_lot" && BigInt(String(row.netAllocatedMinor || "0")) > 0n)
     .map(row => ({
@@ -183,6 +193,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
   );
   const coverage = coverageResult.rows[0] || null;
   const contextMaterial = {
+    allocationReadComplete: rows.length < 1000,
     version: "nodaltra-agro-lot-cost-context/v1",
     ledgerSchema: "append_only_v1",
     tenantId, locationId,
@@ -212,7 +223,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     coverageSchemaAvailable: coverageResult.schemaAvailable
   };
   return {
-    available: true, schemaVersion: 1,
+    available: rows.length < 1000, schemaVersion: 1, truncated: rows.length >= 1000,
     costRows, parentAllocations, coverageAvailable: coverageResult.schemaAvailable,
     coverage, contextMaterial, allocationCount: rows.length,
     parentAllocationCount: parentAllocations.length
