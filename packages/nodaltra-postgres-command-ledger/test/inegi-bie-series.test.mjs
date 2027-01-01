@@ -23,7 +23,8 @@ const seriesConfig = [{
   sourceUnitMultiplier: "0",
   variationBasis: "annual_pct",
   referenceBase: "INPC",
-  observationStatus: "official"
+  observationStatus: "official",
+  observationStatusMap: { "1": "official" }
 }];
 
 const responseFor = observations => new Response(JSON.stringify({
@@ -45,6 +46,10 @@ test("requires an explicit, bounded BIE series allowlist with declared semantics
   assert.throws(() => validateInegiBieSeriesConfig([{ ...seriesConfig[0], indicatorId: "1" }]), { code: "INVALID_BIE_INDICATOR_ID" });
   assert.throws(() => validateInegiBieSeriesConfig([{ ...seriesConfig[0], unapproved: true }]), { code: "UNKNOWN_BIE_CONFIG_FIELD" });
   assert.throws(() => validateInegiBieSeriesConfig([seriesConfig[0], seriesConfig[0]]), { code: "DUPLICATE_BIE_SERIES" });
+  assert.throws(() => validateInegiBieSeriesConfig([
+    seriesConfig[0],
+    { ...seriesConfig[0], indicatorId: "654321" }
+  ]), { code: "DUPLICATE_BIE_SERIES" });
   assert.throws(() => validateInegiBieSeriesConfig([]), { code: "INVALID_BIE_CONFIG" });
 });
 
@@ -86,6 +91,9 @@ test("maps numeric BIE observations with dates, source metadata and configured s
   assert.equal(row.published_at, "2026-12-31T00:00:00.000Z");
   assert.equal(row.observation_status, "official");
   assert.equal(row.metadata.sourceObservationStatus, "1");
+  assert.throws(() => mapInegiBieObservation(seriesConfig[0], {
+    TIME_PERIOD: "2025", OBS_VALUE: "4.25", OBS_STATUS: "P"
+  }), { code: "UNMAPPED_BIE_OBSERVATION_STATUS" });
   assert.equal(row.metadata.sourceResponseSha256, "a".repeat(64));
   assert.equal(JSON.stringify(row).includes("secret-token"), false);
 });

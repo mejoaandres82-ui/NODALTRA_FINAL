@@ -44,9 +44,10 @@ export function validateInegiBieSeriesConfig(input) {
   const allowedKeys = new Set([
     "indicatorId", "indicatorCode", "indicatorName", "geographyCode",
     "geographyLabel", "unit", "periodFrequency", "sourceFrequencyCode",
-    "sourceUnitCode", "sourceUnitMultiplier", "variationBasis", "referenceBase", "observationStatus"
+    "sourceUnitCode", "sourceUnitMultiplier", "variationBasis", "referenceBase", "observationStatus", "observationStatusMap"
   ]);
-  const seen = new Set();
+  const seenByIndicatorId = new Set();
+  const seenByTargetCode = new Set();
   return entries.map((entry, index) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw failure("INVALID_BIE_CONFIG", "La serie " + index + " debe ser un objeto.");
@@ -68,6 +69,17 @@ export function validateInegiBieSeriesConfig(input) {
     if (!unitMultiplier || unitMultiplier.length > 4 || !Number.isInteger(Number(unitMultiplier))) throw failure("INVALID_BIE_SOURCE_UNIT_MULTIPLIER", "sourceUnitMultiplier debe coincidir con UNIT_MULT publicado por INEGI.");
     if (!VARIATION_BASES.has(entry.variationBasis)) throw failure("INVALID_BIE_VARIATION_BASIS", "variationBasis no corresponde al dominio SQL.");
     if (!OBSERVATION_STATUSES.has(entry.observationStatus)) throw failure("INVALID_BIE_OBSERVATION_STATUS", "observationStatus debe ser official, preliminary o estimate.");
+    const rawStatusMap = entry.observationStatusMap ?? {};
+    if (!rawStatusMap || typeof rawStatusMap !== "object" || Array.isArray(rawStatusMap) || Object.keys(rawStatusMap).length > 20) {
+      throw failure("INVALID_BIE_OBSERVATION_STATUS_MAP", "observationStatusMap debe ser un objeto de hasta 20 códigos fuente.");
+    }
+    const observationStatusMap = {};
+    for (const [sourceCode, targetStatus] of Object.entries(rawStatusMap)) {
+      if (!sourceCode || sourceCode.length > 12 || !OBSERVATION_STATUSES.has(targetStatus)) {
+        throw failure("INVALID_BIE_OBSERVATION_STATUS_MAP", "Cada código OBS_STATUS debe mapearse explícitamente a official, preliminary o estimate.");
+      }
+      observationStatusMap[sourceCode] = targetStatus;
+    }
     const normalized = {
       indicatorId,
       indicatorCode,
@@ -81,11 +93,14 @@ export function validateInegiBieSeriesConfig(input) {
       sourceUnitMultiplier: requiredString(entry.sourceUnitMultiplier, "sourceUnitMultiplier", 4),
       variationBasis: entry.variationBasis,
       referenceBase: requiredString(entry.referenceBase, "referenceBase", 100),
-      observationStatus: entry.observationStatus
+      observationStatus: entry.observationStatus,
+      observationStatusMap
     };
-    const key = [normalized.indicatorId, normalized.geographyCode, normalized.variationBasis].join(":");
-    if (seen.has(key)) throw failure("DUPLICATE_BIE_SERIES", "La configuración repite indicador, geografía y base de variación.");
-    seen.add(key);
+    const idKey = [normalized.indicatorId, normalized.geographyCode, normalized.variationBasis].join(":");
+    const targetKey = [normalized.indicatorCode, normalized.geographyCode, normalized.variationBasis].join(":");
+    if (seenByIndicatorId.has(idKey) || seenByTargetCode.has(targetKey)) throw failure("DUPLICATE_BIE_SERIES", "La configuración repite indicador, geografía y base de variación o colisiona con el código de destino.");
+    seenByIndicatorId.add(idKey);
+    seenByTargetCode.add(targetKey);
     return normalized;
   });
 }
@@ -158,6 +173,8 @@ export function mapInegiBieObservation(config, observation, seriesMetadata = {},
   if (value === null) return null;
   const period = parseInegiBiePeriod(String(observation.TIME_PERIOD || ""), config.periodFrequency);
   const sourceObservationStatus = observation.OBS_STATUS == null ? null : String(observation.OBS_STATUS).slice(0, 80);
+  const mappedObservationStatus = sourceObservationStatus ? config.observationStatusMap?.[sourceObservationStatus] : config.observationStatus;
+  if (!OBSERVATION_STATUSES.has(mappedObservationStatus)) throw failure("UNMAPPED_BIE_OBSERVATION_STATUS", "OBS_STATUS de INEGI no tiene una traducción explícita aprobada.");
   const sourceObservationException = observation.OBS_EXCEPTION == null ? null : String(observation.OBS_EXCEPTION).slice(0, 120);
   const sourceObservationNote = observation.OBS_NOTE == null ? null : String(observation.OBS_NOTE).slice(0, 240);
   const metadata = {
@@ -194,7 +211,7 @@ export function mapInegiBieObservation(config, observation, seriesMetadata = {},
     unit: config.unit,
     variation_basis: config.variationBasis,
     reference_base: config.referenceBase,
-    observation_status: config.observationStatus,
+    observation_status: mappedObservationStatus,
     source_url: SOURCE_URL,
     notes,
     metadata
