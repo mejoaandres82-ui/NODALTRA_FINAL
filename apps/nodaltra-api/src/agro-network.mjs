@@ -6,7 +6,7 @@ import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { evaluateAgroQualityCompatibility, normalizeAgroQualityRequirements, normalizeAgroQualityResults } from "./agro-quality.mjs";
-import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest } from "./agro-costs.mjs";
+import { normalizeAgroCostEntry, normalizeAgroCostAllocation, normalizeAgroCostEvidence, validateAgroCostIdempotencyKey, hashAgroCostRequest, calculateAgroCostProration } from "./agro-costs.mjs";
 import { createAgroInputItem, listAgroInputItems, listAgroInputLots, issueAgroInput, reverseAgroInputConsumption, recordAgroInputWaste, recordAgroInputAdjustment, changeAgroInputLotStatus } from "./agro-input-inventory.mjs";
 import { readAgroLotNetback, validateAgroCostCoverageAttestation } from "./agro-netback.mjs";
 
@@ -619,6 +619,102 @@ api.post("/costs/:costEntryId/allocations",async ctx=>{
     normalized.formulaVersion,normalized.allocationNote,normalized.idempotencyKey,requestHash,u.userId]
   );
   return{...result.rows[0],replayed:false};
+ });
+ return ctx.json({ok:true,...saved},saved.replayed?200:201);
+});
+
+
+api.post("/costs/:costEntryId/prorate-cycle",async ctx=>{
+ origin(ctx);
+ const body=obj(await readJson(ctx,8*1024));
+ const costEntryId=id(ctx.req.param("costEntryId"),"costEntryId");
+ const productionCycleId=id(body.productionCycleId,"productionCycleId");
+ const idempotencyKey=validateAgroCostIdempotencyKey(body.idempotencyKey);
+ const allocationPeriodStart=dt(body.allocationPeriodStart,"allocationPeriodStart");
+ const allocationPeriodEnd=dt(body.allocationPeriodEnd,"allocationPeriodEnd");
+ if(allocationPeriodStart&&allocationPeriodEnd&&allocationPeriodEnd<allocationPeriodStart)
+  fail("INVALID_ALLOCATION_PERIOD","El fin del periodo no puede ser anterior al inicio.");
+ const allocationNote=str(body.allocationNote??"","allocationNote",500,true)||
+  "Prorrateo determinista basado en cantidad original producida del lote.";
+ const batchKey="agro-proration:"+createHash("sha256").update(idempotencyKey).digest("hex").slice(0,48);
+ const saved=await scoped(ctx,"agro.cost.allocate","agro_production",async(c,a,u)=>{
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost_proration:'||$1||':'||$2||':'||$3,0))",
+   [a.tenantId,a.locationId,batchKey]
+  );
+  await c.query(
+   "SELECT pg_advisory_xact_lock(hashtextextended('nodaltra_agro_cost:'||$1||':'||$2||':'||$3::text,0))",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  const sourceResult=await c.query(
+   "SELECT cost_entry_id,entry_type,record_basis,amount_minor::text AS amount_minor,domain,cost_code,currency FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  if(!sourceResult.rowCount||sourceResult.rows[0].entry_type!=="cost")
+   fail("COST_ENTRY_NOT_FOUND","El costo original no existe en esta sucursal.",404);
+  const source=sourceResult.rows[0];
+  if(source.record_basis!=="actual")
+   fail("PRORATION_REQUIRES_ACTUAL_COST","Solo se pueden prorratear costos reales incurridos; estimados, presupuestos y pronósticos no se asignan como costo real.",409);
+  const reversalResult=await c.query(
+   "SELECT COALESCE(sum(amount_minor),0)::text AS amount FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND reversal_of_entry_id=$3 AND entry_type='reversal'",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  if(BigInt(reversalResult.rows[0].amount)>0n)
+   fail("PRORATION_SOURCE_REVERSED","El costo tiene una reversión; revisa y registra una fuente vigente antes de prorratear.",409);
+  const lotResult=await c.query(
+   "SELECT production_lot_id AS \"productionLotId\",quantity_produced::text AS \"quantityProduced\",quantity_unit AS \"quantityUnit\" FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_cycle_id=$3 AND quantity_produced>0 ORDER BY production_lot_id",
+   [a.tenantId,a.locationId,productionCycleId]
+  );
+  if(lotResult.rowCount<2)
+   fail("PRORATION_NEEDS_MULTIPLE_LOTS","El ciclo debe tener al menos dos lotes con producción original positiva.",409);
+  const proration=calculateAgroCostProration(source.amount_minor,lotResult.rows);
+  const allocationRequests=proration.allocations.map(item=>{
+   const allocationIdempotency=batchKey+":"+createHash("sha256").update(item.productionLotId).digest("hex").slice(0,32);
+   const allocation={
+    targetType:"production_lot",targetId:item.productionLotId,
+    allocatedAmountMinor:item.allocatedAmountMinor,allocationMethod:"harvested_quantity",
+    driverValue:item.originalQuantityProduced,driverUnit:item.quantityUnit,
+    allocationPeriodStart,allocationPeriodEnd,formulaVersion:1,allocationNote,
+    idempotencyKey:allocationIdempotency
+   };
+   return { ...item, allocation, requestHash:hashAgroCostRequest({costEntryId,productionCycleId,allocation}) };
+  });
+  const prior=await c.query(
+   "SELECT idempotency_key,request_sha256,allocation_id FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key LIKE $3 ORDER BY idempotency_key",
+   [a.tenantId,a.locationId,batchKey+":%"]
+  );
+  if(prior.rowCount){
+   const expected=new Map(allocationRequests.map(item=>[item.allocation.idempotencyKey,item.requestHash]));
+   if(prior.rowCount!==allocationRequests.length||prior.rows.some(row=>expected.get(row.idempotency_key)!==row.request_sha256))
+    fail("PRORATION_IDEMPOTENCY_CONFLICT","La clave de prorrateo ya existe con otro contenido o un conjunto incompleto de asignaciones.",409);
+   return {replayed:true,costEntryId,productionCycleId,currency:source.currency,...proration,allocationIds:prior.rows.map(row=>row.allocation_id)};
+  }
+  const existing=await c.query(
+   "SELECT count(*)::integer AS allocation_count FROM public.nodaltra_agro_cost_allocations WHERE tenant_id=$1 AND location_id=$2 AND cost_entry_id=$3",
+   [a.tenantId,a.locationId,costEntryId]
+  );
+  if(Number(existing.rows[0].allocation_count)>0)
+   fail("COST_ALREADY_ALLOCATED","Este costo ya tiene asignaciones. No se vuelve a prorratear: conserva las asignaciones vigentes y registra una nueva fuente si corresponde.",409);
+  const allocationIds=[];
+  for(const item of allocationRequests){
+   const allocationId=randomUUID();
+   const inserted=await c.query(
+    "INSERT INTO public.nodaltra_agro_cost_allocations("+
+    "tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,"+
+    "production_unit_id,production_cycle_id,production_lot_id,herd_batch_id,animal_id,"+
+    "allocated_amount_minor,allocation_method,driver_value,driver_unit,"+
+    "allocation_period_start,allocation_period_end,formula_version,allocation_note,"+
+    "idempotency_key,request_sha256,actor_id) "+
+    "VALUES($1,$2,$3,$4,'allocation','production_lot',NULL,NULL,$5,NULL,NULL,$6,"+
+    "'harvested_quantity',$7,$8,$9,$10,1,$11,$12,$13,$14) RETURNING allocation_id",
+    [a.tenantId,a.locationId,allocationId,costEntryId,item.productionLotId,
+     item.allocatedAmountMinor,item.originalQuantityProduced,item.quantityUnit,
+     allocationPeriodStart,allocationPeriodEnd,allocationNote,
+     item.allocation.idempotencyKey,item.requestHash,u.userId]
+   );
+   allocationIds.push(inserted.rows[0].allocation_id);
+  }
+  return {replayed:false,costEntryId,productionCycleId,currency:source.currency,...proration,allocationIds};
  });
  return ctx.json({ok:true,...saved},saved.replayed?200:201);
 });
