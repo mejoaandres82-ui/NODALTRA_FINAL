@@ -193,11 +193,12 @@ async function claimWeatherSourceSlot(pool, target, providerId) {
 async function finishWeatherSourceSlot(pool, target, providerId, success) {
   return withTransaction(pool, async client => {
     const result = await client.query(
-      "SELECT public.nodaltra_finish_weather_source_slot($1,$2,$3,$4,$5,$6) AS finished",
+      "SELECT public.nodaltra_finish_weather_source_slot($1,$2,$3,$4,$5,$6,$7) AS finished",
       [
         target.tenantId,
         target.locationId,
         target.baselineId,
+        Number(target.baselineVersion),
         target.weatherSite.siteId,
         providerId,
         success === true

@@ -141,7 +141,7 @@ function insertPool(insertedRows, { claimAllowed = true, calls = [] } = {}) {
             return { rows: [{ claimed: claimAllowed }] };
           }
           if (sql.includes("nodaltra_finish_weather_source_slot")) {
-            calls.push({ type: "finish", providerId: args[4], success: args[5] });
+            calls.push({ type: "finish", providerId: args[5], success: args[6], baselineVersion: args[3] });
             return { rows: [{ finished: true }] };
           }
           assert.match(sql, /nodaltra_append_weather_observation/);

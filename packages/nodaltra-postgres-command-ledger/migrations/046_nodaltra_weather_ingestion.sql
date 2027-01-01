@@ -2,7 +2,7 @@
 -- This migration adds a narrowly-scoped system capability; it does not grant the
 -- runtime general cross-tenant table access or an actor impersonation facility.
 
--- Serialize baseline revision appends, source-slot claims and weather appends
+-- Serialize baseline revision appends, source-slot claims/completions and weather appends
 -- over the same tenant/location/baseline advisory key.
 CREATE OR REPLACE FUNCTION public.nodaltra_validate_operating_baseline_append()
 RETURNS trigger
@@ -429,34 +429,7 @@ CREATE TABLE IF NOT EXISTS public.nodaltra_weather_ingestion_checkpoints (
   location_id text NOT NULL,
   baseline_id text NOT NULL,
   baseline_version integer NOT NULL CHECK (baseline_version > 0),
-  site_id text NOT NULL CHECK (site_id ~ '^[a-z][a-z0-9_.-]{1,63}
-  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)
-  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.nodaltra_weather_ingestion_targets() TO nodaltra_app;
-GRANT EXECUTE ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) TO nodaltra_app;
-REVOKE ALL ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text)
-  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,text,text,boolean)
-  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text)
-  TO nodaltra_app;
-GRANT EXECUTE ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,text,text,boolean)
-  TO nodaltra_app;
-
-COMMENT ON FUNCTION public.nodaltra_weather_ingestion_targets() IS
-  'Returns a minimized validation snapshot only for current owner-consented weather sites; scheduled NODALTRA weather ingestion uses this instead of bypassing tenant RLS.';
-COMMENT ON TABLE public.nodaltra_weather_ingestion_checkpoints IS
-  'Private per-tenant/site/provider retry and cadence checkpoint. Runtime access is mediated only by scoped SQL functions.';
-COMMENT ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text) IS
-  'Atomically reserves a provider/site polling slot for the exact current owner-consented baseline; enforces daily NASA and five-hour MET Norway cooldowns even after failed attempts.';
-COMMENT ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,text,text,boolean) IS
-  'Records the outcome of the most recent claimed provider/site collection without changing observation evidence.';
-COMMENT ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) IS
-  'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; returns inserted, duplicate, stale_target or provider_not_authorized.';
-
-COMMIT;
-),
+  site_id text NOT NULL CHECK (site_id ~ '^[a-z][a-z0-9_.-]{1,63}$'),
   provider_id text NOT NULL CHECK (provider_id IN ('nasa_power_daily','met_norway_locationforecast')),
   last_attempt_at timestamptz NOT NULL,
   next_allowed_at timestamptz NOT NULL,
@@ -471,7 +444,6 @@ COMMIT;
   FOREIGN KEY (tenant_id,location_id)
     REFERENCES public.nodaltra_locations(tenant_id,location_id) ON DELETE RESTRICT
 );
-
 REVOKE ALL ON TABLE public.nodaltra_weather_ingestion_checkpoints
   FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
@@ -579,10 +551,13 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.nodaltra_finish_weather_source_slot(text,text,text,text,text,boolean);
+
 CREATE OR REPLACE FUNCTION public.nodaltra_finish_weather_source_slot(
   p_tenant_id text,
   p_location_id text,
   p_baseline_id text,
+  p_baseline_version integer,
   p_site_id text,
   p_provider_id text,
   p_success boolean
@@ -594,10 +569,18 @@ SET search_path=pg_catalog,public
 SET row_security=off
 AS $$
 BEGIN
-  IF p_provider_id NOT IN ('nasa_power_daily','met_norway_locationforecast')
+  IF p_tenant_id IS NULL OR p_location_id IS NULL OR p_baseline_id IS NULL
+    OR p_baseline_version IS NULL OR p_site_id IS NULL
+    OR p_provider_id IS NULL OR p_provider_id NOT IN ('nasa_power_daily','met_norway_locationforecast')
     OR p_success IS NULL THEN
     RAISE EXCEPTION 'Invalid weather source completion scope' USING ERRCODE='22023';
   END IF;
+
+  -- Finish only the exact baseline version that reserved this slot.
+  -- The shared key serializes completion with baseline revisions and new claims.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(p_tenant_id || ':' || p_location_id || ':' || p_baseline_id,0)
+  );
 
   UPDATE public.nodaltra_weather_ingestion_checkpoints
   SET last_outcome=CASE WHEN p_success THEN 'succeeded' ELSE 'failed' END,
@@ -606,20 +589,33 @@ BEGIN
   WHERE tenant_id=p_tenant_id
     AND location_id=p_location_id
     AND baseline_id=p_baseline_id
+    AND baseline_version=p_baseline_version
     AND site_id=p_site_id
     AND provider_id=p_provider_id;
   RETURN FOUND;
 END;
 $$;
-
 REVOKE ALL ON FUNCTION public.nodaltra_weather_ingestion_targets()
   FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)
   FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text)
+  FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,integer,text,text,boolean)
+  FROM PUBLIC,anon,authenticated,service_role;
+
 GRANT EXECUTE ON FUNCTION public.nodaltra_weather_ingestion_targets() TO nodaltra_app;
 GRANT EXECUTE ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) TO nodaltra_app;
+GRANT EXECUTE ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text) TO nodaltra_app;
+GRANT EXECUTE ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,integer,text,text,boolean) TO nodaltra_app;
 
 COMMENT ON FUNCTION public.nodaltra_weather_ingestion_targets() IS
   'Returns a minimized validation snapshot only for current owner-consented weather sites; scheduled NODALTRA weather ingestion uses this instead of bypassing tenant RLS.';
+COMMENT ON TABLE public.nodaltra_weather_ingestion_checkpoints IS
+  'Private per-tenant/site/provider retry and cadence checkpoint. Runtime access is mediated only by scoped SQL functions.';
+COMMENT ON FUNCTION public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text) IS
+  'Atomically reserves a provider/site polling slot for the exact current owner-consented baseline; enforces daily NASA and five-hour MET Norway cooldowns even after failed attempts.';
+COMMENT ON FUNCTION public.nodaltra_finish_weather_source_slot(text,text,text,integer,text,text,boolean) IS
+  'Finishes only the exact baseline-version reservation and cannot overwrite a later baseline version.';
 COMMENT ON FUNCTION public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb) IS
   'Appends only allowlisted NASA POWER modelled daily weather or MET Norway forecasts for the exact current owner-consented site; returns inserted, duplicate, stale_target or provider_not_authorized.';
