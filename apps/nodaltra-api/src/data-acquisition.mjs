@@ -71,15 +71,15 @@ export function buildDataAcquisitionPlan(baseline, { catalog = SOURCE_CATALOG } 
     if (!covered || source.status === "out_of_coverage") {
       status = "out_of_coverage";
       nextAction = "No utilizar en esta jurisdicción. No rellenar datos faltantes con esta fuente.";
-    } else if (source.status === "assisted_capture_only") {
-      status = "owner_reviewed_capture";
-      nextAction = "Consultar el boletín y capturar con mercado, presentación, unidad, origen y fecha.";
     } else if (missingClasses.length) {
       status = "data_policy_review_required";
       nextAction = "El propietario debe revisar y autorizar las clases de datos adicionales antes de capturar.";
     } else if (!consentGranted) {
       status = "owner_consent_required";
       nextAction = "Revisar y aprobar finalidad y alcance de monitoreo; no se realizará conexión.";
+    } else if (source.status === "assisted_capture_only") {
+      status = "owner_reviewed_capture";
+      nextAction = "Consultar el boletín y capturar con mercado, presentación, unidad, origen y fecha.";
     } else if (activeSystems.length && !degradedSystems) {
       status = "connected_read_only";
       nextAction = "Fuente declarada en un sistema de solo lectura; monitorizar calidad y vigencia.";
