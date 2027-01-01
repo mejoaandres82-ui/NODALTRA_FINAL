@@ -53,6 +53,17 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       app_crop_read: true, app_crop_insert: false, app_crop_update: false,
       ingest_crop_insert: true, ingest_crop_update: true, ingest_crop_delete: false
     });
+    const sniimQuotePrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quotes','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quotes','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','INSERT') AS ingest_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','UPDATE') AS ingest_update,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','DELETE') AS ingest_delete
+    `);
+    assert.deepEqual(sniimQuotePrivileges.rows[0], {
+      app_read: true, app_insert: false, ingest_insert: true, ingest_update: true, ingest_delete: false
+    });
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
     const agroEventPrivileges = await admin.query(`
@@ -183,8 +194,13 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_ingestion_runs")).rows[0].count), 1);
       await ingestClient.query("INSERT INTO nodaltra_agro_ref_crop_production(source_code,agricultural_year,geography_code,geography_label,state_code,municipality_code,municipality_label,crop_code,crop_name,production_unit,cycle_code,cycle_name,modality_code,modality_name,production_volume,record_key,source_sha256,source_url) VALUES ('SIAP_AGRICOLA_MUNI',2025,'MX-QRO','Querétaro','MX-QRO','22-014','El Marqués','001','Maíz grano','Toneladas','pv','Primavera-Verano','temporal','Temporal',5500,repeat('b',64),repeat('c',64),'https://nube.agricultura.gob.mx/datosAbiertos/Agricola.php')");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1);
+      await ingestClient.query(`INSERT INTO nodaltra_agro_ref_market_quotes
+        (source_code,observed_on,market_code,market_name,state_code,product_code,product_name,product_category,origin,quality_grade,presentation,presentation_quantity,presentation_unit,price_min,price_max,price_mode,normalized_min_per_kg,normalized_max_per_kg,normalized_mode_per_kg,normalization_method,source_url,source_sha256,source_record_id,reviewed_at,reviewed_by_hash,review_status)
+        VALUES ('SNIIM_REVIEWED_CAPTURE',DATE '2026-12-31','QRO_TEST_MARKET','Mercado de prueba','MX-QRO','tomate_prueba','Tomate de prueba','frutas_hortalizas','Querétaro','Primera','caja',20,'kg',100,120,110,5,6,5.5,'presentation_quantity_to_kg:20','https://www.economia-sniim.gob.mx/Nuevo/',repeat('d',64),'TEST-QUOTE-1',now(),repeat('e',64),'human_reviewed')`);
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1);
       await ingestClient.query("SET LOCAL ROLE nodaltra_app");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1, "application role can read imported public crop reference data");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1, "application role can read reviewed SNIIM quotes");
       await ingestClient.query("ROLLBACK");
     } catch (error) {
       try { await ingestClient.query("ROLLBACK"); } catch {}
