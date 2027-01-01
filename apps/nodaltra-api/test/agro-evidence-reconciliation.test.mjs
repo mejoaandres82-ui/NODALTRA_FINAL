@@ -8,7 +8,7 @@ const quote = {
   source_code:"SNIIM_REVIEWED_CAPTURE", source_url:"https://www.economia-sniim.gob.mx/Nuevo/",
   source_sha256:hash, source_record_id:"QRO-01", reviewed_at:"2027-01-01T10:00:00Z",
   reviewed_by_hash:hash, review_status:"human_reviewed", observed_on:"2026-12-31",
-  product_code:"tomate", product_name:"Tomate saladette", market_code:"QRO",
+  product_code:"tomate", product_name:"Tomate saladette", market_code:"QRO", state_code:"MX-QRO",
   market_name:"Mercado de Abasto de Querétaro", origin:"Michoacán", quality_grade:"Primera",
   presentation:"caja", presentation_quantity:20, presentation_unit:"kg",
   price_min:100, price_max:120, price_mode:110, currency_code:"MXN"
