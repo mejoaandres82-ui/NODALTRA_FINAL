@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELD_AGENT_TOOLS,
+  FIELD_AGENT_SYSTEM_PROMPT,
   normalizeAgentMessages,
   fallbackFieldAssistant,
   runFieldAgent
@@ -128,4 +129,10 @@ test("no confía en respuestas vacías ni en argumentos mal formados", async () 
   });
   assert.equal(executed,0);
   assert.equal(malformed.provider,"deterministic_fallback");
+});
+
+test("Acompaña distinguishes private cost permissions from zero or missing costs",()=>{
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/cost_ledger_permission_required/);
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/nunca digas que el costo es cero/);
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/otra persona autorizada revise evidencia/);
 });

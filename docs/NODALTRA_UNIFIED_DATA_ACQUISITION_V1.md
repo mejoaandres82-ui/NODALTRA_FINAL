@@ -159,6 +159,44 @@ These thresholds are operational triage rules for this version, not claims of st
 
 The authenticated economic workspace renders each source status and technical score. If migrations 047 or 050 have not reached the database yet, the API reports `schema_migration_pending` for that source and continues returning the other available intelligence. If migration 048 is pending, the legacy SNIIM query remains readable but records are classified as unreviewed and cannot pass the current-price gate.
 
+
+## Lot-level economic evidence and private cost ledger v1
+
+This implementation connects the public reference plane to each authorized lot decision context while preserving the tenant's private operating data boundary.
+
+### Private cost ledger
+
+- Migration: `051_agro_lot_cost_ledger.sql`.
+- Tables: `nodaltra_agro_cost_entries` and `nodaltra_agro_cost_reviews`.
+- Every cost entry is bound by composite tenant, location and production-lot keys. It stores category, description, actual/estimated/budget/forecast basis, declared/disputed capture status, direct/allocated/unallocated state, allocation method, amount in integer minor units, currency, date, source reference and bounded evidence references.
+- A capture cannot self-declare as `documented`. It starts as declared or disputed. A second authorized actor must append a `verified` or `rejected` review event with a separate evidence reference; a reviewer cannot verify their own captured expense.
+- Both tables use FORCE RLS with the selected `app.tenant_id` and `app.location_id`. The runtime can SELECT/INSERT only; UPDATE, DELETE and TRUNCATE are revoked and database triggers reject mutation. Database identity guards require `created_by` and `reviewed_by` to match `app.user_id`, and reject self-review. No public/API role can read the tables. Both cost capture and review reads require `operations.manage`; lot contexts for `operations.read` members omit cost entries and internal seller asking prices entirely.
+- Endpoints under `/api/agro/network`:
+  - `GET /lots/:lotId/costs` — private cost ledger for the active tenant/location.
+  - `POST /lots/:lotId/costs` — append a cost capture with idempotency key.
+  - `POST /lots/:lotId/costs/:costEntryId/reviews` — append a review as a different authorized actor.
+- The user interface exposes cost capture and independent review from each lot card. A review form appears only to a member with `operations.manage` who is not the original cost author. It records document references/identifiers only; no files are uploaded to paid storage. Read-only members see public market/demand evidence but receive an explicit permission message for private costs and seller asking prices.
+
+### Decision-context assembly
+
+`GET /api/intelligence/agro/lots/:lotId/decision-context` now assembles, within one authorized tenant/location transaction:
+- lot inventory/status, declared presentation/quality attributes, quality checks and traceability;
+- lot cost entries and the latest review event for each cost;
+- the producer's own offers, explicitly labelled as seller asking prices (not buyer bids);
+- public, anonymized buyer-demand requests with exact product/category, unit, destination state and currency alignment, shown separately as target-price signals. Their target price is not an offer, contract or verified buyer commitment;
+- SNIIM records only when product name, state and currency match, retaining origin, grade, presentation, observation date and review provenance;
+- SIAP historical municipal crop rows only when state, municipality and crop name match exactly.
+
+The economic context hash changes when cost, offer or public-reference evidence changes. If migrations 047, 048 or 051 are missing, the resolver reports the relevant source as migration-pending and continues returning available evidence instead of failing the lot context. Each input remains separately labelled. DENUE is deliberately not used as proof of demand or buyer identity.
+
+### Fail-closed financial calculation
+
+The lot resolver invokes the existing deterministic `calculateAgroSaleEconomics()` engine. The engine does not infer equivalence from similar names or convert SNIIM's `SNIIM:<code>` product identity into the tenant's own product code. Until a curated product crosswalk exists, such a reference is visible but not numerically comparable to the lot.
+
+A reference quote is not a firm buyer offer. Seller asking prices are not buyer demand. The context cannot mark the economic decision as complete unless the price is comparable and firm, the counterparty and payment reliability are verified, all actual costs are documented and allocated, and commission, loss, storage, logistics, financing and other selling-cost terms are explicitly recorded (including a documented zero). Public buyer demand remains a non-binding signal; a target price from an anonymous public request is never counted as a buyer offer. Missing cost terms produce gross-only reference calculations; net proceeds, net margin and break-even price remain null.
+
+Legal assessment remains `UNKNOWN` until the operation-specific M26 adapter and approved ruleset exist. No recommendation or external action is authorized by this change. Acompaña remains an explanatory/read-only assistant and cannot create offers, contact buyers, execute transactions or change accounting/ERP records.
+
 ## Non-goals
 
 No cross-tenant pooling, public producer profile, contact scraping, write-back to ERP/accounting systems, automatic buyer outreach, agent execution, satellite-derived yield claims, or unapproved third-party account access. R2 or paid storage are not introduced.

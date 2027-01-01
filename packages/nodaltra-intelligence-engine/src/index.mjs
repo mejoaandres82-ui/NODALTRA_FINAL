@@ -152,6 +152,54 @@ export async function buildAgroLotDecisionContext(input) {
   const operationDate = dateOnly(input.operationDate || mexicoCalendarDate(retrievedAt), "operationDate");
   const quality = record(input.quality || {}, "quality");
   const traceability = record(input.traceability || {}, "traceability");
+  const economicsInput = record(input.economics || {}, "economics");
+  const productionCosts = Array.isArray(economicsInput.productionCosts) ? economicsInput.productionCosts : [];
+  const ownOffers = Array.isArray(economicsInput.ownOffers) ? economicsInput.ownOffers : [];
+  const marketQuotes = Array.isArray(economicsInput.marketQuotes) ? economicsInput.marketQuotes : [];
+  const publicDemandSignals = Array.isArray(economicsInput.publicDemandSignals) ? economicsInput.publicDemandSignals : [];
+  const costLedgerVisible = economicsInput.costLedgerVisible !== false;
+  const ownOffersVisible = economicsInput.ownOffersVisible !== false;
+  const costLedgerAvailable = economicsInput.costLedgerAvailable ?? null;
+  const marketReferenceAvailable = economicsInput.marketReferenceAvailable !== false;
+  const historicalReferenceAvailable = economicsInput.historicalReferenceAvailable !== false;
+  const siapHistorical = Array.isArray(economicsInput.siapHistorical) ? economicsInput.siapHistorical : [];
+  const costEvidenceHash = await sha256Hex(productionCosts.map(row=>({
+    costId:row.costId,costCode:row.costCode,amountMinor:row.amountMinor,currencyCode:row.currencyCode,
+    recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,reviewStatus:row.reviewStatus,
+    allocationStatus:row.allocationStatus,occurredOn:row.occurredOn,sourceRef:row.sourceRef,
+    evidenceRefs:row.evidenceRefs
+  })));
+  const economicEvidenceHash = await sha256Hex({
+    productionCosts:productionCosts.map(row=>({
+      costId:row.costId,costCode:row.costCode,amountMinor:row.amountMinor,currencyCode:row.currencyCode,
+      recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,reviewStatus:row.reviewStatus,
+      allocationStatus:row.allocationStatus,occurredOn:row.occurredOn,sourceRef:row.sourceRef,
+      evidenceRefs:row.evidenceRefs
+    })),
+    ownOffers:ownOffers.map(row=>({
+      supplyOfferId:row.supplyOfferId,status:row.status,quantityAvailable:row.quantityAvailable,
+      quantityUnit:row.quantityUnit,priceMinor:row.priceMinor,currency:row.currency,
+      updatedAt:row.updatedAt,deliveryFrom:row.deliveryFrom,deliveryUntil:row.deliveryUntil
+    })),
+    marketQuotes:marketQuotes.map(row=>({
+      sourceRecordId:row.sourceRecordId,observedOn:row.observedOn,sourceSha256:row.sourceSha256,
+      reviewStatus:row.reviewStatus,reviewedAt:row.reviewedAt,productCode:row.productCode,
+      normalizedModePerKg:row.normalizedModePerKg,origin:row.origin,qualityGrade:row.qualityGrade,
+      presentation:row.presentation
+    })),
+    publicDemandSignals:publicDemandSignals.map(row=>({
+      publicRef:row.publicRef,productCategory:row.productCategory,productName:row.productName,
+      quantityOpen:row.quantityOpen,quantityUnit:row.quantityUnit,targetPriceMinor:row.targetPriceMinor,
+      currency:row.currency,destinationStateCode:row.destinationStateCode,
+      destinationMunicipalityName:row.destinationMunicipalityName,
+      deliveryFrom:row.deliveryFrom,deliveryUntil:row.deliveryUntil
+    })),
+    siapHistorical:siapHistorical.map(row=>({
+      agriculturalYear:row.agriculturalYear,sourceSha256:row.sourceSha256,cropCode:row.cropCode,
+      productionVolume:row.productionVolume,productionUnit:row.productionUnit,
+      averageRuralPriceMxn:row.averageRuralPriceMxn,priceUnit:row.priceUnit
+    }))
+  });
   const stateCode = typeof lot.stateCode === "string" && /^MX-[A-Z]{3}$/.test(lot.stateCode) ? lot.stateCode : "MX-UNK";
   const snapshot = {
     tenantRef, tenantContractId: tenantId, actorRef, actorContractId: actorId,
@@ -189,7 +237,8 @@ export async function buildAgroLotDecisionContext(input) {
       cycleAreaHarvested: lot.cycleAreaHarvested || null, cycleStatus: lot.cycleStatus || null
     },
     quality: { count: Number(quality.count || 0), latestStatus: quality.latestStatus || null, latestCheckedAt: normalizeTemporal(quality.latestCheckedAt) },
-    traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: normalizeTemporal(traceability.latestOccurredAt), latestEventHash: traceability.latestEventHash || null }
+    traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: normalizeTemporal(traceability.latestOccurredAt), latestEventHash: traceability.latestEventHash || null },
+    economics: { evidenceHash:economicEvidenceHash,costEntryCount:productionCosts.length,ownOfferCount:ownOffers.length,marketQuoteCount:marketQuotes.length,siapHistoricalCount:siapHistorical.length }
   };
   const snapshotHash = await sha256Hex(snapshot);
   const contextId = "ctx_" + snapshotHash.slice(0, 32);
@@ -261,8 +310,70 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "quality.check_count", Number(quality.count || 0), "checks", "observed", sourceId, retrievedAt);
   addFact(facts, "quality.latest_status", quality.latestStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "traceability.event_count", Number(traceability.count || 0), "events", "observed", sourceId, retrievedAt);
+  addFact(facts, "economic.cost_entry_count", productionCosts.length, "entries", "observed", productionCosts.length?"agro_cost_ledger":sourceId, retrievedAt);
+  for (const [index,cost] of productionCosts.entries()) {
+    const classification=cost.evidenceStatus==="documented"?"documented":cost.evidenceStatus==="disputed"?"contradicted":"declared";
+    addFact(facts,"economic.cost_"+index+"_amount_minor",cost.amountMinor,cost.currencyCode,classification,"agro_cost_ledger",retrievedAt);
+    addFact(facts,"economic.cost_"+index+"_review_status",cost.reviewStatus||"pending_review",null,"observed","agro_cost_ledger",retrievedAt);
+  }
+  addFact(facts,"economic.sniim_reference_count",marketQuotes.length,"quotes",marketQuotes.length?"observed":"declared",marketQuotes.length?"sniim_reviewed_market_reference":sourceId,retrievedAt);
+  addFact(facts,"economic.public_demand_signal_count",publicDemandSignals.length,"requests",publicDemandSignals.length?"observed":"declared",publicDemandSignals.length?"nodaltra_public_buyer_demand":sourceId,retrievedAt);
+  addFact(facts,"economic.siap_historical_rows",siapHistorical.length,"rows",siapHistorical.length?"observed":"declared",siapHistorical.length?"siap_municipal_historical_context":sourceId,retrievedAt);
   addFact(facts, "traceability.latest_event", traceability.latestEventType, null, "observed", sourceId, retrievedAt);
 
+  const productAttributes = lot.attributes && typeof lot.attributes === "object" && !Array.isArray(lot.attributes) ? lot.attributes : {};
+  const saleAlternatives = [];
+  for (const quote of marketQuotes) {
+    if (lot.quantityUnit !== "kg" || !quote.priceMinor || quote.currencyCode !== (lot.currency || "MXN")) continue;
+    saleAlternatives.push({
+      alternativeId:"sniim:"+String(quote.sourceRecordId||quote.productCode).slice(0,64),
+      label:"Referencia mayorista SNIIM · "+String(quote.marketName||"mercado"),
+      alternativeType:"public_market_reference",
+      price:{basis:"market_quote",amountMinorPerUnit:quote.priceMinor,currencyCode:quote.currencyCode,unit:"kg",
+        productCode:"SNIIM:"+String(quote.productCode),presentation:quote.presentation,qualityGrade:quote.qualityGrade,
+        geographyCode:stateCode,observedAt:new Date(String(quote.observedOn)+"T12:00:00.000Z").toISOString(),
+        sourceRef:quote.sourceRef,sourceSha256:quote.sourceSha256,sourceStatus:quote.verified?"verified":"pending_review",
+        freshness:quote.freshness,evidenceStatus:quote.verified?"documented":"declared",
+        counterpartyStatus:"unknown",paymentReliability:"unknown",commercialStatus:"open"}
+    });
+  }
+  for (const offer of ownOffers) {
+    if (offer.currency !== (lot.currency||"MXN") || offer.quantityUnit !== lot.quantityUnit) continue;
+    const updatedAt = normalizeTemporal(offer.updatedAt) || retrievedAt;
+    const age = Math.floor((Date.parse(retrievedAt)-Date.parse(updatedAt))/86400000);
+    saleAlternatives.push({
+      alternativeId:"seller-asking:"+String(offer.supplyOfferId).slice(0,48),
+      label:"Precio solicitado por el propio vendedor",alternativeType:"seller_asking_reference",
+      price:{basis:"seller_asking",amountMinorPerUnit:String(offer.priceMinor),currencyCode:offer.currency,
+        unit:offer.quantityUnit,productCode:lot.productCode||"",presentation:productAttributes.presentation||"",
+        qualityGrade:productAttributes.qualityGrade||"",geographyCode:stateCode,
+        observedAt:new Date(updatedAt).toISOString(),sourceRef:offer.sourceRef,sourceSha256:offer.sourceSha256,
+        sourceStatus:"pending_review",freshness:age<0?"unavailable":age<=3?"fresh":age<=7?"aging":"stale",
+        evidenceStatus:"declared",counterpartyStatus:"unknown",paymentReliability:"unknown",
+        commercialStatus:offer.status==="published"?"open":"withdrawn"}
+    });
+  }
+  let saleEconomics = null;
+  const availableQuantity = Number(lot.quantityAvailable);
+  if (Number.isFinite(availableQuantity) && availableQuantity > 0 && lot.quantityUnit) {
+    saleEconomics = calculateAgroSaleEconomics({
+      schemaVersion:1,currencyCode:lot.currency||"MXN",
+      commercialQuantity:{value:String(lot.quantityAvailable),unit:lot.quantityUnit},
+      product:{productCode:lot.productCode||"",presentation:productAttributes.presentation||"",
+        qualityGrade:productAttributes.qualityGrade||"",geographyCode:stateCode},
+      productionCosts,alternatives:saleAlternatives.filter(alternative=>
+        alternative.price.basis!=="seller_asking" &&
+        alternative.price.crosswalkApproved===true &&
+        Boolean(lot.productCode) &&
+        alternative.price.productCode===lot.productCode &&
+        alternative.price.unit===lot.quantityUnit &&
+        alternative.price.currencyCode===(lot.currency||"MXN") &&
+        alternative.price.presentation===productAttributes.presentation &&
+        alternative.price.qualityGrade===productAttributes.qualityGrade &&
+        alternative.price.geographyCode===stateCode
+      )
+    });
+  }
   const missingLegalFacts = [
     "legal_entity_id", "registered_activity_code", "seller_legal_role",
     "counterparty_role_and_identity", "operation_destination", "transport_modality",
@@ -270,11 +381,33 @@ export async function buildAgroLotDecisionContext(input) {
     "m26_operation_specific_evaluator"
   ];
   if (stateCode === "MX-UNK") missingLegalFacts.push("operation_state_jurisdiction");
-  const missingEconomicInputs = [
-    "actual_costs_allocated_to_lot", "equivalent_price_observation_or_buyer_offer",
-    "commission_and_deductions", "logistics_cost", "payment_terms_and_financing",
-    "quality_rejection_and_collection_evidence"
-  ];
+  const missingEconomicInputs = saleEconomics?.missingInputs?.length
+    ? [...saleEconomics.missingInputs]
+    : [
+        "actual_costs_allocated_to_lot", "equivalent_price_observation_or_buyer_offer",
+        "commission_and_deductions", "logistics_cost", "payment_terms_and_financing",
+        "quality_rejection_and_collection_evidence"
+      ];
+  if (!lot.productCode) missingEconomicInputs.push("lot_product_code_and_curated_product_crosswalk");
+  if (marketQuotes.length && !(saleEconomics?.alternatives||[]).some(item=>item.comparable)) {
+    missingEconomicInputs.push("approved_product_crosswalk_between_lot_and_sniim");
+  }
+  if (!productAttributes.presentation) missingEconomicInputs.push("lot_commercial_presentation");
+  if (!productAttributes.qualityGrade) missingEconomicInputs.push("lot_verified_quality_grade");
+  if (!costLedgerVisible) missingEconomicInputs.push("cost_ledger_permission_required");
+  else if (costLedgerAvailable === false) missingEconomicInputs.push("cost_ledger_migration_pending");
+  if (!marketReferenceAvailable) missingEconomicInputs.push("market_reference_migration_pending");
+  else if (!marketQuotes.length) missingEconomicInputs.push("matched_current_wholesale_market_reference");
+  if (!historicalReferenceAvailable) missingEconomicInputs.push("siap_reference_migration_pending");
+  if (!(saleEconomics?.alternatives||[]).some(item=>item.comparable)) {
+    missingEconomicInputs.push("commission_and_deductions");
+    missingEconomicInputs.push("verified_loss_rate_or_zero_attestation");
+    missingEconomicInputs.push("storage_cost_or_documented_zero");
+    missingEconomicInputs.push("logistics_cost_or_documented_zero");
+    missingEconomicInputs.push("payment_terms_and_financing_cost");
+    missingEconomicInputs.push("other_selling_costs_or_documented_zero");
+  }
+  if (publicDemandSignals.length) missingEconomicInputs.push("public_buyer_target_is_not_a_firm_offer");
   const permissions = new Set(Array.isArray(input.permissions) ? input.permissions : []);
   const allowedActionLevels = ["L0"];
   if (permissions.has("operations.read")) allowedActionLevels.push("L1");
@@ -307,7 +440,33 @@ export async function buildAgroLotDecisionContext(input) {
         canonicalUrl: "https://nodaltra.internal/sources/agro-lot-ledger/v1",
         sha256: snapshotHash, sourceStatus: "verified", freshness: "fresh",
         publishedAt: null, effectiveFrom: null, effectiveTo: null, retrievedAt
-      }
+      },
+      ...(productionCosts.length ? [{
+        sourceId:"agro_cost_ledger",authority:"NODALTRA tenant/location-scoped lot cost ledger",
+        authorityTier:"D_OPERATIONAL",canonicalUrl:"https://nodaltra.internal/sources/agro-lot-cost-ledger/v1",
+        sha256:costEvidenceHash,sourceStatus:"verified",freshness:"fresh",
+        publishedAt:null,effectiveFrom:null,effectiveTo:null,retrievedAt
+      }] : []),
+      ...(marketQuotes.length ? [{
+        sourceId:"sniim_reviewed_market_reference",authority:"Sistema Nacional de Información e Integración de Mercados · Secretaría de Economía",
+        authorityTier:"A2_OFFICIAL_AUTHORITY",canonicalUrl:"https://www.economia-sniim.gob.mx/Nuevo/",
+        sha256:await sha256Hex(marketQuotes.map(q=>q.sourceSha256)),sourceStatus:"verified",
+        freshness:marketQuotes.every(q=>q.freshness==="fresh")?"fresh":marketQuotes.some(q=>q.freshness==="stale"||q.freshness==="unavailable")?"stale":"aging",
+        sourceStatus:marketQuotes.every(q=>q.verified)?"verified":"pending_review",
+        publishedAt:null,effectiveFrom:null,effectiveTo:null,retrievedAt
+      }] : []),
+      ...(siapHistorical.length ? [{
+        sourceId:"siap_municipal_historical_context",authority:"Servicio de Información Agroalimentaria y Pesquera · Secretaría de Agricultura",
+        authorityTier:"A2_OFFICIAL_AUTHORITY",canonicalUrl:"https://nube.agricultura.gob.mx/datosAbiertos/Agricola.php",
+        sha256:await sha256Hex(siapHistorical.map(row=>row.sourceSha256)),sourceStatus:"verified",freshness:"stale",
+        publishedAt:null,effectiveFrom:null,effectiveTo:null,retrievedAt
+      }] : []),
+      ...(publicDemandSignals.length ? [{
+        sourceId:"nodaltra_public_buyer_demand",authority:"NODALTRA public anonymized buyer-demand projection",
+        authorityTier:"D_OPERATIONAL",canonicalUrl:"https://nodaltra.internal/sources/public-buyer-demand/v1",
+        sha256:await sha256Hex(publicDemandSignals),sourceStatus:"verified",freshness:"fresh",
+        publishedAt:null,effectiveFrom:null,effectiveTo:null,retrievedAt
+      }] : [])
     ],
     legalAssessment: {
       status: "UNKNOWN", evaluatedAt: retrievedAt,
@@ -317,10 +476,27 @@ export async function buildAgroLotDecisionContext(input) {
       professionalReviewRequired: true
     },
     economicAssessment: {
-      status: "insufficient", currencyCode: lot.currency || null,
-      calculationVersion: ECONOMIC_VERSION, scenarios: [],
-      missingInputs: missingEconomicInputs,
-      assumptions: ["El precio indicativo almacenado en el lote no se trata como oferta ni precio de mercado garantizado."]
+      status: saleEconomics?.status || "insufficient", currencyCode: lot.currency || null,
+      calculationVersion: saleEconomics?.calculationVersion || ECONOMIC_VERSION,
+      scenarios: (saleEconomics?.alternatives || []).filter(alternative=>alternative.comparable).map(alternative=>({
+        scenarioId:alternative.alternativeId,label:alternative.label,
+        values:[
+          ...(Number.isSafeInteger(Number(alternative.grossRevenueMinor))?[{metric:"gross_revenue_before_deductions",value:Number(alternative.grossRevenueMinor)/100,unit:lot.currency||"MXN"}]:[]),
+          ...(alternative.netProceedsMinor!==null&&Number.isSafeInteger(Number(alternative.netProceedsMinor))?[{metric:"net_proceeds",value:Number(alternative.netProceedsMinor)/100,unit:lot.currency||"MXN"}]:[]),
+          ...(alternative.netMarginMinor!==null&&Number.isSafeInteger(Number(alternative.netMarginMinor))?[{metric:"net_margin",value:Number(alternative.netMarginMinor)/100,unit:lot.currency||"MXN"}]:[])
+        ],assumptions:[...alternative.warnings]
+      })),
+      missingInputs:missingEconomicInputs,
+      assumptions:[
+        "El precio indicativo almacenado en el lote no se trata como oferta ni precio de mercado garantizado.",
+        "Un precio SNIIM es referencia mayorista y no una oferta de compra; los precios solicitados por el propio vendedor no verifican demanda.",
+        "Los costos capturados por una persona permanecen declarados hasta una revisión independiente con evidencia.",
+        "No se calcula ingreso neto cuando comisión, merma, almacenamiento, logística, financiamiento u otros descuentos no están documentados.",
+        costLedgerVisible ? "Los costos privados se incorporan únicamente cuando el miembro tiene permiso de lectura del ledger." : "Los costos privados no se consultaron porque el rol actual no tiene permiso operations.manage.",
+        costLedgerVisible && costLedgerAvailable === false ? "La migración 051 del ledger privado de costos aún no está aplicada en esta base." : "",
+        !marketReferenceAvailable ? "La migración 048 de referencias SNIIM revisadas aún no está aplicada en esta base." : "",
+        !historicalReferenceAvailable ? "La migración 047 de producción agrícola municipal SIAP aún no está aplicada en esta base." : ""
+      ]
     },
     requiredApprovals: [],
     allowedActionLevels
@@ -333,8 +509,8 @@ export async function buildAgroLotDecisionContext(input) {
     { step: 1, action: "Confirmar la entidad legal y actividad registrada del vendedor.", owner: "organization_owner", status: "missing_information" },
     { step: 2, action: "Completar contraparte, destino, transporte, custodia y condiciones de pago.", owner: "seller_and_buyer", status: "missing_information" },
     { step: 3, action: "Obtener evaluación de aplicabilidad operativa desde M26 con reglas aprobadas.", owner: "accountant_os_m26", status: "blocked_by_integration" },
-    { step: 4, action: "Incorporar costos reales asignados al lote y evidencia documental.", owner: "agro_cost_ledger", status: "blocked_by_dependency" },
-    { step: 5, action: "Comparar una oferta/cotización equivalente por producto, calidad, presentación, unidad, geografía y fecha.", owner: "market_and_buyer_intelligence", status: "missing_information" },
+    { step: 4, action: "Incorporar costos reales asignados al lote y evidencia documental.", owner: "agro_cost_ledger", status: !productionCosts.length ? "missing_information" : Number(saleEconomics?.documentedProductionCostMinor||0)>0 && Number(saleEconomics?.declaredProductionCostMinor||0)===0 && Number(saleEconomics?.excludedCostCount||0)===0 ? "evidence_recorded" : "awaiting_independent_review" },
+    { step: 5, action: "Comparar una oferta firme o una cotización equivalente por producto, calidad, presentación, unidad, geografía y fecha.", owner: "market_and_buyer_intelligence", status: saleEconomics?.recommendationReady === true ? "buyer_offer_available" : marketQuotes.length||publicDemandSignals.length||ownOffers.length ? "reference_available_not_firm" : "missing_information" },
     { step: 6, action: "Reevaluar la decisión y, si es material, preparar el expediente canónico de M25.", owner: "authorized_reviewer", status: "pending" }
   ];
   return {
@@ -352,6 +528,19 @@ export async function buildAgroLotDecisionContext(input) {
     },
     participant: { authorizedPermissions: Array.isArray(input.permissions) ? [...input.permissions].sort() : [] },
     snapshotHash, decisionGate, pathway,
+    economicDetail: {
+      calculation:saleEconomics,
+      costLedgerVisible,
+      costLedgerAvailable,
+      ownOffersVisible,
+      marketReferenceAvailable,
+      historicalReferenceAvailable,
+      costEntries:productionCosts.map(cost=>({costId:cost.costId,costCode:cost.costCode,description:cost.description,recordBasis:cost.recordBasis,evidenceStatus:cost.evidenceStatus,reviewStatus:cost.reviewStatus,allocationStatus:cost.allocationStatus,amountMinor:cost.amountMinor,currencyCode:cost.currencyCode,occurredOn:cost.occurredOn,sourceRef:cost.sourceRef,evidenceReferenceCount:(cost.evidenceRefs||[]).length})),
+      sniimReferences:marketQuotes.map(quote=>({observedOn:quote.observedOn,productName:quote.productName,marketName:quote.marketName,origin:quote.origin,qualityGrade:quote.qualityGrade,presentation:quote.presentation,presentationQuantity:quote.presentationQuantity,presentationUnit:quote.presentationUnit,normalizedModePerKg:quote.normalizedModePerKg,currencyCode:quote.currencyCode,verified:quote.verified,freshness:quote.freshness,sourceRef:quote.sourceRef})),
+      publicDemandSignals:publicDemandSignals.map(demand=>({publicRef:demand.publicRef,productName:demand.productName,quantityOpen:demand.quantityOpen,quantityUnit:demand.quantityUnit,targetPriceMinor:demand.targetPriceMinor,currency:demand.currency,destinationStateCode:demand.destinationStateCode,destinationMunicipalityName:demand.destinationMunicipalityName,deliveryFrom:demand.deliveryFrom,deliveryUntil:demand.deliveryUntil,visibility:"public_anonymized",status:"buyer_target_not_offer"})),
+      ownAskingPrices:ownOffers.map(offer=>({status:offer.status,quantityAvailable:offer.quantityAvailable,quantityUnit:offer.quantityUnit,priceMinor:offer.priceMinor,currency:offer.currency,updatedAt:offer.updatedAt})),
+      siapHistorical:siapHistorical.map(row=>({agriculturalYear:row.agriculturalYear,cropName:row.cropName,varietyName:row.varietyName,productionVolume:row.productionVolume,productionUnit:row.productionUnit,averageRuralPriceMxn:row.averageRuralPriceMxn,priceUnit:row.priceUnit}))
+    },
     operation: {
       type: "agro_lot_sale", lotId: lot.productionLotId, lotCode: lot.lotCode || null,
       productName: lot.productName || null, productCategory: lot.productCategory || null,
@@ -458,12 +647,19 @@ export function calculateAgroSaleEconomics(input) {
     const counterpartyStatus = oneOf(price.counterpartyStatus, COUNTERPARTY_STATUS, "price.counterpartyStatus");
     const paymentReliability = oneOf(price.paymentReliability, PAYMENT_RELIABILITY, "price.paymentReliability");
     const commercialStatus = oneOf(price.commercialStatus, COMMERCIAL_STATUS, "price.commercialStatus");
-    const feeBps = integer(item.commissionBps ?? 0, "commissionBps");
-    const lossBps = integer(item.expectedLossBps ?? 0, "expectedLossBps");
-    const storageMinor = amountMinor(item.storageCostMinor ?? "0", "storageCostMinor");
-    const logisticsMinor = amountMinor(item.logisticsCostMinor ?? "0", "logisticsCostMinor");
-    const financingMinor = amountMinor(item.financingCostMinor ?? "0", "financingCostMinor");
-    const otherMinor = amountMinor(item.otherCostMinor ?? "0", "otherCostMinor");
+    const feeBps = item.commissionBps == null ? null : integer(item.commissionBps, "commissionBps");
+    const lossBps = item.expectedLossBps == null ? null : integer(item.expectedLossBps, "expectedLossBps");
+    const storageMinor = item.storageCostMinor == null ? null : amountMinor(item.storageCostMinor, "storageCostMinor");
+    const logisticsMinor = item.logisticsCostMinor == null ? null : amountMinor(item.logisticsCostMinor, "logisticsCostMinor");
+    const financingMinor = item.financingCostMinor == null ? null : amountMinor(item.financingCostMinor, "financingCostMinor");
+    const otherMinor = item.otherCostMinor == null ? null : amountMinor(item.otherCostMinor, "otherCostMinor");
+    const missingCostComponents = [];
+    if (feeBps === null) missingCostComponents.push("commission_and_deductions");
+    if (lossBps === null) missingCostComponents.push("verified_loss_rate_or_zero_attestation");
+    if (storageMinor === null) missingCostComponents.push("storage_cost_or_documented_zero");
+    if (logisticsMinor === null) missingCostComponents.push("logistics_cost_or_documented_zero");
+    if (financingMinor === null) missingCostComponents.push("payment_terms_and_financing_cost");
+    if (otherMinor === null) missingCostComponents.push("other_selling_costs_or_documented_zero");
     const comparableFields = [
       ["productCode", product.productCode, price.productCode],
       ["presentation", product.presentation, price.presentation],
@@ -477,16 +673,19 @@ export function calculateAgroSaleEconomics(input) {
       else if (expected !== actual) mismatches.push(field + "_mismatch");
     }
     const comparable = mismatches.length === 0;
-    const netQuantityMicros = divRoundHalfUp(quantityMicros * (BPS - BigInt(lossBps)), BPS);
-    const grossMinor = divRoundHalfUp(priceMinor * netQuantityMicros, QUANTITY_SCALE);
-    const commissionMinor = divRoundHalfUp(grossMinor * BigInt(feeBps), BPS);
-    const sellingCosts = storageMinor + logisticsMinor + financingMinor + otherMinor;
-    const netProceeds = grossMinor - commissionMinor - sellingCosts;
+    const netQuantityMicros = lossBps === null ? null : divRoundHalfUp(quantityMicros * (BPS - BigInt(lossBps)), BPS);
+    const grossMinor = divRoundHalfUp(priceMinor * (netQuantityMicros ?? quantityMicros), QUANTITY_SCALE);
+    const commissionMinor = feeBps === null ? null : divRoundHalfUp(grossMinor * BigInt(feeBps), BPS);
+    const sellingCosts = [storageMinor,logisticsMinor,financingMinor,otherMinor].some(value=>value===null)
+      ? null : storageMinor + logisticsMinor + financingMinor + otherMinor;
+    const netProceeds = commissionMinor===null||sellingCosts===null||lossBps===null
+      ? null : grossMinor - commissionMinor - sellingCosts;
     const totalCost = knownProductionCosts;
-    const netMargin = netProceeds - totalCost;
-    const breakEvenNumerator = (totalCost + sellingCosts) * QUANTITY_SCALE * BPS;
-    const breakEvenDenominator = netQuantityMicros * (BPS - BigInt(feeBps));
-    const breakEvenPrice = breakEvenDenominator > 0n ? divCeil(breakEvenNumerator, breakEvenDenominator) : null;
+    const netMargin = netProceeds===null ? null : netProceeds - totalCost;
+    const breakEvenNumerator = sellingCosts===null||feeBps===null ? null : (totalCost + sellingCosts) * QUANTITY_SCALE * BPS;
+    const breakEvenDenominator = netQuantityMicros===null||feeBps===null ? null : netQuantityMicros * (BPS - BigInt(feeBps));
+    const breakEvenPrice = breakEvenNumerator!==null&&breakEvenDenominator>0n
+      ? divCeil(breakEvenNumerator,breakEvenDenominator) : null;
     const statusMatchesBasis = {
       buyer_offer: commercialStatus === "open",
       contracted: ["contracted", "invoiced", "collected"].includes(commercialStatus),
@@ -503,19 +702,21 @@ export function calculateAgroSaleEconomics(input) {
     if (sourceStatus !== "verified" || freshness !== "fresh" || evidenceStatus !== "documented") warnings.push("La fuente o evidencia de precio no cumple verificación/frescura/documentación para considerarse firme.");
     if (!counterpartyReliable) warnings.push("La contraparte o su confiabilidad de pago no tiene evidencia suficiente.");
     if (!statusMatchesBasis) warnings.push("El estado comercial no coincide con la base de precio declarada.");
-    if (lossBps > 0) warnings.push("La merma esperada es un supuesto de entrada; requiere evidencia y no representa una medición.");
+    if (lossBps !== null && lossBps > 0) warnings.push("La merma esperada es un supuesto de entrada; requiere evidencia y no representa una medición.");
+    if (missingCostComponents.length) warnings.push("No se calcula ingreso neto ni punto de equilibrio: faltan costos/descuentos explícitos o una confirmación documentada de cero.");
     if (!comparable) warnings.push("No comparable: " + mismatches.join(", "));
     return {
       alternativeId, label: text(item.label, "alternative.label", 160),
       alternativeType: text(item.alternativeType, "alternative.alternativeType", 40),
       priceBasis: price.basis, sourceRef, sourceSha256, sourceStatus, freshness, evidenceStatus,
       counterpartyStatus, paymentReliability, commercialStatus, observedAt, comparable, mismatches,
-      grossRevenueMinor: toSafeMinor(grossMinor), commissionMinor: toSafeMinor(commissionMinor),
-      storageCostMinor: toSafeMinor(storageMinor), logisticsCostMinor: toSafeMinor(logisticsMinor),
-      financingCostMinor: toSafeMinor(financingMinor), otherCostMinor: toSafeMinor(otherMinor),
-      netQuantity: formatScaled(netQuantityMicros), quantityUnit,
-      netProceedsMinor: toSafeMinor(netProceeds), productionCostMinor: toSafeMinor(totalCost),
-      netMarginMinor: toSafeMinor(netMargin),
+      grossRevenueMinor: toSafeMinor(grossMinor), commissionMinor: commissionMinor===null?null:toSafeMinor(commissionMinor),
+      commissionBps:feeBps,expectedLossBps:lossBps,missingCostComponents,
+      storageCostMinor:storageMinor===null?null:toSafeMinor(storageMinor),logisticsCostMinor:logisticsMinor===null?null:toSafeMinor(logisticsMinor),
+      financingCostMinor:financingMinor===null?null:toSafeMinor(financingMinor),otherCostMinor:otherMinor===null?null:toSafeMinor(otherMinor),
+      netQuantity:netQuantityMicros===null?null:formatScaled(netQuantityMicros), quantityUnit,
+      netProceedsMinor:netProceeds===null?null:toSafeMinor(netProceeds), productionCostMinor:toSafeMinor(totalCost),
+      netMarginMinor:netMargin===null?null:toSafeMinor(netMargin),
       breakEvenPriceMinorPerUnit: breakEvenPrice === null ? null : toSafeMinor(breakEvenPrice),
       firmPriceEvidence: priceIsFirm, warnings,
       _netMargin: netMargin, _comparable: comparable, _firm: priceIsFirm
@@ -531,12 +732,13 @@ export function calculateAgroSaleEconomics(input) {
     missingInputs.push("fresh_verified_documented_firm_buyer_offer_or_realized_price");
     missingInputs.push("verified_counterparty_and_payment_reliability_evidence");
   }
+  for (const component of new Set(evaluated.flatMap(item=>item.missingCostComponents))) missingInputs.push(component);
   const allCostsDocumented = costs.length > 0 && documentedCosts > 0n && declaredCosts === 0n && excludedCostCount === 0;
-  const allPricesComparableAndFirm = evaluated.length > 0 && evaluated.every(item => item._comparable && item._firm);
+  const allPricesComparableAndFirm = evaluated.length > 0 && evaluated.every(item => item._comparable && item._firm && item.missingCostComponents.length===0);
   const status = !documentedCosts && !declaredCosts || !evaluated.length
     ? "insufficient"
     : allCostsDocumented && allPricesComparableAndFirm ? "complete" : "partial";
-  const comparableResults = evaluated.filter(item => item._comparable).sort((a, b) => {
+  const comparableResults = evaluated.filter(item => item._comparable && item._netMargin!==null).sort((a, b) => {
     if (a._netMargin === b._netMargin) return a.alternativeId.localeCompare(b.alternativeId);
     return a._netMargin > b._netMargin ? -1 : 1;
   });
@@ -544,11 +746,12 @@ export function calculateAgroSaleEconomics(input) {
   return {
     schemaVersion: 1, calculationVersion: ECONOMIC_VERSION, status, currencyCode,
     commercialQuantity: { value: text(quantity.value, "commercialQuantity.value", 60), unit: quantityUnit },
-    documentedProductionCostMinor: toSafeMinor(documentedCosts),
-    declaredProductionCostMinor: toSafeMinor(declaredCosts),
-    knownProductionCostMinor: toSafeMinor(knownProductionCosts),
+    documentedProductionCostMinor: documentedCosts>0n?toSafeMinor(documentedCosts):null,
+    declaredProductionCostMinor: declaredCosts>0n?toSafeMinor(declaredCosts):null,
+    knownProductionCostMinor: knownProductionCosts>0n?toSafeMinor(knownProductionCosts):null,
     costEntryCount: costs.length, excludedCostCount, unallocatedCostCount,
-    unitCostMinorPerCommercialUnit: quantityMicros > 0n ? toSafeMinor(divRoundHalfUp(knownProductionCosts * QUANTITY_SCALE, quantityMicros)) : null,
+    unitCostMinorPerCommercialUnit: knownProductionCosts>0n&&quantityMicros>0n
+      ? toSafeMinor(divRoundHalfUp(knownProductionCosts * QUANTITY_SCALE, quantityMicros)) : null,
     alternatives: evaluated.map(({ _netMargin, _comparable, _firm, ...publicItem }) => publicItem),
     economicLeaderAlternativeId: best?.alternativeId || null,
     recommendationReady: Boolean(best),
