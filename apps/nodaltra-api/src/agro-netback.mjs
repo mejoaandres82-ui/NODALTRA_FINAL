@@ -2,7 +2,7 @@
  * Deterministic netback and break-even preflight for a single Agro output lot.
  * It never treats wholesale quotes as farm-gate prices or missing costs as zero.
  */
-import { normalizeAgroCostEvidence } from "./agro-costs.mjs";
+import { normalizeAgroCostEvidence, hashAgroCostRequest } from "./agro-costs.mjs";
 
 const COST_CODES = Object.freeze([
   "seed","fertilizer","crop_protection","feed","veterinary","medicine","breeding",
@@ -93,7 +93,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
   }
 
   const costResult=await client.query(
-    "SELECT e.currency,COALESCE(sum(a.allocated_amount_minor-COALESCE(rev.amount_minor,0)),0)::text AS \"netAllocatedMinor\",count(DISTINCT e.cost_entry_id)::integer AS \"costEntryCount\",min(e.incurred_at::date) AS \"firstCostDate\",max(e.incurred_at::date) AS \"lastCostDate\",array_agg(DISTINCT e.cost_code ORDER BY e.cost_code) AS \"costCodes\",array_agg(DISTINCT e.recognition_basis ORDER BY e.recognition_basis) AS \"recognitionBases\" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id LEFT JOIN LATERAL (SELECT COALESCE(sum(x.allocated_amount_minor),0)::bigint AS amount_minor FROM public.nodaltra_agro_cost_allocations x WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal') rev ON true WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.target_type='production_lot' AND a.production_lot_id=$3 AND a.allocation_type='allocation' AND e.entry_type='cost' AND e.record_basis='actual' GROUP BY e.currency",
+    "SELECT e.currency,COALESCE(sum(a.allocated_amount_minor-COALESCE(rev.amount_minor,0)),0)::text AS \"netAllocatedMinor\",count(DISTINCT e.cost_entry_id)::integer AS \"costEntryCount\",min(e.incurred_at::date) AS \"firstCostDate\",max(e.incurred_at::date) AS \"lastCostDate\",array_agg(DISTINCT e.cost_code ORDER BY e.cost_code) AS \"costCodes\",array_agg(DISTINCT e.recognition_basis ORDER BY e.recognition_basis) AS \"recognitionBases\",array_agg((e.cost_entry_id::text||':'||e.request_sha256||':'||a.allocation_id::text||':'||a.request_sha256||':'||a.allocated_amount_minor::text||':'||COALESCE(rev.amount_minor,0)::text) ORDER BY (e.cost_entry_id::text||':'||e.request_sha256||':'||a.allocation_id::text||':'||a.request_sha256||':'||a.allocated_amount_minor::text||':'||COALESCE(rev.amount_minor,0)::text)) AS \"allocationFingerprints" FROM public.nodaltra_agro_cost_allocations a JOIN public.nodaltra_agro_cost_entries e ON e.tenant_id=a.tenant_id AND e.location_id=a.location_id AND e.cost_entry_id=a.cost_entry_id LEFT JOIN LATERAL (SELECT COALESCE(sum(x.allocated_amount_minor),0)::bigint AS amount_minor FROM public.nodaltra_agro_cost_allocations x WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal') rev ON true WHERE a.tenant_id=$1 AND a.location_id=$2 AND a.target_type='production_lot' AND a.production_lot_id=$3 AND a.allocation_type='allocation' AND e.entry_type='cost' AND e.record_basis='actual' GROUP BY e.currency",
     [tenantId,locationId,productionLotId]
   );
   output.costBasis={
@@ -154,7 +154,7 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
       contractTotalMinor:order.contractTotalMinor,currency:order.currency,
       settledAmountMinor:p.settledAmountMinor,reconciledAmountMinor:p.reconciledAmountMinor,
       fullyDelivered:fullDelivery,fullySettledAndReconciled:fullyReconciled,
-      cashReceivedPerDeliveredUnit:cashPrice,
+      cashReceivedPerDeliveredUnit:cashPrice,grossCashCollectedPerDeliveredUnit:cashPrice,netbackPerDeliveredUnit:null,netbackStatus:"blocked_missing_commercial_deductions",netbackBlockers:["commission","discounts","returns","rebates","withholdings_and_taxes","penalties","additional_logistics","storage_and_handling","financing_and_payment_terms"],deductionsStatus:"not_captured_per_order_line",
       readiness:!fullDelivery?"delivery_incomplete":!fullyReconciled?"settlement_not_fully_reconciled":"verified_cash_realization"
     });
   }
@@ -201,6 +201,18 @@ export async function readAgroLotNetback(client,{tenantId,locationId,productionL
     };
   }
   output.decisionStatus=floorReady?"price_floor_ready":"blocked";
+    output.economicContextVersion="agro-lot-economic-context-v1";
+  output.economicContextSha256=hashAgroCostRequest({
+    schemaVersion:1,tenantId,locationId,productionLotId,targetMarginBps,
+    lot:{productionLotId:lot.productionLotId,quantityProduced:lot.quantityProduced,quantityLost:lot.quantityLost,quantityUnit:lot.quantityUnit,currency:lot.currency,status:lot.status,harvestOn:lot.harvestOn},
+    coverage:coverage?{attestationId:coverage.attestationId,requestSha256:coverage.request_sha256??null,coverageStatus:coverage.coverageStatus,costScope:coverage.costScope,periodStart:coverage.periodStart,periodEnd:coverage.periodEnd}:null,
+    costGroups:costResult.rows.map(row=>({currency:row.currency,netAllocatedMinor:row.netAllocatedMinor,costEntryCount:row.costEntryCount,firstCostDate:row.firstCostDate,lastCostDate:row.lastCostDate,costCodes:row.costCodes||[],recognitionBases:row.recognitionBases||[],allocationFingerprints:row.allocationFingerprints||[]})),
+    parentCostGroups:parentCostResult.rows.map(row=>({targetType:row.target_type,costEntryCount:row.cost_entry_count,allocatedMinor:row.allocated_minor})),
+    realizedSales:output.realizedSales.map(sale=>({orderId:sale.orderId,orderStatus:sale.orderStatus,orderedQuantity:sale.orderedQuantity,deliveredQuantity:sale.deliveredQuantity,contractTotalMinor:sale.contractTotalMinor,currency:sale.currency,reconciledAmountMinor:sale.reconciledAmountMinor,fullyDelivered:sale.fullyDelivered,fullySettledAndReconciled:sale.fullySettledAndReconciled,grossCashCollectedPerDeliveredUnit:sale.grossCashCollectedPerDeliveredUnit,netbackStatus:sale.netbackStatus,deductionsStatus:sale.deductionsStatus})),
+    marketReference:output.marketReference,blockers:output.blockers.map(blocker=>blocker.code),priceFloor:output.priceFloor,targetMarginScenario:output.targetMarginScenario
+  });
+  output.netback=null;
+  output.netbackStatus="blocked_missing_commercial_deductions";
   return output;
 }
 

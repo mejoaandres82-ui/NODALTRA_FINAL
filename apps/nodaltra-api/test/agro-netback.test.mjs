@@ -31,7 +31,7 @@ function attestation(overrides={}) {
     ,...overrides
   };
 }
-function makeClient({coverageStatus="complete",sales=true}={}) {
+function makeClient({coverageStatus="complete",sales=true,costFingerprint="allocation-a"}={}) {
   const calls=[];
   return {
     calls,
@@ -58,7 +58,7 @@ function makeClient({coverageStatus="complete",sales=true}={}) {
       if(sql.includes("GROUP BY e.currency")) {
         return {rowCount:1,rows:[{
           currency:"MXN",netAllocatedMinor:"900000",costEntryCount:12,
-          firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"],recognitionBases:["consumed_input"]
+          firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["seed","fertilizer","labor"],recognitionBases:["consumed_input"],allocationFingerprints:[costFingerprint]
         }]};
       }
       if(sql.includes("GROUP BY a.target_type"))return {rowCount:0,rows:[]};
@@ -123,6 +123,10 @@ test("partial cost coverage blocks break-even price even when actual costs exist
  assert.equal(result.priceFloor,null);
  assert.ok(result.blockers.some(x=>x.code==="COST_COVERAGE_NOT_ATTESTED"));
  assert.equal(result.realizedSales[0].cashReceivedPerDeliveredUnit,"125.000000");
+ assert.equal(result.realizedSales[0].grossCashCollectedPerDeliveredUnit,"125.000000");
+ assert.equal(result.realizedSales[0].netbackPerDeliveredUnit,null);
+ assert.equal(result.netback,null);
+ assert.equal(result.realizedSales[0].netbackStatus,"blocked_missing_commercial_deductions");
  assert.equal(result.marketReference.status,"missing");
 });
 
@@ -142,6 +146,14 @@ test("full coverage, one currency and saleable output enable break-even and targ
  assert.ok(!result.priceFloor.method.includes("wholesale"));
 });
 
+test("economic context hash changes when a cost allocation fingerprint changes",async()=>{
+ const first=await readAgroLotNetback(makeClient({sales:false,costFingerprint:"allocation-a"}),{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
+ const second=await readAgroLotNetback(makeClient({sales:false,costFingerprint:"allocation-b"}),{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
+ assert.match(first.economicContextSha256,new RegExp("^[a-f0-9]{64}$"));
+ assert.notEqual(first.economicContextSha256,second.economicContextSha256);
+ assert.equal(first.netback,null);
+ assert.equal(first.netbackStatus,"blocked_missing_commercial_deductions");
+});
 test("missing settled and reconciled cash never becomes realized price",async()=>{
  const client=makeClient({coverageStatus:"complete",sales:false});
  const result=await readAgroLotNetback(client,{
