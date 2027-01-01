@@ -17,6 +17,7 @@ import {
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 import { ingestWeatherTarget } from "./weather-ingestion.mjs";
 import { buildDataAcquisitionPlan, getDataAcquisitionCatalog } from "./data-acquisition.mjs";
+import { fetchSensorThingsObservations } from "./data-acquisition-integrations.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
