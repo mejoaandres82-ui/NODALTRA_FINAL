@@ -67,6 +67,21 @@ test("metadatos de evidencia preservan SHA-256 y rechazan campos o URLs arbitrar
  assert.throws(()=>validateAcquisitionEvidenceMetadata({sourceId:"siap_siacon_agricultural_annual",accessToken:"secret"}),{code:"UNKNOWN_EVIDENCE_METADATA_FIELD"});
  assert.throws(()=>validateAcquisitionEvidenceMetadata({sourceId:"missing"}),{code:"UNKNOWN_DATA_SOURCE"});
 });
+test("Copernicus STAC es un conector público de metadatos y SNIIM requiere ingesta revisada",()=>{
+ const plan=buildDataAcquisitionPlan(baseline());
+ const stac=plan.recommendations.find(item=>item.sourceId==="copernicus_stac");
+ const sniim=plan.recommendations.find(item=>item.sourceId==="sniim_market_prices");
+ const bie=plan.recommendations.find(item=>item.sourceId==="inegi_bie_api");
+ assert.equal(stac.sourceScope,"platform_reference");
+ assert.equal(stac.status,"platform_connector_available");
+ assert.equal(stac.authorized,true);
+ assert.equal(stac.automaticCollectionEnabled,false);
+ assert.equal(sniim.status,"platform_capture_required");
+ assert.equal(sniim.authorized,false);
+ assert.ok(sniim.blockers.includes("HUMAN_REVIEWED_CAPTURE_REQUIRED"));
+ assert.equal(bie.status,"platform_connection_required");
+ assert.equal(bie.authorized,false);
+});
 test("estándares interoperables seleccionados permanecen identificados por versión",()=>{
  const standards=getDataAcquisitionStandards();
  for(const id of ["ogc-sensorthings-2.0","ogc-stac-1.1","adapt-2.0"]) assert.ok(standards.some(item=>item.standardId===id));
