@@ -33,8 +33,17 @@ test('empty database reports every migration as pending without modifying it', a
 test('the reconciled manifest has one canonical migration per numeric version',()=>{
   const versions=MIGRATION_FILES.map(filename=>Number(filename.slice(0,3)));
   assert.equal(new Set(versions).size,versions.length);
-  assert.deepEqual(versions,[...versions].sort((a,b)=>a-b));
-  assert.equal(versions.at(-1),60);
+  assert.deepEqual(versions,Array.from({length:60},(_,index)=>index+1));
+  assert.deepEqual(MIGRATION_FILES.slice(-8),[
+    "053_role_template_version_and_minimum_privilege.sql",
+    "054_resource_assignments_and_security_audit.sql",
+    "055_procurement_maker_checker_and_audit_expansion.sql",
+    "056_security_audit_operations_coverage.sql",
+    "057_agro_quality_public_evidence.sql",
+    "058_agro_cost_source_ledger_v2.sql",
+    "059_agro_input_inventory_ledger.sql",
+    "060_agro_cost_coverage_attestations.sql"
+  ]);
 });
 
 test('custom ledger rows with exact checksums are recognized as applied', async () => {

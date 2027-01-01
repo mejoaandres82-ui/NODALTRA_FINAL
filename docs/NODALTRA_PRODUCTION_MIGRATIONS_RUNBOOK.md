@@ -78,3 +78,7 @@ La secuencia se integra después de la migración 026 que ya existe en `main`. L
 - **033 — referencias públicas:** incorpora identificadores públicos opacos a las proyecciones; evita exponer claves internas como identificadores de oferta, demanda o listado.
 
 El runtime mantiene las tablas oficiales `nodaltra_agro_ref_*` en solo lectura; los eventos de merma y trazabilidad permiten INSERT, pero no UPDATE. Las nuevas migraciones se incluyen en `MIGRATION_FILES` y en la prueba PostgreSQL de CI.
+
+## Migraciones 053–060 — reconciliación de las cadenas Agro
+
+La secuencia 044–052 de inteligencia/adquisición permanece intacta. La cadena paralela Agro/seguridad se incorpora con nombres canónicos 053–060. Las migraciones 058–059 usan tablas V2 con sufijo `_v2`; el ledger legacy 051 (`nodaltra_agro_cost_entries` y `nodaltra_agro_cost_reviews`) no se renombra ni se sobrescribe. La migración 060 añade las atestaciones de cobertura tras crear el ledger V2. La lectura dual conserva costos y revisiones históricos, pero el motor bloquea margen neto y punto de equilibrio hasta tener V2 y cobertura completa. El diseño, el mapeo exacto y los gates están en `docs/NODALTRA_AGRO_MIGRATION_CHAIN_RECONCILIATION_V1.md`. Sin ejecución de SQL alojado o despliegue.
