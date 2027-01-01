@@ -8,7 +8,7 @@ This release adds a tenant-scoped acquisition catalog and an acquisition plan de
 
 ## Acquisition pathways
 
-1. Official reference data: SIAP/SIACON agricultural and livestock annual series. These calibrate regional context and historical priors; they are not substitutes for current farm inventory, lot measurements or an executable market quote.
+1. Official reference data: SIAP/SIACON agricultural and livestock annual series. The new SIAP municipal crop importer preserves 2003–2025 crop, variety, cycle, irrigation modality, measurement unit, municipality, areas, production, yield, PMR and value; it is not a substitute for current farm inventory, lot measurements or an executable market quote.
 2. Climate evidence: NASA POWER daily gridded meteorology and MET Norway forecasts. Existing ingestion stays read-only and preserves modelled/forecast temporal semantics.
 3. Owner systems: ERP, accounting, inventory and spreadsheet exports. Start with bounded read-only CSV; use API/OAuth connectors only after opaque secret references, source scope and owner approval exist.
 4. Field observations: authenticated structured human observations, including crop stages, weights, quality checks, losses, health events and dispatch hand-offs. Declared, observed and documented evidence remain distinct.
@@ -40,8 +40,9 @@ Before persistence or use by a decision model:
 
 ## Mexico-specific source policy
 
-- SIACON reports annual agricultural series 1980–2025 and state/municipal outputs. Use it for historical and regional context.
-- SIAP livestock annual closure is already registered through the existing official CSV pipeline.
+- SIACON carries historical annual agricultural series; the selected public municipal SIAP CSV covers definitive figures 2003–2025. These are separate datasets and must not be collapsed into one coverage claim.
+- SIAP agricultural municipal data has a versioned PostgreSQL reference table, SHA-256 idempotent importer and scheduled dry-run-before-write workflow. This branch adds the pipeline; no claim is made that a production dataset has already been loaded.
+- SIAP livestock annual closure remains on its existing official CSV pipeline.
 - INEGI BIE and DENUE remain owner-connection-required; tokens must remain secret references outside baselines and logs.
 - SNIIM is not treated as a stable machine API; human-reviewed capture preserves market comparability fields.
 - FAO WaPOR is excluded for Mexico because its published coverage is Africa and the Near East. Do not use it to fill gaps in Querétaro.
@@ -50,8 +51,9 @@ Before persistence or use by a decision model:
 
 - GET /api/intelligence/operating-system/data-acquisition/sources
 - GET /api/intelligence/operating-system/baselines/:baselineId/acquisition-plan
+- GET /api/agro/crop-production?state=MX-QRO&municipality=22-014&year=2025&limit=100&offset=0
 
-Both endpoints use the existing authenticated tenant/location scope and operating_system.baseline.read permission. The plan is a recommendation, not a grant. A connection is identified as connected only when the baseline contains the exact source reference and the system is read-only and owner-confirmed/connected.
+The acquisition endpoints use the existing authenticated tenant/location scope and operating_system.baseline.read permission. The crop-production reference endpoint uses operations.read and bounded pagination. Public platform reference data is not a tenant system or a consent to disclose private farm data. The plan is a recommendation, not a grant. A private connection is identified as connected only when the baseline contains the exact source reference and the system is read-only and owner-confirmed/connected.
 
 ## Non-goals
 

@@ -607,6 +607,51 @@ app.get("/api/agro/livestock", async context => {
   return context.json(intelligence);
 });
 
+// SIAP municipal annual crop-production reference data. Read-only inside authorized tenant scope.
+app.get("/api/agro/crop-production", async context => {
+  const user = await requireUser(context, context.env || {});
+  const stateCode = String(context.req.query("state") || "MX-QRO").trim().toUpperCase();
+  const municipalityCode = String(context.req.query("municipality") || "").trim();
+  const crop = String(context.req.query("crop") || "").trim();
+  const yearValue = context.req.query("year");
+  const year = yearValue == null || yearValue === "" ? null : Number(yearValue);
+  const limitValue = context.req.query("limit");
+  const limit = limitValue == null || limitValue === "" ? 100 : Number(limitValue);
+  const offsetValue = context.req.query("offset");
+  const offset = offsetValue == null || offsetValue === "" ? 0 : Number(offsetValue);
+  if (!/^MX-[A-Z]{3}$/.test(stateCode)) throw new HttpInputError("INVALID_STATE_CODE", "Usa una clave geográfica con formato MX-XXX.");
+  if (municipalityCode && !/^\d{2}-\d{3}$/.test(municipalityCode)) throw new HttpInputError("INVALID_MUNICIPALITY_CODE", "Usa una clave municipal con formato EE-MMM.");
+  if (crop.length > 100 || (crop && !/^[\p{L}\p{N} ._()/-]+$/u.test(crop))) throw new HttpInputError("INVALID_CROP_FILTER", "El filtro de cultivo contiene caracteres no permitidos o supera 100 caracteres.");
+  if (year !== null && (!Number.isInteger(year) || year < 2003 || year > 2025)) throw new HttpInputError("INVALID_AGRICULTURAL_YEAR", "El año agrícola debe estar entre 2003 y 2025.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpInputError("INVALID_RESULT_LIMIT", "limit debe estar entre 1 y 200.");
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw new HttpInputError("INVALID_RESULT_OFFSET", "offset debe estar entre 0 y 100000.");
+  const result = await withAuthorizedScope(
+    context.env || {}, user, scopeHeaders(context), "operations.read", async client => {
+      const parameters = [stateCode, municipalityCode || null, year, crop || null];
+      const filter = "geography_code=$1 AND ($2::text IS NULL OR municipality_code=$2) AND ($3::integer IS NULL OR agricultural_year=$3) AND ($4::text IS NULL OR crop_code=$4 OR lower(crop_name) LIKE '%' || lower($4) || '%')";
+      const select = [
+        'SELECT agricultural_year AS "agriculturalYear",geography_code AS "geographyCode",geography_label AS "stateName",',
+        'municipality_code AS "municipalityCode",municipality_label AS "municipalityName",crop_code AS "cropCode",crop_name AS "cropName",',
+        'variety_code AS "varietyCode",variety_name AS "varietyName",production_unit AS "productionUnit",cycle_code AS "cycleCode",cycle_name AS "cycleName",',
+        'modality_code AS "modalityCode",modality_name AS "modalityName",sown_area_ha AS "sownAreaHa",harvested_area_ha AS "harvestedAreaHa",damaged_area_ha AS "damagedAreaHa",',
+        'production_volume AS "productionVolume",yield_per_ha AS "yieldPerHa",average_rural_price_mxn AS "averageRuralPriceMxn",price_unit AS "priceUnit",',
+        'production_value_source_thousand_mxn AS "productionValueSourceThousandMxn",production_value_mxn AS "productionValueMxn",source_sha256 AS "sourceSha256",source_url AS "sourceUrl",imported_at AS "importedAt"',
+        'FROM public.nodaltra_agro_ref_crop_production WHERE ', filter,
+        'ORDER BY agricultural_year DESC,crop_name,variety_name,cycle_name,modality_name LIMIT $5 OFFSET $6'
+      ].join(" ");
+      const [records, summary] = await Promise.all([
+        client.query(select, [...parameters, limit, offset]),
+        client.query("SELECT count(*)::integer AS total,max(agricultural_year)::integer AS latest_year,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_crop_production WHERE " + filter, parameters)
+      ]);
+      return {
+        sourceCode:"SIAP_AGRICOLA_MUNI", stateCode, municipalityCode:municipalityCode || null, crop:crop || null, year,
+        total:summary.rows[0].total, latestYear:summary.rows[0].latest_year, latestImportedAt:summary.rows[0].latest_imported_at,
+        limit, offset, records:records.rows
+      };
+    }
+  );
+  return context.json({ok:true,...result});
+});
 
 const getPool = env => createPgPool(env);
 
