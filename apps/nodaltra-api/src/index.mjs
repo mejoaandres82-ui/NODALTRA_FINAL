@@ -19,6 +19,7 @@ import { runScheduledWeatherIngestion } from "./weather-ingestion.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
+import { readDenueEstablishmentReference, validateDenueReferenceQuery } from "./agro-denue-reference.mjs";
 import { fetchInegiBieIndicator, fetchInegiDenueByActivity } from "./data-acquisition-integrations.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
@@ -704,6 +705,27 @@ app.get("/api/agro/inegi/denue", async context => {
     return context.json({ ok:false, error:error.code || "INEGI_DENUE_FAILED", message:error.message }, error.status || 502);
   }
   return context.json({ ok:true, ...result });
+});
+
+// Persisted DENUE directory: authenticated, scoped, no contact or exact-address fields.
+app.get("/api/agro/inegi/denue/reference", async context => {
+  const user = await requireUser(context, context.env || {});
+  let query;
+  try {
+    query = validateDenueReferenceQuery({
+      municipality: String(context.req.query("municipality") || ""),
+      activityCode: context.req.query("activity") || null,
+      limit: context.req.query("limit") == null ? 25 : Number(context.req.query("limit")),
+      offset: context.req.query("offset") == null ? 0 : Number(context.req.query("offset"))
+    });
+  } catch (error) {
+    throw new HttpInputError(error.code || "INVALID_DENUE_REFERENCE_QUERY", error.message);
+  }
+  const result = await withAuthorizedScope(
+    context.env || {}, user, scopeHeaders(context), "operations.read",
+    client => readDenueEstablishmentReference(client, query)
+  );
+  return context.json({ ok: true, ...result });
 });
 
 // Copernicus STAC: public search metadata only, with bounded farm-scale geometry and time.

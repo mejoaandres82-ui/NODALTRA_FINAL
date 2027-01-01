@@ -43,7 +43,7 @@ Before persistence or use by a decision model:
 - SIACON carries historical annual agricultural series; the selected public municipal SIAP CSV covers definitive figures 2003–2025. These are separate datasets and must not be collapsed into one coverage claim.
 - SIAP agricultural municipal data has a versioned PostgreSQL reference table, SHA-256 idempotent importer and scheduled dry-run-before-write workflow. This branch adds the pipeline; no claim is made that a production dataset has already been loaded.
 - SIAP livestock annual closure remains on its existing official CSV pipeline.
-- INEGI BIE/DENUE adapters are implemented, but live calls remain disabled until their Worker tokens and source-specific allowlists are configured. BIE indicator IDs and DENUE SCIAN classes are server-side allowlists; credentials are never returned in API responses.
+- INEGI BIE and DENUE have bounded read adapters. BIE series and DENUE SCIAN classes use server-side allowlists; the DENUE monthly capture path persists only sanitized public directory fields under the dedicated ingestion role. Credentials remain server-side.
 - SNIIM reviewed capture now has migration 048, SHA-256 provenance, reviewer hash, idempotent importer and a dedicated `nodaltra_agro_ingest` writer policy. It remains manual: no automated SNIIM scraping is enabled.
 - FAO WaPOR is excluded for Mexico because its published coverage is Africa and the Near East. Do not use it to fill gaps in Querétaro.
 
@@ -72,10 +72,15 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 - Missing secrets cause the scheduled job to skip safely. A dry-run must validate the complete series batch before any database write. This branch adds the pipeline but does not claim that the production database has already been migrated or populated.
 
 ### INEGI DENUE
-- `GET /api/agro/inegi/denue?municipality=22014&activity=431110&start=1&limit=20`
-- Worker secrets: `INEGI_DENUE_TOKEN` and `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` (comma-separated six-digit SCIAN classes).
-- Results are capped at 25 per request. Telephone, email, exact street address and personal contact details are omitted; coordinates are rounded to two decimals.
-- A DENUE listing must never be represented as a buyer lead with purchasing intent or outreach consent.
+- Live search endpoint: `GET /api/agro/inegi/denue?municipality=22014&activity=431130&start=1&limit=20`.
+- Persisted reference endpoint: `GET /api/agro/inegi/denue/reference?municipality=22014&activity=431130&limit=25&offset=0`. It requires an authenticated member with `operations.read`; it returns only sanitized, persisted fields.
+- Worker secrets for live search: `INEGI_DENUE_TOKEN` and `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` (six-digit SCIAN classes).
+- Monthly reference workflow: `.github/workflows/nodaltra-inegi-denue-ingestion.yml`; importer: `node scripts/import-inegi-denue.mjs --dry-run` followed by the same command without `--dry-run`.
+- The initial versioned capture scope covers municipality `22014` (Querétaro, including Santiago de Querétaro) and the approved agro-food/input classes in SCIAN México 2023: `431121`, `431122`, `431123`, `431130`, `431140`, `431150`, `431160`, `434111`, and `434112`. It can be replaced with the operator-reviewed `INEGI_DENUE_CAPTURE_SCOPE_JSON` secret.
+- API paging is 25 establishments per request, at most 40 pages (1,000 rows) per municipality/class scope and 50,000 rows per run. A scope that reaches the cap is labelled `capped_at_maximum_pages`; it is not represented as complete coverage.
+- PostgreSQL migration: `050_inegi_denue_establishments.sql`. The writer switches to `nodaltra_agro_ingest`; the API runtime has SELECT only. The table retains the DENUE ID, CLEE, establishment name, SCIAN class, employment band, municipality, rounded coordinates, retrieval time and page/record SHA-256 provenance.
+- The schema deliberately has no columns for telephone, email, exact street address or legal name. The importer's raw API response is never persisted. A directory record is not a verified buyer, demand, inventory, solvency or permission to contact.
+- Required GitHub Actions secrets: `INEGI_DENUE_TOKEN` and `NODALTRA_AGRO_INGEST_DATABASE_URL`. Optional override: `INEGI_DENUE_CAPTURE_SCOPE_JSON`. Without the two required secrets, scheduled ingestion safely skips.
 
 ### Copernicus STAC
 - `GET /api/intelligence/operating-system/baselines/:baselineId/geospatial-sites/:siteId/stac-search?start=2026-01-01&end=2026-01-31&limit=20`
@@ -106,14 +111,14 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 | `INEGI_BIE_TOKEN` | INEGI BIE API token |
 | `INEGI_BIE_ALLOWED_INDICATORS` | Exact approved BIE indicator IDs for the query endpoint |
 | `INEGI_BIE_SERIES_CONFIG_JSON` | Curated JSON allowlist mapping official indicator IDs to unit, frequency, geography and semantic contract |
-
 | `INEGI_DENUE_TOKEN` | INEGI DENUE API token |
 | `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` | Exact approved six-digit SCIAN activity classes |
+| `INEGI_DENUE_CAPTURE_SCOPE_JSON` | Optional override for the versioned monthly municipal capture scopes |
 | `SENSORTHINGS_CONNECTIONS_JSON` | Tenant/location/system-specific HTTPS origin and bearer token registry |
 | `NODALTRA_AGRO_INGEST_DATABASE_URL` | Dedicated PostgreSQL ingestion identity |
 | `NODALTRA_SNIIM_REVIEWER_ACTOR_ID` | Actor identity whose hash is retained as reviewer provenance |
 
-Missing secrets cause the corresponding connector or importer to fail closed. No credentials are written to baselines, API responses, source logs or migration files.
+`INEGI_DENUE_CAPTURE_SCOPE_JSON` is optional; without it, the versioned Querétaro municipality scope (22014) and nine curated SCIAN Mexico 2023 classes are used. `NODALTRA_AGRO_INGEST_DATABASE_URL` is shared by the SIAP, SNIIM and INEGI ingestion workflows and must map to a connection identity permitted to `SET ROLE nodaltra_agro_ingest`. Missing required credentials cause the corresponding workflow to skip safely or the importer to fail closed. No credentials are written to baselines, API responses, source logs or migration files.
 
 ## Remaining connector work
 
@@ -121,7 +126,7 @@ Missing secrets cause the corresponding connector or importer to fail closed. No
 2. Configure actual tenant SensorThings endpoints only after the owner registers the system and confirms the approved origin.
 3. Add spatial geometry intersection against owner-approved parcels, then assess cloud mask, acquisition date, pixel resolution and seasonal validity before producing any derived agronomic feature.
 4. Add ADAPT 2.0 collection mapping with explicit unit conversion and lineage tests before allowing any data into operational ledgers.
-5. Add freshness monitors, source health and source-to-observation reconciliation for each connector.
+5. Add freshness monitors, source health and source-to-observation reconciliation for each connector, including stale/capped DENUE coverage signals.
 
 ## Non-goals
 
@@ -129,7 +134,7 @@ No cross-tenant pooling, public producer profile, contact scraping, write-back t
 
 ## Follow-on implementation order
 
-1. Configure the reviewed BIE series JSON and DENUE SCIAN allowlist; BIE ingestion will remain safely skipped until the three required secrets are configured and migration 049 is applied.
+1. Configure the reviewed BIE series JSON and migration 049 runtime secrets; configure the DENUE token and migration 050 ingest database secret to activate the monthly municipal directory capture. The initial Querétaro scope and SCIAN catalog are versioned in the repository.
 2. Add owner-approved SensorThings connector configurations for systems already operated by each organization.
 3. Add spatial intersection and quality scoring for STAC imagery; do not infer yield or crop condition from asset metadata alone.
 4. Map ADAPT 2.0 subsets into crop/farm/operation contracts with explicit unit conversion and immutable source lineage.

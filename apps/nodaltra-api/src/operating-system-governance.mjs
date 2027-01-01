@@ -156,6 +156,10 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
       "SELECT count(*)::integer AS total,max(period_end)::text AS latest_period_end,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_indicators WHERE source_code=$1",
       ["INEGI_BIE_API"]
     );
+    const denueReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(retrieved_at) AS latest_retrieved_at,count(DISTINCT activity_code)::integer AS activity_classes FROM public.nodaltra_agro_ref_establishments WHERE source_code=$1",
+      ["INEGI_DENUE_API"]
+    );
     const cropSource = plan.recommendations.find(item => item.sourceId === "siap_agricultural_municipal");
     if (cropSource && Number(cropReadiness.rows[0]?.total || 0) > 0) {
       cropSource.status = "platform_reference_available";
@@ -188,6 +192,17 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
       bieSource.latestPeriodEnd = bieReadiness.rows[0].latest_period_end;
       bieSource.latestImportedAt = bieReadiness.rows[0].latest_imported_at;
       bieSource.nextAction = "Las series INEGI BIE configuradas están disponibles en el ledger público para contexto económico. No equivalen a precio de compra ni a inventario de una empresa.";
+    }
+    const denueSource = plan.recommendations.find(item => item.sourceId === "inegi_denue_api");
+    if (denueSource && Number(denueReadiness.rows[0]?.total || 0) > 0) {
+      denueSource.status = "platform_reference_available";
+      denueSource.authorized = true;
+      denueSource.blockers = [];
+      denueSource.gates.ingestionVerified = true;
+      denueSource.recordsAvailable = Number(denueReadiness.rows[0].total);
+      denueSource.activityClassesAvailable = Number(denueReadiness.rows[0].activity_classes);
+      denueSource.latestRetrievedAt = denueReadiness.rows[0].latest_retrieved_at;
+      denueSource.nextAction = "El directorio DENUE está disponible como referencia de establecimientos por actividad y municipio. No representa compradores verificados, demanda, inventario ni consentimiento de contacto.";
     }
     plan.statusCounts = plan.recommendations.reduce((counts,item) => {
       counts[item.status] = (counts[item.status] || 0) + 1;

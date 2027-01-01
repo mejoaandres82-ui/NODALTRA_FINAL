@@ -17,7 +17,7 @@ export const MIGRATION_FILES=Object.freeze([
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
  '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_operating_system_monitoring_governance.sql',
- '045_agent_grants_and_tool_call_quotas.sql','046_nodaltra_weather_ingestion.sql','047_siap_agricultural_municipal_reference.sql','048_sniim_reviewed_market_quotes.sql','049_inegi_bie_series_ingestion.sql'
+ '045_agent_grants_and_tool_call_quotas.sql','046_nodaltra_weather_ingestion.sql','047_siap_agricultural_municipal_reference.sql','048_sniim_reviewed_market_quotes.sql','049_inegi_bie_series_ingestion.sql','050_inegi_denue_establishments.sql'
 ]);
 
 export async function createPostgresPool({
