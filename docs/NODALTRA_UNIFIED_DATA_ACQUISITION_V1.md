@@ -129,6 +129,36 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 4. Add ADAPT 2.0 collection mapping with explicit unit conversion and lineage tests before allowing any data into operational ledgers.
 5. Add freshness monitors, source health and source-to-observation reconciliation for each connector, including stale/capped DENUE coverage signals.
 
+
+## Source evidence quality and reconciliation v1
+
+The economic-intelligence endpoint now includes an `evidenceAssessment` snapshot assembled from SIAP municipal crop closure, human-reviewed SNIIM captures, explicitly allowlisted INEGI BIE series, and sanitized DENUE directory records. It is read-only and does not persist a second copy of public data.
+
+### Quality model
+
+Policy: `agro-evidence-policy-v1`.
+
+Each observation score has five visible components (total 100 points): provenance (25), semantic integrity (25), temporal fitness (25), geographic fit (15), and completeness (10). Provenance rewards an approved official HTTPS publisher and SHA-256 lineage; SNIIM additionally requires human review evidence. Semantic scoring preserves official/preliminary/estimate status and the original unit. Scores are technical evidence-integrity indicators, not statistical confidence, probability of sale, or confidence that a commercial decision will succeed.
+
+Operational freshness windows are explicit and versioned:
+- SNIIM: fresh up to 3 days; aging up to 7 days; older records are stale. An unreviewed legacy quote is labelled `unreviewed` regardless of its observation date.
+- DENUE: fresh up to 45 days; aging up to 90 days.
+- BIE: windows derive from the declared observation-period span: monthly up to 45/75 days, quarterly 135/180 days, annual 550/730 days (fresh/aging).
+- SIAP municipal closure is labelled historical context by agricultural year, not current inventory. Its annual PMR remains in the original source unit.
+
+These thresholds are operational triage rules for this version, not claims of statistical validation. The API exposes the policy version and scoring note so consumers can interpret the output.
+
+### Reconciliation and agent decision gates
+
+- SIAP and SNIIM are not numerically reconciled until a curated product-code crosswalk and explicit alignment of unit, geography, period, origin, grade, presentation, and commercial stage exist. The current response reports this as blocked and does not manufacture a price spread.
+- Contradiction checks remain `not_assessed_without_comparable_pairs`. NODALTRA does not claim that no contradictions exist merely because no valid pair is available.
+- A fresh, human-reviewed SNIIM record can be used only as a dated wholesale-market reference. The price-recommendation gate remains `reference_only` until the tenant's verified costs, current lot quantity/quality, destination and delivery cost, and current buyer demand or binding offer are present.
+- DENUE remains establishment discovery only. It can never verify a buyer, purchase intent, inventory, solvency, or contact consent.
+- SIAP remains annual historical supply/rural-price context, not live farm stock or a short-term yield forecast.
+- Acompaña receives the assessment with the source evidence and is instructed not to recommend a price when the gate is `blocked` or `reference_only`.
+
+The authenticated economic workspace renders each source status and technical score. If migrations 047 or 050 have not reached the database yet, the API reports `schema_migration_pending` for that source and continues returning the other available intelligence. If migration 048 is pending, the legacy SNIIM query remains readable but records are classified as unreviewed and cannot pass the current-price gate.
+
 ## Non-goals
 
 No cross-tenant pooling, public producer profile, contact scraping, write-back to ERP/accounting systems, automatic buyer outreach, agent execution, satellite-derived yield claims, or unapproved third-party account access. R2 or paid storage are not introduced.

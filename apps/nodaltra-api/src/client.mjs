@@ -322,6 +322,18 @@ function renderAgroEconomicPage(data){
  const sourceOptions=['<option value="all">Todas las fuentes</option>',...sources.map(source=>'<option value="'+esc(source)+'">'+esc(source)+'</option>')].join("");
  const quoteLatest=data.asOf?.latestWholesaleQuoteDate||null;
  const indicatorLatest=data.asOf?.latestOfficialIndicatorPeriod||null;
+ const assessment=data.evidenceAssessment||{};
+ const sourceQualityRows=(assessment.sources||[]).map(source=>{
+  const score=source.qualityScore===null||source.qualityScore===undefined?"—":String(source.qualityScore)+"/100";
+  const note=(source.notes||[])[0]||"Sin observaciones adicionales.";
+  return '<div class="list-row"><div><strong>'+esc(sourceLabels[source.sourceCode]||source.sourceCode)+'</strong><small>'+esc(statusLabels[source.status]||source.status||"sin evaluar")+' · '+esc(freshnessLabels[source.freshnessStatus]||source.freshnessStatus||"sin fecha")+'</small><p class="muted">'+esc(note)+'</p></div><b>'+esc(score)+'</b></div>';
+ }).join("");
+ const priceGate=assessment.decisionGates?.priceRecommendation?.status||"sin evaluar";
+ const buyerGate=assessment.decisionGates?.buyerVerification?.status||"sin evaluar";
+  const statusLabels={current_reference:"Referencia vigente",aging_reference:"Referencia envejeciendo",stale_reference:"Referencia desactualizada",unreviewed_reference:"Sin revisión humana",historical_context_available:"Contexto histórico disponible",current_directory_reference:"Directorio reciente",aging_directory_reference:"Directorio en observación",stale_directory_reference:"Directorio desactualizado",schema_migration_pending:"Migración pendiente",geography_not_mapped:"Geografía no mapeada",unavailable:"Sin datos"};
+  const freshnessLabels={fresh:"reciente",aging:"en observación",stale:"desactualizada",unreviewed:"sin revisión",historical_context:"histórica",mixed_freshness:"vigencia mixta",future_dated:"fecha futura",missing_date:"sin fecha",unavailable:"sin datos"};
+  const sourceLabels={SIAP_AGRICOLA_MUNI:"SIAP · Producción agrícola",SNIIM_REVIEWED_CAPTURE:"SNIIM · Precios mayoristas",INEGI_BIE_API:"INEGI BIE · Indicadores",INEGI_DENUE_API:"INEGI DENUE · Establecimientos"};
+  const decisionLabels={blocked:"Bloqueado",reference_only:"Solo referencia",not_verified:"No verificado",historical_context_only:"Solo contexto histórico"};
  return heading("AGRO / INTELIGENCIA ECONÓMICA","Precios y señales de mercado","Indicadores oficiales y cotizaciones mayoristas consultadas desde el runtime autenticado. Cada observación conserva fuente, periodo, cobertura y unidad.",'<button class="button secondary" data-action="refresh">↻ Actualizar datos</button>')+
   '<section class="stats">'+
    stat("Indicadores",indicators.length,"Últimas observaciones por serie","◇")+
@@ -329,6 +341,7 @@ function renderAgroEconomicPage(data){
    stat("Corte de indicadores",periodDate(indicatorLatest),"No equivale a tiempo real","◷")+
    stat("Cobertura consultada",esc(data.geographyCode||"MX-QRO"),"Geografía de consulta","⌖")+
   '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">CALIDAD Y RECONCILIACIÓN DE EVIDENCIA</span><h2>Qué permiten concluir los datos</h2><p class="muted">Puntuación técnica de integridad, vigencia y cobertura. No es probabilidad de venta ni autorización comercial.</p></div><span class="pill">'+esc(assessment.policyVersion||"sin política")+'</span></header><div class="panel-list">'+(sourceQualityRows||'<p class="empty">No hay fuentes evaluadas todavía.</p>')+'</div><div class="form-grid"><p class="muted"><strong>Precio:</strong> '+esc(priceGate)+' · una referencia mayorista no es un precio garantizado al productor.</p><p class="muted"><strong>Comprador:</strong> '+esc(buyerGate)+' · DENUE no acredita intención de compra.</p></div><p class="muted">Comparación SIAP–SNIIM: '+esc(assessment.reconciliation?.comparability?.status||"sin evaluar")+'. No se comparan cifras sin alinear producto, unidad, origen, calidad, geografía y etapa comercial.</p></section>'+
   '<section class="panel"><header><div><span class="eyebrow">EXPLORADOR DE FUENTES</span><h2>Buscar observaciones</h2><p class="muted">Filtra por producto, indicador, mercado o fuente; los datos originales no se alteran.</p></div><span class="pill">LECTURA AUTENTICADA</span></header>'+
    '<div class="form-grid"><label>Producto o indicador<input id="agro-economic-search" type="search" placeholder="Ej. maíz, leche, INPP, Querétaro"></label><label>Fuente<select id="agro-economic-source">'+sourceOptions+'</select></label></div>'+
   '</section>'+

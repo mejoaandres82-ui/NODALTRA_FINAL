@@ -449,6 +449,7 @@ app.post("/api/agents/assist", async context => {
               minimum:row.price_min,maximum:row.price_max,mode:row.price_mode,
               currency:row.currency_code,source:row.source_name,sourceUrl:row.source_url
             })),
+            evidenceAssessment:data.evidenceAssessment,
             interpretationRules:data.interpretationRules
           };
         }
