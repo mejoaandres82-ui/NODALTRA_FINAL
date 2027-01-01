@@ -48,10 +48,11 @@ test("rechaza volúmenes y superficies negativas", () => {
 });
 
 test("parsea CSV SIAP, reconoce encabezados y detecta duplicados en una misma carga", () => {
- const headers=Object.keys(row);
- const values=Object.values(row);
- const csv=[headers.join(","),values.join(",")].join("\\n");
- const parsed=parseSiapAgriculturalCsv(csv+"\\n"+values.join(",")+"\\n",{sourceSha256:"b".repeat(64)});
+ const quote=value=>/[",\\r\\n]/.test(String(value)) ? '"'+String(value).replaceAll('"','""')+'"' : String(value);
+ const headers=Object.keys(row).map(quote);
+ const values=Object.values(row).map(quote);
+ const csv=[headers.join(","),values.join(",")].concat(values.join(",")).join("\\n");
+ const parsed=parseSiapAgriculturalCsv(csv,{sourceSha256:"b".repeat(64)});
  assert.equal(parsed.rowsSeen,2);
  assert.equal(parsed.rows.length,2);
  assert.equal(parsed.rejected.length,1);

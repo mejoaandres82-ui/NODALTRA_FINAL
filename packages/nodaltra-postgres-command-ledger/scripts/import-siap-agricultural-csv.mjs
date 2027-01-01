@@ -15,8 +15,8 @@ const STATE_CODES = new Map([
   [25,"SIN"],[26,"SON"],[27,"TAB"],[28,"TAM"],[29,"TLA"],[30,"VER"],[31,"YUC"],[32,"ZAC"]
 ]);
 
-const normalizeHeader = value => String(value ?? "").replace(/^\\uFEFF/,"")
-  .normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const normalizeHeader = value => String(value ?? "").replace(/^\uFEFF/,"")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 
 function valueOf(record, aliases) {
   const fields = new Map(Object.entries(record).map(([key,value]) => [normalizeHeader(key),value]));
@@ -37,15 +37,15 @@ function optionalText(record, aliases) {
 }
 export function parseSiapNumber(value) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
-  let raw = String(value).trim().replace(/[\\s$]/g,"").replace(/[^0-9,.-]/g,"");
+  let raw = String(value).trim().replace(/[\s$]/g,"").replace(/[^0-9,.-]/g,"");
   if (!raw || raw === "-" || raw === ".") return null;
   const comma = raw.lastIndexOf(","), dot = raw.lastIndexOf(".");
-  if (comma >= 0 && dot >= 0) raw = comma > dot ? raw.replace(/\\./g,"").replace(",",".") : raw.replace(/,/g,"");
+  if (comma >= 0 && dot >= 0) raw = comma > dot ? raw.replace(/\./g,"").replace(",",".") : raw.replace(/,/g,"");
   else if (comma >= 0) raw = raw.length - comma - 1 <= 2 ? raw.replace(",",".") : raw.replace(/,/g,"");
   const number = Number(raw);
   return Number.isFinite(number) ? number : null;
 }
-const slug = value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"")
+const slug = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   .toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,80) || "sin-especificar";
 const nonNegative = (value,label) => {
   const parsed = parseSiapNumber(value);
@@ -139,12 +139,12 @@ export function mapSiapAgriculturalRow(record, { sourceSha256 = null, valueScale
 }
 
 function detectDelimiter(line) {
-  return [",",";","\\t","|"].map(delimiter => ({delimiter,count:line.split(delimiter).length}))
+  return [",",";","\t","|"].map(delimiter => ({delimiter,count:line.split(delimiter).length}))
     .sort((a,b) => b.count-a.count)[0].delimiter;
 }
 export function parseSiapAgriculturalCsv(csvText, options = {}) {
   if (typeof csvText !== "string" || csvText.trim().length < 50) throw new TypeError("El archivo SIAP agrícola está vacío o es demasiado pequeño.");
-  const firstLine = csvText.replace(/^\\uFEFF/,"").split(/\\r?\\n/,1)[0];
+  const firstLine = csvText.replace(/^\uFEFF/,"").split(/\r?\n/,1)[0];
   const delimiter = options.delimiter || detectDelimiter(firstLine);
   const records = parse(csvText,{columns:true,bom:true,delimiter,skip_empty_lines:true,trim:true,relax_column_count:true});
   if (!records.length) throw new Error("El CSV SIAP agrícola no contiene filas.");
@@ -274,11 +274,11 @@ function parseArgs(argv) {
 }
 async function main() {
   const result = await importSiapAgriculturalFile(parseArgs(process.argv.slice(2)));
-  process.stdout.write(JSON.stringify(result,null,2)+"\\n");
+  process.stdout.write(JSON.stringify(result,null,2)+"\n");
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(error => {
-    process.stderr.write("[SIAP agricultural import] "+error.message+"\\n");
+    process.stderr.write("[SIAP agricultural import] "+error.message+"\n");
     process.exitCode = 1;
   });
 }
