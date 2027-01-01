@@ -16,6 +16,7 @@ import {
   evaluateBovineProductionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 import { ingestWeatherTarget } from "./weather-ingestion.mjs";
+import { buildDataAcquisitionPlan, getDataAcquisitionCatalog } from "./data-acquisition.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
@@ -114,6 +115,41 @@ api.get("/production-pathways", context => withScope(
     systemsConnected: false,
     message: "Estas son plantillas de medición. La organización debe registrar sus sistemas, validar cada fuente y aprobar explícitamente el monitoreo antes de enviar observaciones."
   })
+));
+
+api.get("/data-acquisition/sources", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => context.json({
+    ok: true,
+    tenantId: authorization.tenantId,
+    locationId: authorization.locationId,
+    ...getDataAcquisitionCatalog({ countryCode: "MX" }),
+    executionPolicy: {
+      connectionsCreated: false,
+      credentialsRead: false,
+      observationsWritten: false,
+      agentGrantsCreated: false,
+      crossTenantSharingEnabled: false
+    }
+  })
+));
+
+api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    return context.json({
+      ok: true,
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      plan: buildDataAcquisitionPlan(baseline)
+    });
+  }
 ));
 
 api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
