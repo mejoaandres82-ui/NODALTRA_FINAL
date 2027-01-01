@@ -148,6 +148,10 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
     const cropReadiness = await client.query(
       "SELECT count(*)::integer AS total,max(agricultural_year)::integer AS latest_year,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_crop_production"
     );
+    const sniimReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(observed_on)::text AS latest_observed_on,max(reviewed_at) AS latest_reviewed_at FROM public.nodaltra_agro_ref_market_quotes WHERE source_code=$1 AND review_status='human_reviewed'",
+      ["SNIIM_REVIEWED_CAPTURE"]
+    );
     const cropSource = plan.recommendations.find(item => item.sourceId === "siap_agricultural_municipal");
     if (cropSource && Number(cropReadiness.rows[0]?.total || 0) > 0) {
       cropSource.status = "platform_reference_available";
@@ -158,6 +162,17 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
       cropSource.latestYear = cropReadiness.rows[0].latest_year;
       cropSource.latestImportedAt = cropReadiness.rows[0].latest_imported_at;
       cropSource.nextAction = "La referencia oficial está cargada y disponible para análisis regional. No sustituye mediciones ni inventario de una unidad productiva.";
+    }
+    const sniimSource = plan.recommendations.find(item => item.sourceId === "sniim_market_prices");
+    if (sniimSource && Number(sniimReadiness.rows[0]?.total || 0) > 0) {
+      sniimSource.status = "platform_reference_available";
+      sniimSource.authorized = true;
+      sniimSource.blockers = [];
+      sniimSource.gates.ingestionVerified = true;
+      sniimSource.recordsAvailable = Number(sniimReadiness.rows[0].total);
+      sniimSource.latestObservedOn = sniimReadiness.rows[0].latest_observed_on;
+      sniimSource.latestReviewedAt = sniimReadiness.rows[0].latest_reviewed_at;
+      sniimSource.nextAction = "Las cotizaciones revisadas están disponibles como referencia de mercado. No son precio pagado al productor ni una oferta vinculante.";
     }
     plan.statusCounts = plan.recommendations.reduce((counts,item) => {
       counts[item.status] = (counts[item.status] || 0) + 1;
