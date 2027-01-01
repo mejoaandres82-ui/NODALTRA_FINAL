@@ -201,3 +201,89 @@ export function normalizeAgroCostAllocation(input) {
     idempotencyKey:validateAgroCostIdempotencyKey(value.idempotencyKey)
   });
 }
+
+
+/**
+ * Split one cost across lots using each lot's ORIGINAL produced quantity.
+ * Losses and current available stock are intentionally not allocation drivers.
+ * Largest-remainder rounding conserves every minor currency unit exactly.
+ */
+export function calculateAgroCostProration(amountMinor, lots) {
+  const amountText = typeof amountMinor === "number" && Number.isSafeInteger(amountMinor)
+    ? String(amountMinor) : amountMinor;
+  if (typeof amountText !== "string" || !/^[1-9][0-9]*$/.test(amountText)) {
+    throw fail("INVALID_PRORATION_AMOUNT", "amountMinor debe ser un entero positivo en unidades menores.");
+  }
+  const amount = BigInt(amountText);
+  if (amount > 9223372036854775807n) {
+    throw fail("PRORATION_AMOUNT_TOO_LARGE", "El importe supera el límite bigint del ledger.");
+  }
+  if (!Array.isArray(lots) || lots.length < 2 || lots.length > 500) {
+    throw fail("INVALID_PRORATION_LOTS", "El prorrateo requiere entre dos y 500 lotes.");
+  }
+  const scale = 1000000n;
+  const normalized = lots.map((lot, index) => {
+    if (!lot || typeof lot !== "object" || Array.isArray(lot)) {
+      throw fail("INVALID_PRORATION_LOT", "Cada lote debe ser un objeto.");
+    }
+    const productionLotId = uuid(lot.productionLotId, "productionLotId");
+    const raw = typeof lot.quantityProduced === "number" && Number.isFinite(lot.quantityProduced)
+      ? String(lot.quantityProduced) : lot.quantityProduced;
+    if (typeof raw !== "string" || !DECIMAL.test(raw)) {
+      throw fail("INVALID_ORIGINAL_LOT_VOLUME", "quantityProduced debe ser una cantidad decimal original con hasta seis decimales.");
+    }
+    const [whole, fraction = ""] = raw.split(".");
+    const quantityMicros = BigInt(whole) * scale + BigInt((fraction + "000000").slice(0, 6));
+    if (quantityMicros <= 0n) {
+      throw fail("INVALID_ORIGINAL_LOT_VOLUME", "Cada lote debe tener producción original positiva.");
+    }
+    const quantityUnit = text(lot.quantityUnit, "quantityUnit", 40);
+    if (!UNITS.has(quantityUnit)) throw fail("UNSUPPORTED_PRORATION_UNIT", "La unidad del volumen original no está habilitada.");
+    return {
+      productionLotId, quantityMicros, quantityUnit,
+      quantityProduced: whole + "." + (fraction + "000000").slice(0, 6),
+      inputIndex: index
+    };
+  });
+  if (new Set(normalized.map(item => item.productionLotId)).size !== normalized.length) {
+    throw fail("DUPLICATE_PRORATION_LOT", "Un lote no puede aparecer más de una vez en el mismo prorrateo.");
+  }
+  const units = new Set(normalized.map(item => item.quantityUnit));
+  if (units.size !== 1) throw fail("PRORATION_UNIT_MISMATCH", "No se pueden prorratear lotes con unidades físicas distintas.");
+  const totalVolume = normalized.reduce((sum, item) => sum + item.quantityMicros, 0n);
+  const shares = normalized.map(item => {
+    const numerator = amount * item.quantityMicros;
+    return {
+      ...item,
+      allocatedAmountMinor: numerator / totalVolume,
+      remainder: numerator % totalVolume
+    };
+  });
+  let unallocatedMinor = amount - shares.reduce((sum, item) => sum + item.allocatedAmountMinor, 0n);
+  const remainderOrder = [...shares].sort((a, b) => {
+    if (a.remainder === b.remainder) return a.productionLotId.localeCompare(b.productionLotId);
+    return a.remainder > b.remainder ? -1 : 1;
+  });
+  for (let i = 0; unallocatedMinor > 0n; i++, unallocatedMinor--) {
+    remainderOrder[i].allocatedAmountMinor += 1n;
+  }
+  const formatQuantity = value => {
+    const whole = value / scale;
+    const fraction = (value % scale).toString().padStart(6, "0");
+    return whole.toString() + "." + fraction;
+  };
+  return {
+    allocationBasis: "original_quantity_produced",
+    totalOriginalProductionQuantity: formatQuantity(totalVolume),
+    quantityUnit: normalized[0].quantityUnit,
+    totalAmountMinor: amount.toString(),
+    allocations: shares
+      .sort((a, b) => a.productionLotId.localeCompare(b.productionLotId))
+      .map(item => ({
+        productionLotId: item.productionLotId,
+        originalQuantityProduced: item.quantityProduced,
+        quantityUnit: item.quantityUnit,
+        allocatedAmountMinor: item.allocatedAmountMinor.toString()
+      }))
+  };
+}
