@@ -7,8 +7,8 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 const EXPECTED = {
-  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
-  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
+  owner: ["operations.read","operations.manage","team.manage","platform.organization.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
+  manager: ["operations.read","operations.manage","team.manage","catalog.manage","procurement.read","procurement.manage","logistics.read","logistics.manage","finance.read","finance.manage","b2b.read","b2b.manage","security.assignments.manage","security.audit.read","procurement.assigned.read","logistics.assigned.read","field.assigned.read","agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse","agro.cost.coverage.attest","agro.economics.read","agro.inventory.read","agro.inventory.item.manage","agro.inventory.receive","agro.inventory.issue","agro.inventory.adjust","agro.inventory.quarantine"],
   operator: ["operations.read","operations.manage"],
   viewer: ["operations.read"],
   procurement_clerk: ["procurement.assigned.read"],
@@ -25,8 +25,8 @@ const EXPECTED = {
   agro_input_controller: ["agro.inventory.read","agro.inventory.item.manage","agro.inventory.adjust","agro.inventory.quarantine"]
 };
 
-test("the complete system role catalog matches the approved least-privilege matrix v6", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 6);
+test("the complete system role catalog matches the approved least-privilege matrix v7", () => {
+  assert.equal(ROLE_TEMPLATE_VERSION, 7);
   const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...actual.keys()].sort(), Object.keys(EXPECTED).sort());
   for (const [roleCode, expected] of Object.entries(EXPECTED)) {
@@ -84,5 +84,19 @@ test("cost capture role cannot allocate, reverse, or cross into finance/procurem
   for(const permission of ["agro.cost.read","agro.cost.capture","agro.cost.allocate","agro.cost.reverse"]) {
    assert.equal(actual.get(code).has(permission),true,code+" must receive "+permission);
   }
+ }
+});
+
+
+test("only owner and manager can attest full cost coverage or access netback decisions", () => {
+ const actual = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code,new Set(role.permissions)]));
+ for(const code of ["owner","manager"]){
+  assert.equal(actual.get(code).has("agro.cost.coverage.attest"),true);
+  assert.equal(actual.get(code).has("agro.economics.read"),true);
+ }
+ for(const [code,permissions] of actual){
+  if(["owner","manager"].includes(code))continue;
+  assert.equal(permissions.has("agro.cost.coverage.attest"),false,code+" cannot attest economic cost coverage");
+  assert.equal(permissions.has("agro.economics.read"),false,code+" cannot read lot netback decisions");
  }
 });

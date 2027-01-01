@@ -4,7 +4,8 @@ import {
   normalizeAgroCostEntry,
   normalizeAgroCostAllocation,
   canonicalAgroCostJson,
-  hashAgroCostRequest
+  hashAgroCostRequest,
+  calculateAgroCostProration
 } from "../src/agro-costs.mjs";
 
 const entry = {
@@ -97,4 +98,28 @@ test("capture cannot self-verify evidence or label undocumented cost as document
  assert.throws(() => normalizeAgroCostEntry({ ...entry, evidenceStatus: "verified" }), { code: "INVALID_EVIDENCE_STATUS" });
  assert.throws(() => normalizeAgroCostEntry({ ...entry, evidence: [], evidenceStatus: "documented" }), { code: "DOCUMENTED_EVIDENCE_REQUIRED" });
  assert.throws(() => normalizeAgroCostEntry({ ...entry, evidence: [{ type: "password_dump", reference: "REF-001" }] }), { code: "INVALID_EVIDENCE_TYPE" });
+});
+
+
+test("cost proration uses original produced volume and conserves minor units exactly", () => {
+  const lots = [
+    { productionLotId: "11111111-1111-4111-8111-111111111111", quantityProduced: "50", quantityLost: "49", quantityAvailable: "1", quantityUnit: "kg" },
+    { productionLotId: "22222222-2222-4222-8222-222222222222", quantityProduced: "30", quantityLost: "0", quantityAvailable: "30", quantityUnit: "kg" },
+    { productionLotId: "33333333-3333-4333-8333-333333333333", quantityProduced: "20", quantityLost: "0", quantityAvailable: "20", quantityUnit: "kg" }
+  ];
+  const result = calculateAgroCostProration("10001", lots);
+  assert.equal(result.allocationBasis, "original_quantity_produced");
+  assert.equal(result.totalOriginalProductionQuantity, "100.000000");
+  assert.deepEqual(result.allocations.map(item => item.allocatedAmountMinor), ["5001", "3000", "2000"]);
+  assert.equal(result.allocations.reduce((sum, item) => sum + BigInt(item.allocatedAmountMinor), 0n).toString(), "10001");
+  assert.equal(result.allocations[0].originalQuantityProduced, "50.000000");
+});
+test("cost proration rejects mixed units, duplicated lots and missing original volume", () => {
+  const base = [
+    { productionLotId: "11111111-1111-4111-8111-111111111111", quantityProduced: "1", quantityUnit: "kg" },
+    { productionLotId: "22222222-2222-4222-8222-222222222222", quantityProduced: "1", quantityUnit: "kg" }
+  ];
+  assert.throws(() => calculateAgroCostProration("100", [base[0], { ...base[1], quantityUnit: "box" }]), { code: "PRORATION_UNIT_MISMATCH" });
+  assert.throws(() => calculateAgroCostProration("100", [base[0], { ...base[1], productionLotId: base[0].productionLotId }]), { code: "DUPLICATE_PRORATION_LOT" });
+  assert.throws(() => calculateAgroCostProration("100", [base[0], { ...base[1], quantityProduced: "0" }]), { code: "INVALID_ORIGINAL_LOT_VOLUME" });
 });

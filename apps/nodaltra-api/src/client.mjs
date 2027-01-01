@@ -54,6 +54,7 @@ const statusLabel=v=>({received:"Recibido",accepted:"Aceptado",queued:"En cola",
 const canReadAgroNetwork=()=>state.enabledModules.includes("agro_marketplace")&&state.scope?.permissions?.includes("b2b.read")===true;
 const canReadAgroCosts=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.cost.read")===true;
 const canReadAgroInputs=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.inventory.read")===true;
+const canReadAgroEconomics=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.economics.read")===true;
 const toast=(msg,error=false)=>{toastNode.textContent=msg;toastNode.classList.toggle("is-error",error);toastNode.classList.add("is-visible");clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>toastNode.classList.remove("is-visible"),3300);};
 
 async function api(path,options={},retry=true){
@@ -178,7 +179,7 @@ function renderShell(){
   !state.scope?.permissions?.includes("procurement.assigned.read")&&
   state.enabledModules.includes("agro_production");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[]),...(canReceiveAgroOnly?[["procurement","▤","Recepciones de insumos"]]:[])]},
+  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad y precio"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[]),...(canReceiveAgroOnly?[["procurement","▤","Recepciones de insumos"]]:[])]},
   {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"CADENA DE VALOR",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Compras asignadas"]]:[]),
@@ -194,6 +195,7 @@ function renderShell(){
  if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
  if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
  if(canReadAgroCosts())tabs.push(["agro-costs","Costos"]);
+ if(canReadAgroEconomics())tabs.push(["agro-netback","Rentabilidad"]);
  if(canReadAgroInputs())tabs.push(["agro-inputs","Insumos"]);
  if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
  if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
@@ -391,8 +393,9 @@ const unitForm=canProduce?'<section class="panel"><header><div><span class="eyeb
  const costCards=costEntries.slice(0,30).map(entry=>{
   const entryType=entry.entryType==="reversal"?"Reversión":"Costo";
   const allocForm=canAllocateCosts&&entry.entryType==="cost"&&costTargetOptions?'<form class="device-form agro-cost-allocation-form" data-cost-entry-id="'+esc(entry.costEntryId)+'"><h4>Asignar a producción</h4><div class="form-grid"><label>Destino<select name="target" required>'+costTargetOptions+'</select></label><label>Importe a asignar (MXN)<input name="allocatedMxn" type="number" min="0.01" step="0.01" required></label></div><div class="form-grid"><label>Método<select name="allocationMethod" class="agro-cost-allocation-method"><option value="direct">Directo</option><option value="productive_area">Superficie productiva</option><option value="animal_days">Animal-días</option><option value="consumed_quantity">Cantidad consumida</option><option value="harvested_quantity">Cantidad cosechada</option><option value="measured_hours">Horas medidas</option><option value="machine_hours">Horas de máquina</option><option value="energy_kwh">Energía kWh</option><option value="manual_weighted">Ponderación manual</option></select></label><label>Valor del driver<input name="driverValue" type="number" min="0.000001" step="0.000001" disabled></label></div><div class="form-grid"><label>Unidad del driver<input name="driverUnit" maxlength="40" disabled placeholder="ha, animal-día, h…"></label><label>Nota de asignación<input name="allocationNote" maxlength="500" placeholder="Base de distribución"></label></div><input type="hidden" name="idempotencyKey" value=""><button class="button secondary" type="submit">Guardar asignación</button></form>':"";
+  const prorationForm=canAllocateCosts&&entry.entryType==="cost"&&cycles.length>0?'<form class="device-form agro-cost-proration-form" data-cost-entry-id="'+esc(entry.costEntryId)+'"><label>Ciclo productivo<select name="productionCycleId" required>'+cycles.map(cycle=>'<option value="'+esc(cycle.productionCycleId)+'">'+esc(cycle.productName||cycle.cycleLabel||cycle.cycleType||"Ciclo")+'</option>').join("")+'</select></label><input type="hidden" name="idempotencyKey" value=""><button class="button secondary" type="submit">Prorratear por volumen original →</button><small>Reparte el costo real no asignado entre los lotes del ciclo, según cantidad producida original (sin descontar mermas). Se registra en una sola transacción.</small></form>':"";
   const reverseForm=canReverseCosts&&entry.entryType==="cost"?'<form class="device-form agro-cost-reversal-form" data-cost-entry-id="'+esc(entry.costEntryId)+'"><label>Motivo de reversión<input name="reason" maxlength="500" required placeholder="Corrección, captura duplicada, costo cancelado…"></label><input type="hidden" name="idempotencyKey" value=""><button class="button secondary danger" type="submit">Revertir costo completo</button></form>':"";
-  return '<article class="list-card agro-cost-card"><div><strong>'+esc(agroCostCodeLabel(entry.costCode))+' · '+esc(agroCostDomainLabel(entry.domain))+'</strong><small>'+money(entry.amountMinor,entry.currency)+' · '+esc(agroCostBasisLabel(entry.recordBasis))+' · '+esc(agroCostRecognitionLabel(entry.recognitionBasis))+'</small><small>'+date(entry.incurredAt)+' · '+esc(entry.quantity||"—")+' '+esc(entry.quantityUnit||"")+' · asignado '+money(entry.allocatedMinor||0,entry.currency)+'</small><small>'+esc(entry.evidenceStatus||"declarado")+' · '+esc(entry.sourceType||"manual")+' · '+esc(entry.sourceComponent||"primary")+(entry.entryType==="reversal"?" · "+esc(entry.reversalOfEntryId||""):"")+'</small></div><span class="pill">'+entryType+'</span>'+allocForm+reverseForm+'</article>';
+  return '<article class="list-card agro-cost-card"><div><strong>'+esc(agroCostCodeLabel(entry.costCode))+' · '+esc(agroCostDomainLabel(entry.domain))+'</strong><small>'+money(entry.amountMinor,entry.currency)+' · '+esc(agroCostBasisLabel(entry.recordBasis))+' · '+esc(agroCostRecognitionLabel(entry.recognitionBasis))+'</small><small>'+date(entry.incurredAt)+' · '+esc(entry.quantity||"—")+' '+esc(entry.quantityUnit||"")+' · asignado '+money(entry.allocatedMinor||0,entry.currency)+'</small><small>'+esc(entry.evidenceStatus||"declarado")+' · '+esc(entry.sourceType||"manual")+' · '+esc(entry.sourceComponent||"primary")+(entry.entryType==="reversal"?" · "+esc(entry.reversalOfEntryId||""):"")+'</small></div><span class="pill">'+entryType+'</span>'+allocForm+prorationForm+reverseForm+'</article>';
  }).join("");
  const costSummaryForm=canReadCosts&&costTargetOptions?'<section class="panel"><header><div><span class="eyebrow">COSTO ASIGNADO POR DESTINO</span><h3>Consultar ciclo, lote o hato</h3></div></header><form id="agro-cost-summary-form" class="device-form"><label>Activo productivo<select name="target">'+costTargetOptions+'</select></label><button class="button secondary" type="submit">Consultar costo acumulado</button></form><div id="agro-cost-summary" class="match-results"></div></section>':"";
  const costPanel=canReadCosts||canCaptureCosts?'<section class="panel agro-cost-panel"><header><div><span class="eyebrow">ECONOMÍA PRODUCTIVA · LEDGER</span><h2>Costos por ciclo, lote y hato</h2><p class="muted">Una compra recibida es inventario; un consumo es costo productivo; un pago es liquidación. No se suman como si fueran tres costos.</p></div><b>'+costEntries.length+'</b></header>'+costCaptureForm+costSummaryForm+(canReadCosts?'<section class="panel"><header><div><span class="eyebrow">REGISTROS RECIENTES</span><h3>Origen y asignaciones</h3></div></header><div class="panel-list">'+(costCards||'<p class="empty">Todavía no hay costos registrados en esta sucursal.</p>')+'</div></section>':"")+'</section>':"";
@@ -408,6 +411,65 @@ const unitForm=canProduce?'<section class="panel"><header><div><span class="eyeb
   '<section class="panel"><header><div><span class="eyebrow">COMERCIO B2B</span><h2>Pedidos de compra y venta</h2><p class="muted">Aceptación, preparación y coordinación de envíos entre organizaciones.</p></div><b>'+orders.length+'</b></header><div class="panel-list">'+(orderCards||'<p class="empty">No hay pedidos B2B en esta sucursal.</p>')+'</div></section>'+
   '<section class="panel"><header><div><span class="eyebrow">CUMPLIMIENTO Y TRANSPORTE</span><h2>Entregas por lote</h2><p class="muted">Cada fulfillment está ligado a un pedido, una reserva de lote y un envío listo.</p></div><b>'+fulfillments.length+'</b></header><div class="panel-list">'+(fulfillmentCards||'<p class="empty">Aún no hay entregas vinculadas a pedidos B2B.</p>')+'</div></section>';
 }
+
+const agroCoverageCostCodes=Object.freeze([
+ ["seed","Semillas"],["fertilizer","Fertilizantes"],["crop_protection","Protección fitosanitaria"],
+ ["feed","Alimento animal"],["veterinary","Servicios veterinarios"],["medicine","Medicamentos"],
+ ["breeding","Reproducción"],["labor","Mano de obra"],["family_labor","Trabajo familiar imputado"],
+ ["water","Agua"],["energy","Energía"],["fuel","Combustible"],["machinery_rental","Renta de maquinaria"],
+ ["machinery_depreciation","Depreciación de maquinaria"],["land_rent","Renta de tierra"],
+ ["land_opportunity","Costo de oportunidad de tierra"],["harvesting","Cosecha"],
+ ["packaging","Empaque"],["sorting","Selección y clasificación"],["storage","Almacenamiento"],
+ ["cold_storage","Cadena fría"],["transport","Transporte"],["commission","Comisiones"],
+ ["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],
+ ["administration","Administración"],["other","Otros"]
+]);
+function agroNetbackUnit(value,currency,unit){
+ if(value==null)return "No disponible";
+ return esc(currency)+" "+esc(value)+" / "+esc(unit);
+}
+function renderAgroNetbackWorkspace({lots=[],report=null,selectedLotId="",targetMarginBps="",canAttest=false}={}){
+ const options=lots.map(lot=>'<option value="'+esc(lot.productionLotId)+'" '+(lot.productionLotId===selectedLotId?"selected":"")+'>'+esc(lot.lotCode)+' · '+esc(lot.productName)+' · '+esc(lot.quantityProduced)+' '+esc(lot.quantityUnit)+'</option>').join("");
+ const blockers=(report?.blockers||[]).map(item=>'<article class="list-card"><div><strong>'+esc(item.code.replaceAll("_"," "))+'</strong><small>'+esc(item.message)+'</small></div><span class="pill">Bloqueo</span></article>').join("");
+ const floor=report?.priceFloor?'<section class="panel"><span class="eyebrow">PISO DE COSTO DE PRODUCCIÓN</span><div class="netback-big">'+agroNetbackUnit(report.priceFloor.amountPerUnit,report.priceFloor.currency,report.priceFloor.quantityUnit)+'</div><p class="muted">'+esc(report.priceFloor.note)+'</p><small>'+esc(report.priceFloor.method)+' · cobertura '+esc(report.priceFloor.coverageAttestationId)+'</small></section>':'<section class="panel"><span class="eyebrow">PRECIO PISO · EQUILIBRIO</span><p class="empty">Bloqueado hasta que los costos reales estén completos, asignados y dentro del periodo declarado.</p></section>';
+ const target=report?.targetMarginScenario?'<section class="panel"><span class="eyebrow">ESCENARIO DE PRECIO BRUTO SOLICITADO</span><div class="netback-big">'+agroNetbackUnit(report.targetMarginScenario.minimumAskPricePerUnit,report.targetMarginScenario.currency,report.targetMarginScenario.quantityUnit)+'</div><p class="muted">Margen bruto objetivo explícito: '+esc(report.targetMarginScenario.targetMarginPercent)+'% · '+esc(report.targetMarginScenario.formula)+'</p><small>'+esc(report.targetMarginScenario.note)+'</small></section>':'';
+ const cost=report?.costBasis?'<section class="panel"><header><div><span class="eyebrow">COSTOS REALES ASIGNADOS</span><h2>Composición por moneda</h2></div><b>'+esc(report.costBasis.costEntryCount)+'</b></header><div class="panel-list">'+(report.costBasis.netAllocatedMinorByCurrency||[]).map(item=>'<article class="list-card"><div><strong>'+esc(item.currency)+'</strong><small>'+esc((item.costCodes||[]).join(" · "))+'</small><small>'+esc(item.firstCostDate)+' → '+esc(item.lastCostDate)+'</small></div><b>'+money(item.amountMinor,item.currency)+'</b></article>').join("")+'</div></section>':'';
+ const sales=(report?.realizedSales||[]).map(item=>'<article class="list-card"><div><strong>Pedido '+esc(item.orderId)+'</strong><small>Entregado: '+esc(item.deliveredQuantity)+' / '+esc(item.orderedQuantity)+' '+esc(item.quantityUnit)+'</small><small>Cobro bruto conciliado: '+money(item.reconciledAmountMinor,item.currency)+' · '+esc(item.readiness)+'</small></div><b>'+(item.grossCashCollectedPerDeliveredUnit?agroNetbackUnit(item.grossCashCollectedPerDeliveredUnit,item.currency,item.quantityUnit):"Cobro bruto no confirmado")+'</b></article>').join("");
+ const market=report?.marketReference?.normalizedModePerKg?'<section class="panel"><span class="eyebrow">REFERENCIA DE MERCADO · NO ES PRECIO EN ORIGEN</span><h2>'+esc(report.marketReference.sourceName)+' · '+esc(report.marketReference.marketName)+'</h2><div class="form-grid"><div><strong>'+esc(report.marketReference.normalizedModePerKg)+' '+esc(report.marketReference.currency)+' / kg</strong><small>Referencia media normalizada</small></div><div><strong>'+esc(report.marketReference.observedOn)+' · '+esc(report.marketReference.freshness)+'</strong><small>'+esc(report.marketReference.origin||"Origen no especificado")+' · '+esc(report.marketReference.qualityGrade||"Calidad no indicada")+'</small></div></div><p class="muted">'+esc(report.marketReference.warning)+'</p></section>':'<section class="panel"><span class="eyebrow">REFERENCIA DE MERCADO</span><p class="muted">'+esc(report?.marketReference?.warning||"No hay una cotización comparable.")+'</p></section>';
+ const coverage=report?.costCoverage?'<section class="panel"><header><div><span class="eyebrow">COBERTURA DECLARADA</span><h2>'+(report.costCoverage.coverageStatus==="complete"?"Cobertura completa declarada":"Cobertura parcial")+'</h2><p class="muted">'+esc(report.costCoverage.costScope)+' · '+esc(report.costCoverage.periodStart)+' → '+esc(report.costCoverage.periodEnd)+'</p></div><span class="status '+(report.costCoverage.coverageStatus==="complete"?"ready":"received")+'">'+esc(report.costCoverage.coverageStatus)+'</span></header><p>'+esc(report.costCoverage.note)+'</p><small>Conceptos incluidos: '+esc((report.costCoverage.includedCostCodes||[]).length)+' · No aplicables: '+esc((report.costCoverage.excludedCostCodes||[]).length)+'</small></section>':'';
+ const coverageForm=canAttest?'<section class="panel"><header><div><span class="eyebrow">CONTROL DE COBERTURA</span><h2>Declarar qué costos están completos</h2><p class="muted">Cada concepto se clasifica como incluido o no aplicable. “Completa” exige clasificar todos; no es una validación automática de facturas ni auditoría externa.</p></div></header><form id="agro-cost-coverage-form" class="device-form"><input type="hidden" name="productionLotId" value="'+esc(selectedLotId)+'"><div class="form-grid"><label>Declaración<select name="coverageStatus"><option value="partial">Parcial · aún faltan costos</option><option value="complete">Completa · todos los conceptos clasificados</option></select></label><label>Base económica<select name="costScope"><option value="cash_operating">Caja / operación</option><option value="full_economic">Costo económico completo</option></select></label></div><div class="form-grid"><label>Periodo desde<input name="periodStart" type="date" required></label><label>Periodo hasta<input name="periodEnd" type="date" required></label></div><div class="coverage-code-grid">'+agroCoverageCostCodes.map(([code,label])=>'<label class="coverage-code-row"><span>'+esc(label)+'</span><select name="costCode_'+esc(code)+'"><option value="">Sin clasificar</option><option value="included">Incluido</option><option value="excluded">No aplica</option></select></label>').join("")+'</div><div class="form-grid"><label>Evidencia (opcional)<select name="evidenceType"><option value="invoice">Factura</option><option value="receipt">Recibo</option><option value="work_log">Bitácora</option><option value="measurement">Medición</option><option value="other">Otra</option></select></label><label>Folio / referencia<input name="evidenceReference" maxlength="240"></label></div><label>Responsabilidad y alcance declarado<textarea name="note" minlength="12" maxlength="1200" rows="3" required placeholder="Explica qué registros se revisaron, qué periodo cubren y qué queda expresamente excluido."></textarea></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Guardar declaración append-only →</button></form></section>':'';
+ const decision=report?'<section class="panel"><header><div><span class="eyebrow">ESTADO DE DECISIÓN</span><h2>'+(report.decisionStatus==="price_floor_ready"?"Piso de equilibrio disponible":"Cálculo bloqueado")+'</h2></div><span class="status '+(report.decisionStatus==="price_floor_ready"?"ready":"received")+'">'+esc(report.decisionStatus)+'</span></header><div class="panel-list">'+(blockers||'<p class="muted">No hay bloqueos de cobertura, moneda o disponibilidad de producción.</p>')+'</div></section>':'';
+ return heading("AGRO / CONTROL ECONÓMICO","Rentabilidad y precio","Calcula equilibrio por lote con costos reales. Las referencias de mercado nunca sustituyen un precio liquidado al productor.")+
+  '<section class="panel"><header><div><span class="eyebrow">SELECCIÓN DE PRODUCCIÓN</span><h2>Lote a evaluar</h2></div></header><form id="agro-netback-select-form" class="device-form"><div class="form-grid"><label>Lote productivo<select name="productionLotId" required>'+options+'</select></label><label>Margen objetivo (%) · opcional<input name="targetMarginPercent" type="number" min="1" max="90" step="0.5" value="'+esc(targetMarginBps?Number(targetMarginBps)/100:"")+'" placeholder="Ej. 20"></label></div><button class="button primary" type="submit">Evaluar lote →</button></form></section>'+
+  (report?'<section class="stats">'+stat("Producción",report.productionLot.quantityProduced+" "+report.productionLot.quantityUnit,"Volumen producido","◈")+stat("Merma",report.productionLot.quantityLost+" "+report.productionLot.quantityUnit,"Pérdida registrada","↘")+stat("Comercializable",fixedNumberNetback(Number(report.productionLot.quantityProduced)-Number(report.productionLot.quantityLost))+" "+report.productionLot.quantityUnit,"Después de mermas","▦")+stat("Pedidos",report.realizedSales.length,"Con entregas ligadas al lote","⇄")+'</section>'+decision+floor+target+cost+coverage+market+'<section class="panel"><header><div><span class="eyebrow">VENTAS · COBRO BRUTO</span><h2>Cobros brutos conciliados</h2><p class="muted">Importes antes de comisiones, descuentos, devoluciones, bonificaciones, retenciones/impuestos, penalizaciones, logística adicional y financiamiento. No se muestra netback neto mientras esas deducciones no estén conciliadas por línea.</p></div><b>'+report.realizedSales.length+'</b></header><div class="panel-list">'+(sales||'<p class="empty">No hay ventas vinculadas a este lote todavía.</p>')+'</div></section>'+coverageForm:'<section class="panel"><p class="empty">Selecciona un lote productivo para comenzar.</p></section>')+
+  '<section class="panel"><span class="eyebrow">LÍMITES DEL MODELO</span><p class="muted">'+(report?.interpretation||[]).map(esc).join(" ")+'</p></section>';
+}
+function fixedNumberNetback(value){
+ return Number.isFinite(value)?value.toLocaleString("es-MX",{minimumFractionDigits:0,maximumFractionDigits:3}):"—";
+}
+async function loadAgroNetbackTab(page){
+ if(!canReadAgroEconomics()){
+  page.innerHTML=heading("ACCESO RESTRINGIDO","Rentabilidad y precio","Solo propietario o gerente puede consultar decisiones de rentabilidad.");
+  return;
+ }
+ const lotData=await api("/api/agro/network/lots");
+ const lots=lotData.lots||[];
+ if(!lots.length){
+  page.innerHTML=heading("SIN LOTES","No hay producción para evaluar","Registra primero producción y lote comercializable, junto con sus mermas.");
+  return;
+ }
+ if(!state.selectedNetbackLotId||!lots.some(x=>x.productionLotId===state.selectedNetbackLotId))
+  state.selectedNetbackLotId=lots[0].productionLotId;
+ const permissions=new Set(state.scope?.permissions||[]);
+ const canAttest=permissions.has("agro.cost.coverage.attest");
+ const targetMarginBps=state.netbackTargetMarginBps??"";
+ const query=new URLSearchParams();
+ if(targetMarginBps!=="")query.set("targetMarginBps",String(targetMarginBps));
+ const report=await api("/api/agro/network/economics/netback/"+encodeURIComponent(state.selectedNetbackLotId)+(query.toString()?"?"+query.toString():""));
+ page.innerHTML=renderAgroNetbackWorkspace({lots,report,selectedLotId:state.selectedNetbackLotId,targetMarginBps,canAttest});
+ $("#updated-at").textContent="Rentabilidad / netback · "+date(report.generatedAt);
+}
+
 function renderAgroCostsWorkspace({costEntries=[],canCaptureCosts=false}={}){
  const rows=costEntries.slice(0,100).map(entry=>'<article class="list-card agro-cost-card"><div><strong>'+esc(agroCostCodeLabel(entry.costCode))+' · '+esc(agroCostDomainLabel(entry.domain))+'</strong><small>'+money(entry.amountMinor,entry.currency)+' · '+esc(agroCostBasisLabel(entry.recordBasis))+' · '+esc(agroCostRecognitionLabel(entry.recognitionBasis))+'</small><small>'+date(entry.incurredAt)+' · '+esc(entry.quantity||"—")+' '+esc(entry.quantityUnit||"")+'</small><small>'+esc(entry.evidenceStatus||"declarado")+' · '+esc(entry.sourceType||"manual")+'</small></div><span class="pill">'+(entry.entryType==="reversal"?"Reversión":"Costo")+'</span></article>').join("");
  const capture=canCaptureCosts?'<section class="panel"><header><div><span class="eyebrow">CAPTURA DE COSTO</span><h2>Registrar un consumo o servicio</h2><p class="muted">No registres una compra, recepción de inventario o pago como costo productivo. Registra el recurso cuando se consume o el servicio cuando se recibe.</p></div></header><form id="agro-cost-entry-form" class="device-form"><div class="form-grid"><label>Dominio<select name="domain" id="agro-cost-domain"><option value="crop">Agrícola</option><option value="livestock">Pecuario</option><option value="shared">Compartido</option><option value="postharvest">Poscosecha</option></select></label><label>Concepto<select name="costCode" id="agro-cost-code">'+agroCostCodeOptionsMarkup("crop")+'</select></label></div><div class="form-grid"><label>Base del registro<select name="recordBasis"><option value="actual">Real incurrido</option><option value="estimated">Estimado</option><option value="budget">Presupuesto</option><option value="forecast">Pronóstico</option></select></label><label>Reconocimiento<select name="recognitionBasis"><option value="consumed_input">Insumo consumido</option><option value="service_received">Servicio recibido</option><option value="capital_service">Servicio de capital</option><option value="imputed_labor">Trabajo propio / familiar</option><option value="opportunity_cost">Costo de oportunidad</option><option value="financing_cost">Costo financiero</option></select></label></div><div class="form-grid"><label>Fecha efectiva<input name="incurredAt" type="datetime-local" required></label><label>Importe (MXN)<input name="amountMxn" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" required></label></div><div class="form-grid"><label>Cantidad (opcional)<input name="quantity" type="number" min="0.000001" step="0.000001" inputmode="decimal"></label><label>Unidad<select name="quantityUnit"><option value="">Sin cantidad</option><option value="kg">Kilogramos</option><option value="g">Gramos</option><option value="t">Toneladas métricas</option><option value="l">Litros</option><option value="m3">Metros cúbicos</option><option value="ha">Hectáreas</option><option value="m2">Metros cuadrados</option><option value="h">Horas</option><option value="day">Días</option><option value="animal_day">Animal-día</option><option value="kWh">kWh</option><option value="unit">Unidades</option><option value="piece">Piezas</option><option value="sack">Sacos</option><option value="bale">Pacas</option><option value="box">Cajas</option><option value="head">Cabezas</option></select></label></div><div class="form-grid"><label>Tipo de evidencia<select name="evidenceType"><option value="invoice">Factura</option><option value="receipt">Recibo</option><option value="work_log">Bitácora de trabajo</option><option value="measurement">Medición</option><option value="other">Otra evidencia</option></select></label><label>Folio o referencia<input name="evidenceRef" maxlength="240" placeholder="Folio del documento o bitácora"></label></div><label>Método de evidencia<input name="evidenceMethod" maxlength="180" placeholder="Bitácora, báscula, recibo, cálculo documentado"></label><input type="hidden" name="idempotencyKey" value=""><button class="button primary" type="submit">Guardar costo →</button><p class="muted">Trabajo familiar o imputado es costo económico, no salida de efectivo. Los presupuestos y pronósticos no se mezclan con costos reales. Una evidencia marcada como documentada requiere folio o referencia.</p></form></section>':"";
@@ -880,7 +942,12 @@ async function loadTab(){
      marketQuotesPanel+
      '<section class="panel"><header><div><span class="eyebrow">METODOLOGÍA</span><h2>Cómo interpretar estos datos</h2></div></header><div class="panel-list"><p class="muted">Carne en canal, peso vivo, leche, huevo, miel e inventario tienen unidades y periodos diferentes. El INPC mide precios al consumidor; el INPP mide precios al productor; ninguno equivale automáticamente al precio medio rural de un productor concreto.</p><p class="muted">Corte de producción más reciente: '+esc(data.asOf?.latestProductionPeriod||"—")+'. Corte de indicadores: '+esc(data.asOf?.latestPriceIndicatorPeriod||"—")+'. '+esc(ingestionLabel)+'.</p></div></section>';
     $("#updated-at").textContent="SIAP / INEGI · Corte "+(data.asOf?.latestProductionPeriod||"—");
-}else if(state.tab==="agro-costs"){
+}else if(state.tab==="agro-netback"){
+   if(!canReadAgroEconomics()){
+    page.innerHTML=heading("ACCESO RESTRINGIDO","Rentabilidad y precio","Tu membresía no tiene permiso para consultar la rentabilidad de los lotes.");return;
+   }
+   await loadAgroNetbackTab(page);
+  }else if(state.tab==="agro-costs"){
    if(!canReadAgroCosts()){
     page.innerHTML=heading("ACCESO RESTRINGIDO","Costos productivos","Tu membresía no tiene permiso para consultar este ledger.");return;
    }
@@ -1517,6 +1584,47 @@ root.addEventListener("submit",async event=>{
    await loadTab();
   }catch(e){toast(e.message,true);}
  }
+ if(event.target.id==="agro-netback-select-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const margin=values.targetMarginPercent.trim();
+  if(margin!==""&&(!Number.isFinite(Number(margin))||Number(margin)<1||Number(margin)>90)){
+   toast("El margen objetivo debe estar entre 1% y 90%.",true);return;
+  }
+  state.selectedNetbackLotId=values.productionLotId;
+  state.netbackTargetMarginBps=margin===""?"":String(Math.round(Number(margin)*100));
+  await loadTab();
+ }
+ if(event.target.id==="agro-cost-coverage-form"){
+  event.preventDefault();
+  if(!state.scope?.permissions?.includes("agro.cost.coverage.attest")){
+   toast("Tu rol no puede declarar cobertura completa de costos.",true);return;
+  }
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries());
+  const includedCostCodes=[],excludedCostCodes=[];
+  for(const [code] of agroCoverageCostCodes){
+   const classification=values["costCode_"+code];
+   if(classification==="included")includedCostCodes.push(code);
+   if(classification==="excluded")excludedCostCodes.push(code);
+  }
+  if(values.coverageStatus==="complete"&&includedCostCodes.length+excludedCostCodes.length!==agroCoverageCostCodes.length){
+   toast("Para declarar cobertura completa clasifica todos los conceptos como incluidos o no aplicables.",true);return;
+  }
+  if(!values.note||values.note.trim().length<12){toast("Explica el alcance revisado y las exclusiones.",true);return;}
+  const evidence=values.evidenceReference?[{type:values.evidenceType,reference:values.evidenceReference}]:[];
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();
+  form.elements.idempotencyKey.value=idempotencyKey;
+  const body={
+   productionLotId:values.productionLotId,coverageStatus:values.coverageStatus,costScope:values.costScope,
+   periodStart:values.periodStart,periodEnd:values.periodEnd,includedCostCodes,excludedCostCodes,
+   evidence,note:values.note.trim(),idempotencyKey
+  };
+  try{
+   const result=await api("/api/agro/network/costs/coverage-attestations",{method:"POST",body:JSON.stringify(body)});
+   toast(result.replayed?"La declaración de cobertura ya existía; no se duplicó.":"Declaración de cobertura guardada como evento inmutable.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
  if(event.target.id==="agro-cost-entry-form"){
   event.preventDefault();
   const form=event.target,values=Object.fromEntries(new FormData(form).entries());
@@ -1564,6 +1672,21 @@ root.addEventListener("submit",async event=>{
   try{
    const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/allocations",{method:"POST",body:JSON.stringify(body)});
    toast(result.replayed?"La asignación ya existía; no se duplicó.":"Costo asignado al destino productivo.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+ }
+ if(event.target.matches(".agro-cost-proration-form")){
+  event.preventDefault();
+  const form=event.target,values=Object.fromEntries(new FormData(form).entries()),costEntryId=form.dataset.costEntryId;
+  if(!values.productionCycleId){toast("Selecciona un ciclo productivo.",true);return;}
+  if(!confirm("Se asignará todo el costo real no asignado entre los lotes del ciclo, usando la cantidad producida original de cada lote. Las mermas no modificarán la proporción. ¿Continuar?"))return;
+  const idempotencyKey=values.idempotencyKey||crypto.randomUUID();
+  form.elements.idempotencyKey.value=idempotencyKey;
+  try{
+   const result=await api("/api/agro/network/costs/"+encodeURIComponent(costEntryId)+"/prorate-cycle",{
+    method:"POST",body:JSON.stringify({productionCycleId:values.productionCycleId,idempotencyKey})
+   });
+   toast(result.replayed?"El prorrateo ya estaba registrado; no se duplicó.":"Costo distribuido entre "+result.allocations.length+" lotes con volumen original.");
    await loadTab();
   }catch(error){toast(error.message,true);}
  }

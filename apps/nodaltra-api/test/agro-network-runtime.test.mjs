@@ -216,3 +216,44 @@ test("purchase and receiving UI links supplier item and Agro lot metadata withou
  assert.match(receiptRoute,/request_sha256/);
  assert.match(receiptRoute,/prior\.rows\[0\]\.requestSha256!==requestHash/);
 });
+
+
+test("lot netback and full-cost attestation APIs use manager-only permissions and the deterministic engine",async()=>{
+ const [router,engine,roles,client]=await Promise.all([
+  read("../src/agro-network.mjs"),
+  read("../src/agro-netback.mjs"),
+  read("../src/role-templates.mjs"),
+  read("../src/client.mjs")
+ ]);
+ assert.match(router,/agro\.economics\.read/);
+ assert.match(router,/agro\.cost\.coverage\.attest/);
+ assert.match(router,/api\.get\("\/economics\/netback\/:lotId"/);
+ assert.match(router,/api\.post\("\/costs\/coverage-attestations"/);
+ assert.match(router,/readAgroLotNetback/);
+ assert.match(router,/validateAgroCostCoverageAttestation/);
+ assert.match(engine,/costCoverage/);
+ assert.match(engine,/MIXED_COST_CURRENCIES/);
+ assert.match(engine,/fullySettledAndReconciled/);
+ assert.match(engine,/useAsFarmGatePrice:false/);
+ assert.match(engine,/calculateAgroTargetPrice/);
+ assert.match(roles,/agro\.cost\.coverage\.attest/);
+ assert.match(roles,/agro\.economics\.read/);
+ assert.match(client,/agro-netback/);
+ assert.match(client,/agro-cost-coverage-form/);
+ assert.match(client,/agro-netback-select-form/);
+ assert.match(client,/Guardar declaración append-only/);
+});
+
+
+test("cost proration endpoint is cycle-scoped, transactional and uses original produced quantity", async () => {
+ const [router,helper]=await Promise.all([
+  read("../src/agro-network.mjs"),read("../src/agro-costs.mjs")
+ ]);
+ assert.match(router,/api\.post\("\/costs\/:costEntryId\/prorate-cycle"/);
+ assert.match(router,/quantity_produced/);
+ assert.match(router,/calculateAgroCostProration/);
+ assert.match(router,/PRORATION_SOURCE_REVERSED/);
+ assert.match(router,/COST_ALREADY_ALLOCATED/);
+ assert.match(helper,/allocationBasis: "original_quantity_produced"/);
+ assert.match(router,/harvested_quantity/);
+});
