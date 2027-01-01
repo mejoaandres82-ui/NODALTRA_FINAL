@@ -167,7 +167,7 @@ export function buildDataAcquisitionPlan(baseline, { catalog = SOURCE_CATALOG } 
     return {
       sourceId:source.sourceId, sourceScope:source.sourceScope || "tenant_owned", name:source.name, domain:source.domain, priority:source.priority,
       status, integrationMode:source.integrationMode, systemType:source.systemType,
-      dataClasses:[...source.dataClasses], gates, blockers:unique(blockers),
+      dataClasses:[...source.dataClasses], gates, blockers,
       authorized:status === "connected_read_only",
       automaticCollectionEnabled:false, crossTenantSharingEnabled:false, modelTrainingEnabled:false,
       nextAction, limitations:[...source.limitations], excludedFields:[...(source.excludedFields || [])], sourceUrl:source.sourceUrl
