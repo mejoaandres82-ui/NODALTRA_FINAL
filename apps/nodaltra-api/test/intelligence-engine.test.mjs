@@ -534,7 +534,7 @@ test("cualquier cambio del ledger de costos invalida el snapshot integral de Pha
 });
 
 test("el resolver integra ledger append-only, coverage y costos parentales al contexto tenant-scoped",async()=>{
- const makeClient=(allocationSha256,includeParent)=>{
+ const makeClient=(allocationSha256,includeParent,legacyAmount="8000")=>{
   const calls=[];
   const direct={costEntryId:"11111111-1111-4111-8111-111111111111",entrySha256:"1".repeat(64),entryType:"cost",domain:"crop",
    costCode:"fertilizer",recordBasis:"actual",recognitionBasis:"consumed_input",occurredOn:"2026-06-15",sourceAmountMinor:"125000",
@@ -593,6 +593,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(v2Entry.amountMinor,"150000");
  assert.equal(v2Entry.allocationCount,2);
  assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.legacyReadComplete,true);
  assert.equal(first.economicDetail.parentCostAllocations.length,1);
  assert.equal(first.economicDetail.lotCostContext.status,"incomplete");

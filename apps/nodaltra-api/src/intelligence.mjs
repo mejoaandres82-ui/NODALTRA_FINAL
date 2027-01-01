@@ -122,18 +122,9 @@ export async function resolveAgroLotDecisionContext(client, {
     : null;
   const costResult = !costLedgerVisible
     ? { rows: [], schemaAvailable: null }
-    : appendOnlyCostContext?.available
-      ? { rows: appendOnlyCostContext.costRows, schemaAvailable: true }
-      : await queryOptionalAgroEvidence(client,
-        "SELECT ce.cost_entry_id::text AS \"costEntryId\",ce.cost_code AS \"costCode\",ce.description,ce.record_basis AS \"recordBasis\"," +
-        "ce.evidence_status AS \"captureEvidenceStatus\",ce.allocation_status AS \"allocationStatus\",ce.allocation_method AS \"allocationMethod\",ce.allocation_note AS \"allocationNote\"," +
-        "ce.amount_minor::text AS \"amountMinor\",ce.currency,ce.occurred_on::text AS \"occurredOn\",ce.source_ref AS \"sourceRef\",ce.evidence_refs AS \"evidenceRefs\"," +
-        "review.review_status AS \"reviewStatus\",review.evidence_refs AS \"reviewEvidenceRefs\",review.reviewed_at AS \"reviewedAt\" " +
-        "FROM public.nodaltra_agro_cost_entries ce LEFT JOIN LATERAL (SELECT review_status,evidence_refs,reviewed_at FROM public.nodaltra_agro_cost_reviews r " +
-        "WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id AND r.cost_entry_id=ce.cost_entry_id ORDER BY reviewed_at DESC,cost_review_id DESC LIMIT 1) review ON true " +
-        "WHERE ce.tenant_id=$1 AND ce.location_id=$2 AND ce.production_lot_id=$3 ORDER BY ce.occurred_on DESC,ce.created_at DESC LIMIT 500",
-        [tenantId,locationId,lot.productionLotId]
-      );
+    : appendOnlyCostContext
+      ? { rows: appendOnlyCostContext.costRows, schemaAvailable: appendOnlyCostContext.available }
+      : { rows: [], schemaAvailable: false };
   const ownOffersVisible = Array.isArray(permissions) && permissions.includes("operations.manage");
   const ownOfferResult = ownOffersVisible ? await client.query(
     "SELECT supply_offer_id::text AS \"supplyOfferId\",status,quantity_available::text AS \"quantityAvailable\",quantity_unit AS \"quantityUnit\"," +
@@ -185,18 +176,19 @@ export async function resolveAgroLotDecisionContext(client, {
       costCode:row.costCode,description:row.description,occurredOn:row.occurredOn,reviewStatus};
   });
   const costLedgerAvailable = costLedgerVisible ? costResult.schemaAvailable !== false : null;
-  const costLedgerFormat = appendOnlyCostContext?.available ? "versioned_v2_plus_legacy_v1" : costLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
+  const costLedgerFormat = appendOnlyCostContext?.versionedLedgerAvailable ? "versioned_v2_plus_legacy_v1" : appendOnlyCostContext?.legacyLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
   const parentCostAllocations = appendOnlyCostContext?.parentAllocations || [];
   const costCoverage = appendOnlyCostContext?.coverage || null;
-  const costCoverageAvailable = appendOnlyCostContext?.available ? appendOnlyCostContext.coverageAvailable : false;
+  const costCoverageAvailable = appendOnlyCostContext?.versionedLedgerAvailable === true && appendOnlyCostContext.coverageAvailable === true;
   const lotCostContext = {
     version: appendOnlyCostContext?.available ? "nodaltra-agro-lot-cost-context/v2" : "nodaltra-agro-lot-cost-context/legacy-v1",
-    status: !costLedgerVisible ? "not_readable" : !costLedgerAvailable ? "unavailable" : !appendOnlyCostContext?.available ? "legacy_schema" :
+    status: !costLedgerVisible ? "not_readable" : !costLedgerAvailable ? "unavailable" : !appendOnlyCostContext?.versionedLedgerAvailable ? "legacy_schema" :
       costCoverage?.coverageStatus === "complete" && costCoverage?.costScope === "full_economic" && parentCostAllocations.length === 0 && appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false && appendOnlyCostContext?.legacyReadComplete === true ? "complete" : "incomplete",
     schema: costLedgerFormat,
     coverageStatus: costCoverage?.coverageStatus || "missing",
     costScope: costCoverage?.costScope || null,
     coverageAvailable: costCoverageAvailable,
+    versionedLedgerAvailable: appendOnlyCostContext?.versionedLedgerAvailable === true,
     legacyLedgerAvailable: appendOnlyCostContext?.legacyLedgerAvailable === true,
     legacyReadComplete: appendOnlyCostContext?.legacyReadComplete === true,
     allocationReadComplete: appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false,
