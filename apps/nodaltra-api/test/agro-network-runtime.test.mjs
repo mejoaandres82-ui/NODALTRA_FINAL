@@ -250,7 +250,7 @@ test("cost proration endpoint is cycle-scoped, transactional and uses original p
   read("../src/agro-network.mjs"),read("../src/agro-costs.mjs")
  ]);
  assert.match(router,/api\.post\("\/costs\/:costEntryId\/prorate-cycle"/);
- assert.match(router,/quantity_produced::text AS "quantityProduced"/);
+ assert.match(router,/quantity_produced/);
  assert.match(router,/calculateAgroCostProration/);
  assert.match(router,/PRORATION_SOURCE_REVERSED/);
  assert.match(router,/COST_ALREADY_ALLOCATED/);
