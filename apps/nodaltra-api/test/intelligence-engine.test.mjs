@@ -429,7 +429,7 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
   };
   const result = await resolveAgroLotDecisionContext(fakeClient, {
     tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
-    permissions: ["operations.read","operations.manage"], lotId: LOT
+    permissions: ["operations.read","operations.manage","agro.economics.read"], lotId: LOT
   });
   assert.equal(calls.length, 10);
   assert.equal(calls[0].params[0], TENANT);
@@ -473,7 +473,7 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     }
   }, {
     tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,
-    permissions:["operations.read","operations.manage"],lotId:LOT
+    permissions:["operations.read","operations.manage","agro.economics.read"],lotId:LOT
   });
   assert.equal(migrationPending.economicDetail.costLedgerVisible,true);
   assert.equal(migrationPending.economicDetail.costLedgerAvailable,false);
@@ -617,7 +617,7 @@ test("el ledger legado invalida el snapshot aunque la cobertura v2 aún no exist
    throw new Error("Unexpected SQL in legacy cost context test");
   }
  });
- const permissions=["operations.read","operations.manage"];
+ const permissions=["operations.read","operations.manage","agro.economics.read"];
  const first=await resolveAgroLotDecisionContext(makeLegacyClient("125000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
  const second=await resolveAgroLotDecisionContext(makeLegacyClient("145000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
  assert.equal(first.economicDetail.lotCostContext.status,"legacy_schema");

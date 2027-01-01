@@ -116,7 +116,7 @@ export async function resolveAgroLotDecisionContext(client, {
 
 
   const permissionSet = new Set(Array.isArray(permissions) ? permissions : []);
-  const costLedgerVisible = permissionSet.has("agro.economics.read") || permissionSet.has("operations.manage");
+  const costLedgerVisible = permissionSet.has("agro.economics.read");
   const appendOnlyCostContext = costLedgerVisible
     ? await readAgroLotAppendOnlyCostContext(client, { tenantId, locationId, lot })
     : null;
