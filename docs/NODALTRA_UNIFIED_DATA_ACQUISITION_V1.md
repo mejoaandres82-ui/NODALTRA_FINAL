@@ -12,10 +12,10 @@ This release adds a tenant-scoped acquisition catalog and an acquisition plan de
 2. Climate evidence: NASA POWER daily gridded meteorology and MET Norway forecasts. Existing ingestion stays read-only and preserves modelled/forecast temporal semantics.
 3. Owner systems: ERP, accounting, inventory and spreadsheet exports. Start with bounded read-only CSV; use API/OAuth connectors only after opaque secret references, source scope and owner approval exist.
 4. Field observations: authenticated structured human observations, including crop stages, weights, quality checks, losses, health events and dispatch hand-offs. Declared, observed and documented evidence remain distinct.
-5. Geospatial assets: Copernicus STAC for satellite/drone asset discovery and OGC API Features for parcel/site objects. A catalog item is not a verified field fact; cloud coverage, spatial resolution, acquisition date and geometry must be checked.
-6. Sensors: OGC SensorThings API 2.0 for owner-controlled Things, Datastreams and Observations. NODALTRA v1 reads only; Tasking commands are out of scope.
-7. Commercial context: SNIIM prices are assisted-capture only until a stable authorized machine interface is established. Every quote needs date, market, product grade, presentation, origin and unit before comparison.
-8. Business-network discovery: INEGI DENUE can discover establishments. It must not be interpreted as current buyer demand, available inventory or consent to contact.
+5. Geospatial assets: Copernicus STAC for Sentinel-2 L2A metadata discovery and OGC API Features for parcel/site objects. STAC searches are tied to owner-approved geospatial sites in the baseline; arbitrary browser-supplied bounding boxes are not forwarded. A catalog item is not a verified field fact; cloud coverage, spatial resolution, acquisition date and geometry must be checked.
+6. Sensors: OGC SensorThings API 2.0 for owner-controlled Things, Datastreams and Observations. NODALTRA v1 reads only; the endpoint is tenant/location/system-scoped and requires baseline consent plus an exact secret-registry match. Tasking commands are out of scope.
+7. Commercial context: SNIIM prices use human-reviewed CSV capture; NODALTRA does not assume a stable machine API. Every quote needs date, market, product grade, presentation, origin, unit, range and modal price before comparison. MXN/kg normalization is calculated only for known mass units.
+8. Business-network discovery: INEGI DENUE can discover establishments through an allowlisted six-digit SCIAN activity code and a bounded municipal query. The response suppresses phone, email, exact street address and personal contact details. A directory record is not current buyer demand, available inventory or consent to contact.
 
 ## Source quality gates
 
@@ -43,8 +43,8 @@ Before persistence or use by a decision model:
 - SIACON carries historical annual agricultural series; the selected public municipal SIAP CSV covers definitive figures 2003–2025. These are separate datasets and must not be collapsed into one coverage claim.
 - SIAP agricultural municipal data has a versioned PostgreSQL reference table, SHA-256 idempotent importer and scheduled dry-run-before-write workflow. This branch adds the pipeline; no claim is made that a production dataset has already been loaded.
 - SIAP livestock annual closure remains on its existing official CSV pipeline.
-- INEGI BIE and DENUE remain owner-connection-required; tokens must remain secret references outside baselines and logs.
-- SNIIM is not treated as a stable machine API; human-reviewed capture preserves market comparability fields.
+- INEGI BIE/DENUE adapters are implemented, but live calls remain disabled until their Worker tokens and source-specific allowlists are configured. BIE indicator IDs and DENUE SCIAN classes are server-side allowlists; credentials are never returned in API responses.
+- SNIIM reviewed capture now has migration 048, SHA-256 provenance, reviewer hash, idempotent importer and a dedicated `nodaltra_agro_ingest` writer policy. It remains manual: no automated SNIIM scraping is enabled.
 - FAO WaPOR is excluded for Mexico because its published coverage is Africa and the Near East. Do not use it to fill gaps in Querétaro.
 
 ## API
@@ -55,16 +55,71 @@ Before persistence or use by a decision model:
 
 The acquisition endpoints use the existing authenticated tenant/location scope and operating_system.baseline.read permission. The crop-production reference endpoint uses operations.read and bounded pagination. Public platform reference data is not a tenant system or a consent to disclose private farm data. The plan is a recommendation, not a grant. A private connection is identified as connected only when the baseline contains the exact source reference and the system is read-only and owner-confirmed/connected.
 
+## Implemented connector routes and activation controls
+
+### INEGI BIE
+- `GET /api/agro/inegi/indicators/:indicatorId?geography=22014&historical=true`
+- Worker secrets: `INEGI_BIE_TOKEN` and `INEGI_BIE_ALLOWED_INDICATORS` (comma-separated indicator IDs).
+- The route uses `operations.read`; the connector rejects indicators outside the allowlist and limits series to 500 observations.
+
+### INEGI DENUE
+- `GET /api/agro/inegi/denue?municipality=22014&activity=431110&start=1&limit=20`
+- Worker secrets: `INEGI_DENUE_TOKEN` and `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` (comma-separated six-digit SCIAN classes).
+- Results are capped at 25 per request. Telephone, email, exact street address and personal contact details are omitted; coordinates are rounded to two decimals.
+- A DENUE listing must never be represented as a buyer lead with purchasing intent or outreach consent.
+
+### Copernicus STAC
+- `GET /api/intelligence/operating-system/baselines/:baselineId/geospatial-sites/:siteId/stac-search?start=2026-01-01&end=2026-01-31&limit=20`
+- Current endpoint: `https://stac.dataspace.copernicus.eu/v1/`; collection: `sentinel-2-l2a`.
+- The baseline must include a geospatial site with a WGS84 bbox no larger than 0.5 degrees per side, owner confirmation, `externalDisclosureAcknowledged=true`, purpose `geospatial_catalog_search`, and a registered `public_api_read` Copernicus system.
+- The request sends only the baseline-approved bbox. At most 25 feature metadata results are returned. Signed asset URLs are suppressed and no raster imagery is downloaded.
+
+### OGC SensorThings
+- `GET /api/intelligence/operating-system/baselines/:baselineId/systems/:systemId/sensor-observations?start=2026-12-01T00:00:00Z&end=2026-12-02T00:00:00Z&limit=100`
+- Worker secret: `SENSORTHINGS_CONNECTIONS_JSON`, keyed exactly by `tenantId:locationId:systemId` and containing `baseUrl`, `approvedOrigin` and `accessToken`.
+- The baseline must be approved, have current monitoring consent, and register that exact system with source `ogc_sensorthings`, `read_only` access and `operational_metric` data class.
+- Requests are restricted to the approved HTTPS origin, max 31 days and 100 observations. Tasking is not implemented; this route performs no persistence.
+
+### SNIIM reviewed capture
+- Run `node scripts/import-sniim-reviewed-quotes.mjs --file=<reviewed.csv> --dry-run` from `packages/nodaltra-postgres-command-ledger` to validate a reviewed CSV before writes.
+- For persistence, configure `NODALTRA_AGRO_INGEST_DATABASE_URL` and `NODALTRA_SNIIM_REVIEWER_ACTOR_ID`; the importer switches to `nodaltra_agro_ingest` and stores only a SHA-256 of the reviewer UUID.
+- Required fields include source date, publication time, market, product, origin, grade, presentation, presentation quantity/unit, min/max/modal price, source URL/record ID and an explicit human-review attestation.
+- Do not normalize counts, pieces, boxes or other non-mass units to MXN/kg. The raw presentation and unit always remain available.
+
+### AgGateway ADAPT 2.0
+- `validateAdaptDataset()` validates the Root 2.0.x manifest, Catalog and optional Documents with a record-count limit.
+- This implementation is a structural validator only. GeoParquet/GeoTIFF imports, ZIP extraction, write-back and automatic inventory/production mapping are not enabled.
+
+## Worker secrets required for live private connectors
+
+| Secret | Purpose |
+|---|---|
+| `INEGI_BIE_TOKEN` | INEGI BIE API token |
+| `INEGI_BIE_ALLOWED_INDICATORS` | Exact approved BIE indicator IDs |
+| `INEGI_DENUE_TOKEN` | INEGI DENUE API token |
+| `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` | Exact approved six-digit SCIAN activity classes |
+| `SENSORTHINGS_CONNECTIONS_JSON` | Tenant/location/system-specific HTTPS origin and bearer token registry |
+| `NODALTRA_AGRO_INGEST_DATABASE_URL` | Dedicated PostgreSQL ingestion identity |
+| `NODALTRA_SNIIM_REVIEWER_ACTOR_ID` | Actor identity whose hash is retained as reviewer provenance |
+
+Missing secrets cause the corresponding connector or importer to fail closed. No credentials are written to baselines, API responses, source logs or migration files.
+
+## Remaining connector work
+
+1. Add a versioned domain dictionary and curated allowlist for economic indicators (INEGI BIE) relevant to crop, livestock, inputs and destination markets; avoid enabling arbitrary indicators.
+2. Configure actual tenant SensorThings endpoints only after the owner registers the system and confirms the approved origin.
+3. Add spatial geometry intersection against owner-approved parcels, then assess cloud mask, acquisition date, pixel resolution and seasonal validity before producing any derived agronomic feature.
+4. Add ADAPT 2.0 collection mapping with explicit unit conversion and lineage tests before allowing any data into operational ledgers.
+5. Add freshness monitors, source health and source-to-observation reconciliation for each connector.
+
 ## Non-goals
 
 No cross-tenant pooling, public producer profile, contact scraping, write-back to ERP/accounting systems, automatic buyer outreach, agent execution, satellite-derived yield claims, or unapproved third-party account access. R2 or paid storage are not introduced.
 
 ## Follow-on implementation order
 
-1. Complete SIAP agricultural ingestion with an official versioned dataset and checksum-backed importer.
-2. Add SNIIM reviewed capture and comparability checks.
-3. Add INEGI BIE/DENUE adapters using owner-held credentials and bounded request scopes.
-4. Add STAC catalog discovery and parcel intersection without storing large imagery.
-5. Add SensorThings read-only adapter for stations/devices controlled by the organization.
-6. Map ADAPT 2.0 subsets to internal crop/farm/operation contracts.
-7. Add source-specific quality scoring, freshness monitors and conflict resolution to decision-context assembly.
+1. Configure the BIE indicator and DENUE SCIAN allowlists with the initial Mexico agro-economic series and target activity classes.
+2. Add owner-approved SensorThings connector configurations for systems already operated by each organization.
+3. Add spatial intersection and quality scoring for STAC imagery; do not infer yield or crop condition from asset metadata alone.
+4. Map ADAPT 2.0 subsets into crop/farm/operation contracts with explicit unit conversion and immutable source lineage.
+5. Add source-specific quality scoring, freshness monitors and conflict resolution to decision-context assembly.
