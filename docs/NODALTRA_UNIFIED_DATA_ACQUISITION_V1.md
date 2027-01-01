@@ -208,3 +208,10 @@ No cross-tenant pooling, public producer profile, contact scraping, write-back t
 3. Add spatial intersection and quality scoring for STAC imagery; do not infer yield or crop condition from asset metadata alone.
 4. Map ADAPT 2.0 subsets into crop/farm/operation contracts with explicit unit conversion and immutable source lineage.
 5. Add source-specific quality scoring, freshness monitors and conflict resolution to decision-context assembly.
+
+
+### Costos y prorrateo de lote
+
+La migración 051 conserva dos ledgers append-only con RLS/ FORCE RLS por tenant y sucursal. La persona capturista solo puede guardar el costo como declarado o disputado; una segunda persona autorizada debe cotejar una referencia y emitir la revisión verificada/rechazada. El servidor y el trigger de PostgreSQL impiden que el mismo actor capture y verifique el mismo registro.
+
+El cálculo de un volumen remanente distribuye los costos vinculados al lote según `cantidad disponible / cantidad originalmente producida`. No imputa todo el gasto histórico a la fracción restante. Costos sin asignación, disputados, estimados, presupuestados o pronosticados quedan fuera del costo documentado. El sistema omite margen neto y punto de equilibrio mientras no existan los seis componentes de venta explícitos por alternativa.

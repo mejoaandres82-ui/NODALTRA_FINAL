@@ -133,6 +133,31 @@ function addFact(facts, key, value, unit, classification, sourceId, observedAt) 
  * un transaction scope autorizado. Los hechos del formulario/registro no se
  * reinterpretan como mediciones físicas verificadas.
  */
+/**
+ * Distributes whole-lot cost over the quantity currently evaluated for sale.
+ * Cost is attributed by original produced quantity, without unit conversion.
+ */
+export function allocateAgroLotCostsToSaleQuantity({ productionCosts = [], producedQuantity, saleQuantity } = {}) {
+  if (!Array.isArray(productionCosts) || productionCosts.length > 500) {
+    fail("INVALID_PRODUCTION_COSTS", "productionCosts debe ser un arreglo de hasta 500 registros.");
+  }
+  const produced = decimalMicros(String(producedQuantity ?? ""), "producedQuantity");
+  const sale = decimalMicros(String(saleQuantity ?? ""), "saleQuantity");
+  if (produced <= 0n || sale <= 0n || sale > produced) {
+    fail("INVALID_COST_ALLOCATION_QUANTITY", "La cantidad de venta debe ser positiva y no superar la producción original.");
+  }
+  return productionCosts.map((item, index) => {
+    record(item, "productionCosts[" + index + "]");
+    const amount = amountMinor(item.amountMinor, "productionCosts.amountMinor");
+    return {
+      ...item,
+      amountMinor: divRoundHalfUp(amount * sale, produced).toString(),
+      allocationBasisQuantity: String(producedQuantity),
+      allocationSaleQuantity: String(saleQuantity)
+    };
+  });
+}
+
 export async function buildAgroLotDecisionContext(input) {
   record(input, "input");
   const tenantRef = scopeIdentifier(input.tenantId, "tenantId");
@@ -225,7 +250,9 @@ export async function buildAgroLotDecisionContext(input) {
       quantityUnit: lot.quantityUnit, currency: lot.currency,
       producedOn: normalizeDate(lot.producedOn), harvestOn: normalizeDate(lot.harvestOn),
       bestBefore: normalizeDate(lot.bestBefore), qualityStatus: lot.qualityStatus, status: lot.status,
-      stateCode, municipalityName: lot.municipalityName,
+      stateCode, municipalityCode:lot.municipalityCode||null, municipalityName: lot.municipalityName,
+      commercialPresentation:typeof lot.attributes?.presentation==="string"?lot.attributes.presentation:null,
+      qualityGrade:typeof lot.attributes?.qualityGrade==="string"?lot.attributes.qualityGrade:null,
       productionUnitName: lot.productionUnitName, productionUnitType: lot.productionUnitType,
       productionUnitVerificationStatus: lot.productionUnitVerificationStatus || null,
       productiveArea: lot.productiveArea || null, areaUnit: lot.areaUnit || null,
@@ -289,6 +316,9 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "lot.best_before", lot.bestBefore, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.state_code", stateCode, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.municipality", lot.municipalityName, null, "declared", sourceId, retrievedAt);
+  addFact(facts,"lot.municipality_code",lot.municipalityCode,null,"declared",sourceId,retrievedAt);
+  addFact(facts,"lot.commercial_presentation",typeof lot.attributes?.presentation==="string"?lot.attributes.presentation:null,null,"declared",sourceId,retrievedAt);
+  addFact(facts,"lot.quality_grade",typeof lot.attributes?.qualityGrade==="string"?lot.attributes.qualityGrade:null,null,"declared",sourceId,retrievedAt);
   addFact(facts, "lot.produced_on", lot.producedOn, null, "declared", sourceId, retrievedAt);
   addFact(facts, "lot.variety_or_breed", lot.varietyOrBreed, null, "declared", sourceId, retrievedAt);
   addFact(facts, "production_unit.name", lot.productionUnitName, null, "declared", sourceId, retrievedAt);
@@ -355,13 +385,20 @@ export async function buildAgroLotDecisionContext(input) {
   }
   let saleEconomics = null;
   const availableQuantity = Number(lot.quantityAvailable);
+  const allocatedProductionCosts = Number.isFinite(availableQuantity)&&availableQuantity>0&&lot.quantityProduced!=null
+    ? allocateAgroLotCostsToSaleQuantity({
+        productionCosts,
+        producedQuantity:lot.quantityProduced,
+        saleQuantity:lot.quantityAvailable
+      })
+    : [];
   if (Number.isFinite(availableQuantity) && availableQuantity > 0 && lot.quantityUnit) {
     saleEconomics = calculateAgroSaleEconomics({
       schemaVersion:1,currencyCode:lot.currency||"MXN",
       commercialQuantity:{value:String(lot.quantityAvailable),unit:lot.quantityUnit},
       product:{productCode:lot.productCode||"",presentation:productAttributes.presentation||"",
         qualityGrade:productAttributes.qualityGrade||"",geographyCode:stateCode},
-      productionCosts,alternatives:saleAlternatives.filter(alternative=>
+      productionCosts:allocatedProductionCosts,alternatives:saleAlternatives.filter(alternative=>
         alternative.price.basis!=="seller_asking" &&
         alternative.price.crosswalkApproved===true &&
         Boolean(lot.productCode) &&
@@ -488,14 +525,16 @@ export async function buildAgroLotDecisionContext(input) {
       })),
       missingInputs:missingEconomicInputs,
       assumptions:[
-        "El precio indicativo almacenado en el lote no se trata como oferta ni precio de mercado garantizado.",
-        "Un precio SNIIM es referencia mayorista y no una oferta de compra; los precios solicitados por el propio vendedor no verifican demanda.",
-        "Los costos capturados por una persona permanecen declarados hasta una revisión independiente con evidencia.",
-        "No se calcula ingreso neto cuando comisión, merma, almacenamiento, logística, financiamiento u otros descuentos no están documentados.",
-        costLedgerVisible ? "Los costos privados se incorporan únicamente cuando el miembro tiene permiso de lectura del ledger." : "Los costos privados no se consultaron porque el rol actual no tiene permiso operations.manage.",
-        costLedgerVisible && costLedgerAvailable === false ? "La migración 051 del ledger privado de costos aún no está aplicada en esta base." : "",
-        !marketReferenceAvailable ? "La migración 048 de referencias SNIIM revisadas aún no está aplicada en esta base." : "",
-        !historicalReferenceAvailable ? "La migración 047 de producción agrícola municipal SIAP aún no está aplicada en esta base." : ""
+        "El precio indicativo del lote no equivale a una oferta de compra.",
+        "SNIIM aporta referencias mayoristas fechadas; no demuestra una compra ni el precio pagado al productor.",
+        "SIAP aporta producción y precio medio rural histórico por municipio y año.",
+        "Los costos capturados requieren revisión independiente con evidencia documental.",
+        "Los costos de producción se distribuyen según la fracción del lote que sigue disponible.",
+        "Sin los seis costos de venta explícitos no se calcula neto, margen ni punto de equilibrio.",
+        ...(!costLedgerVisible?["Los costos privados no se consultaron: falta el permiso operations.manage."]:[]),
+        ...(costLedgerVisible&&costLedgerAvailable===false?["La migración 051 está pendiente; costos privados no disponibles."]:[]),
+        ...(!marketReferenceAvailable?["La migración 048 está pendiente; referencias SNIIM no disponibles."]:[]),
+        ...(!historicalReferenceAvailable?["La migración 047 está pendiente; referencias SIAP no disponibles."]:[])
       ]
     },
     requiredApprovals: [],
@@ -703,8 +742,8 @@ export function calculateAgroSaleEconomics(input) {
     if (!counterpartyReliable) warnings.push("La contraparte o su confiabilidad de pago no tiene evidencia suficiente.");
     if (!statusMatchesBasis) warnings.push("El estado comercial no coincide con la base de precio declarada.");
     if (lossBps !== null && lossBps > 0) warnings.push("La merma esperada es un supuesto de entrada; requiere evidencia y no representa una medición.");
-    if (missingCostComponents.length) warnings.push("No se calcula ingreso neto ni punto de equilibrio: faltan costos/descuentos explícitos o una confirmación documentada de cero.");
-    if (!comparable) warnings.push("No comparable: " + mismatches.join(", "));
+    if (missingCostComponents.length) warnings.push("Faltan costos de venta explícitos; se omiten neto y punto de equilibrio.");
+    if (!comparable) warnings.push("No comparable: " + mismatches.slice(0,5).join(", "));
     return {
       alternativeId, label: text(item.label, "alternative.label", 160),
       alternativeType: text(item.alternativeType, "alternative.alternativeType", 40),

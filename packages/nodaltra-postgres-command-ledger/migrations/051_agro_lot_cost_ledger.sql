@@ -113,7 +113,7 @@ REVOKE UPDATE,DELETE,TRUNCATE ON TABLE public.nodaltra_agro_cost_reviews FROM no
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_cost_entry_identity_guard()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 BEGIN
   IF NEW.tenant_id IS DISTINCT FROM current_setting('app.tenant_id',true)
      OR NEW.location_id IS DISTINCT FROM current_setting('app.location_id',true) THEN
@@ -126,7 +126,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS nodaltra_agro_cost_entries_identity_guard
   ON public.nodaltra_agro_cost_entries;
 CREATE TRIGGER nodaltra_agro_cost_entries_identity_guard
@@ -136,7 +136,7 @@ CREATE TRIGGER nodaltra_agro_cost_entries_identity_guard
 CREATE OR REPLACE FUNCTION public.nodaltra_agro_cost_review_identity_guard()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE
   capture_actor uuid;
 BEGIN
@@ -164,7 +164,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS nodaltra_agro_cost_reviews_identity_guard
   ON public.nodaltra_agro_cost_reviews;
 CREATE TRIGGER nodaltra_agro_cost_reviews_identity_guard

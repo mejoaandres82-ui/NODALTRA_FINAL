@@ -6,6 +6,7 @@ import {
 import {
   buildAgroLotDecisionContext,
   calculateAgroSaleEconomics,
+  allocateAgroLotCostsToSaleQuantity,
   routeSpecialists,
   createSpecialistTask,
   validateSpecialistResult,
@@ -173,6 +174,23 @@ test("un contexto no afirma autorización ni convierte precio indicativo en ofer
   assert.equal(result.context.legalAssessment.professionalReviewRequired, true);
   assert.match(result.context.economicAssessment.assumptions[0], /no se trata como oferta/i);
   assert.match(result.notices.join(" "), /no certifican por sí mismos/i);
+});
+
+test("prorratea el costo del lote original sobre el volumen todavía disponible", () => {
+  const allocated=allocateAgroLotCostsToSaleQuantity({
+    producedQuantity:"1000.000000",saleQuantity:"250.000000",
+    productionCosts:[{
+      costId:"cost-harvest-001",amountMinor:"100000",recordBasis:"actual",
+      evidenceStatus:"documented",allocationStatus:"direct",
+      sourceRef:"invoice:harvest-001",evidenceRefs:["invoice:harvest-001"],currencyCode:"MXN"
+    }]
+  });
+  assert.equal(allocated[0].amountMinor,"25000");
+  assert.equal(allocated[0].allocationBasisQuantity,"1000.000000");
+  assert.equal(allocated[0].allocationSaleQuantity,"250.000000");
+  assert.throws(()=>allocateAgroLotCostsToSaleQuantity({
+    producedQuantity:"100",saleQuantity:"101",productionCosts:[]
+  }),{code:"INVALID_COST_ALLOCATION_QUANTITY"});
 });
 
 test("calcula net proceeds, margen y break-even con unidades menores enteras", () => {
@@ -516,7 +534,7 @@ test("el cálculo económico no supone comisión, merma, almacenamiento, logíst
   assert.equal(result.alternatives[0].netMarginMinor,null);
   assert.ok(result.alternatives[0].missingCostComponents.includes("logistics_cost_or_documented_zero"));
   assert.ok(result.missingInputs.includes("commission_and_deductions"));
-  assert.ok(result.missingInputs.includes("payment_terms_and_financing"));
+  assert.ok(result.missingInputs.includes("payment_terms_and_financing_cost"));
 });
 
 test("una contraparte no verificada o sin historial/garantía de pago no habilita recomendación", () => {

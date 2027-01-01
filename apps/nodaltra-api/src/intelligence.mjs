@@ -79,7 +79,7 @@ export async function resolveAgroLotDecisionContext(client, {
     "l.quantity_sold::text AS \"quantitySold\",l.quantity_lost::text AS \"quantityLost\"," +
     "l.quantity_unit AS \"quantityUnit\",l.currency,l.harvest_on AS \"harvestOn\"," +
     "l.best_before AS \"bestBefore\",l.quality_status AS \"qualityStatus\",l.status," +
-    "l.state_code AS \"stateCode\",l.municipality_name AS \"municipalityName\"," +
+    "l.state_code AS \"stateCode\",l.municipality_code AS \"municipalityCode\",l.municipality_name AS \"municipalityName\",l.attributes," +
     "u.name AS \"productionUnitName\",u.unit_type AS \"productionUnitType\"," +
     "u.verification_status AS \"productionUnitVerificationStatus\",u.productive_area::text AS \"productiveArea\",u.area_unit AS \"areaUnit\"," +
     "c.cycle_type AS \"cycleType\",c.product_name AS \"cycleProductName\",c.species_name AS \"cycleSpeciesName\"," +
