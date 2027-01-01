@@ -70,6 +70,7 @@ export async function fetchInegiBieIndicator({
 } = {}) {
   const accessToken = configuredToken(token, "INEGI_BIE_NOT_CONFIGURED");
   const allowed = allowedIndicatorIds instanceof Set ? allowedIndicatorIds : getInegiBieAllowedIndicatorIds(allowedIndicatorIds);
+  if (!(allowed instanceof Set) || allowed.size === 0) throw connectorError("INEGI_BIE_ALLOWLIST_REQUIRED", "La lista permitida de indicadores BIE está vacía.", 503);
   if (typeof indicatorId !== "string" || !/^\d{6,16}$/.test(indicatorId) || !allowed.has(indicatorId)) {
     throw connectorError("INEGI_INDICATOR_NOT_ALLOWED", "El indicador no está autorizado en la lista de indicadores de NODALTRA.", 403);
   }
@@ -136,6 +137,7 @@ export async function fetchInegiDenueByActivity({
 } = {}) {
   const accessToken = configuredToken(token, "INEGI_DENUE_NOT_CONFIGURED");
   const allowed = allowedActivityCodes instanceof Set ? allowedActivityCodes : getInegiDenueAllowedActivityCodes(allowedActivityCodes);
+  if (!(allowed instanceof Set) || allowed.size === 0) throw connectorError("INEGI_DENUE_ALLOWLIST_REQUIRED", "La lista permitida de clases DENUE está vacía.", 503);
   if (!/^(0[1-9]|[12]\d|3[0-2])$/.test(String(stateCode || ""))) {
     throw connectorError("INVALID_INEGI_STATE", "La clave estatal debe estar entre 01 y 32.");
   }
