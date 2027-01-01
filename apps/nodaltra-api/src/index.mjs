@@ -306,6 +306,7 @@ app.post("/api/agents/assist", async context => {
   if (permissions.has("agro.reference.read") || permissions.has("operations.read")) {
     enabledTools.add("get_agro_economic_reference");
     enabledTools.add("get_livestock_reference");
+    enabledTools.add("get_denue_establishment_reference");
   }
   if (permissions.has("agro.public_demand.read")) enabledTools.add("get_public_buyer_demand");
   if (permissions.has("operations.read")) enabledTools.add("get_agro_lot_decision_context");
@@ -404,6 +405,27 @@ app.post("/api/agents/assist", async context => {
           notice:"Solo se muestran solicitudes de compra públicas y anonimizadas. No son compradores verificados ni compromisos de compra."
         };
       });
+    }
+    if (name === "get_denue_establishment_reference") {
+      const permission = permissions.has("agro.reference.read") ? "agro.reference.read" : "operations.read";
+      let query;
+      try {
+        query = validateDenueReferenceQuery({
+          municipality: typeof args.municipality === "string" ? args.municipality : "",
+          activityCode: typeof args.activityCode === "string" ? args.activityCode : null,
+          limit: args.limit == null ? 10 : args.limit,
+          offset: args.offset == null ? 0 : args.offset
+        });
+      } catch (error) {
+        return {
+          ok: false,
+          code: error.code || "INVALID_DENUE_REFERENCE_QUERY",
+          message: error.message || "La consulta DENUE no es válida."
+        };
+      }
+      return withAuthorizedScope(env, user, scope, permission, async client =>
+        readDenueEstablishmentReference(client, query)
+      );
     }
     if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
       const permission=permissions.has("agro.reference.read")?"agro.reference.read":"operations.read";

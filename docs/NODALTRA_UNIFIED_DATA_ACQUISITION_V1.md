@@ -74,6 +74,7 @@ The acquisition endpoints use the existing authenticated tenant/location scope a
 ### INEGI DENUE
 - Live search endpoint: `GET /api/agro/inegi/denue?municipality=22014&activity=431130&start=1&limit=20`.
 - Persisted reference endpoint: `GET /api/agro/inegi/denue/reference?municipality=22014&activity=431130&limit=25&offset=0`. It requires an authenticated member with `operations.read`; it returns only sanitized, persisted fields.
+- Acompaña tool: `get_denue_establishment_reference`, exposed only when the active member has `agro.reference.read` or `operations.read`. It calls the same persisted query with bounded page size, never creates a tool grant, and cannot initiate outreach or transactions.
 - Worker secrets for live search: `INEGI_DENUE_TOKEN` and `INEGI_DENUE_ALLOWED_ACTIVITY_CODES` (six-digit SCIAN classes).
 - Monthly reference workflow: `.github/workflows/nodaltra-inegi-denue-ingestion.yml`; importer: `node scripts/import-inegi-denue.mjs --dry-run` followed by the same command without `--dry-run`.
 - The initial versioned capture scope covers municipality `22014` (Querétaro, including Santiago de Querétaro) and the approved agro-food/input classes in SCIAN México 2023: `431121`, `431122`, `431123`, `431130`, `431140`, `431150`, `431160`, `434111`, and `434112`. It can be replaced with the operator-reviewed `INEGI_DENUE_CAPTURE_SCOPE_JSON` secret.
