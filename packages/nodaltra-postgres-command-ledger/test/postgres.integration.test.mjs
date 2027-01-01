@@ -1342,6 +1342,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             [coverageAttestationId,lotId,coverageCodes,userB]
           );
           assert.equal(coverageInsert.rowCount,1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2 WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2 WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
           await costWriter.query("SAVEPOINT cost_entry_spoof");
           await assert.rejects(
             ()=>costWriter.query(
@@ -1435,6 +1438,16 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           await crossTenantCostReader.query('COMMIT');
         } catch(error) { await crossTenantCostReader.query('ROLLBACK'); throw error; }
         finally { crossTenantCostReader.release(); }
+        const sameTenantWrongLocationReader=await app.connect();
+        try {
+          await sameTenantWrongLocationReader.query('BEGIN');
+          await sameTenantWrongLocationReader.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-a',true)",[userB]);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2")).rows[0].count),0);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2")).rows[0].count),0);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations")).rows[0].count),0);
+          await sameTenantWrongLocationReader.query('COMMIT');
+        } catch(error) { await sameTenantWrongLocationReader.query('ROLLBACK'); throw error; }
+        finally { sameTenantWrongLocationReader.release(); }
         await admin.query(
           "INSERT INTO nodaltra_b2b_listings(tenant_id,location_id,listing_id,title,description,category,unit,price_minor,currency,minimum_quantity,available_quantity,region,status,published,created_by) VALUES ('tenant-b','location-b',$1,'Tomate','Tomate de lote trazable','crop','kg',2000,'MXN',10,100,'Querétaro','active',true,$2)",
           [listingId,userB]

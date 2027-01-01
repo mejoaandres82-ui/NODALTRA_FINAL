@@ -567,7 +567,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
    if(sql.includes("FROM public.nodaltra_agro_cost_coverage_attestations")){
     assert.deepEqual(params,[TENANT,LOCATION,LOT]);
     return {rows:[{attestationId:"55555555-5555-4555-8555-555555555555",requestSha256:"6".repeat(64),coverageStatus:"complete",
-     costScope:"full_economic",periodStart:"2026-01-01",periodEnd:"2026-12-31",includedCostCodes:["fertilizer"],excludedCostCodes:[],createdAt:"2026-12-20T12:00:00.000Z"}]};
+     costScope:"full_economic",periodStart:"2026-01-01",periodEnd:"2026-12-31",includedCostCodes:["fertilizer","labor"],excludedCostCodes:[],createdAt:"2026-12-20T12:00:00.000Z"}]};
    }
    if(sql.includes("FROM public.nodaltra_agro_public_demand"))return {rows:[]};
    if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rows:[],schemaAvailable:true};
@@ -592,6 +592,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(legacyEntry.evidenceStatus,"documented");
  assert.equal(v2Entry.amountMinor,"150000");
  assert.equal(v2Entry.allocationCount,2);
+ assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.legacyReadComplete,true);
@@ -638,6 +639,9 @@ test("el ledger legado invalida el snapshot aunque la cobertura v2 aún no exist
  const permissions=["operations.read","operations.manage","agro.economics.read"];
  const first=await resolveAgroLotDecisionContext(makeLegacyClient("125000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
  const second=await resolveAgroLotDecisionContext(makeLegacyClient("145000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
+ assert.equal(first.economicDetail.costLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,false);
+ assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.status,"legacy_schema");
  assert.equal(first.economicDetail.lotCostContext.coverageStatus,"missing");
  assert.match(first.economicDetail.lotCostContext.sha256,/^[a-f0-9]{64}$/);
@@ -668,6 +672,11 @@ test("bloquea costos excluidos o fuera del periodo declarado aunque la cobertura
  const outsideResult=await buildAgroLotDecisionContext(outside);
  assert.ok(outsideResult.context.economicAssessment.missingInputs.includes("actual_costs_outside_attested_period"));
  assert.equal(outsideResult.context.economicAssessment.scenarios.length,0);
+ const unclassified=structuredClone(base);
+ unclassified.economics.lotCostContext.material.coverage.excludedCostCodes=[];
+ const unclassifiedResult=await buildAgroLotDecisionContext(unclassified);
+ assert.ok(unclassifiedResult.context.economicAssessment.missingInputs.includes("actual_cost_codes_not_classified_by_coverage_attestation"));
+ assert.equal(unclassifiedResult.context.economicAssessment.scenarios.length,0);
 });
 
 test("moneda de costo distinta bloquea cálculo Phase II sin lanzar error ni asumir tipo de cambio",async()=>{

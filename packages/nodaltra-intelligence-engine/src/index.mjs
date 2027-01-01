@@ -203,7 +203,8 @@ export async function buildAgroLotDecisionContext(input) {
   const costCoveragePeriodEnd = typeof costCoverageMaterial.periodEnd === "string" ? costCoverageMaterial.periodEnd : null;
   const includedCostCodes = Array.isArray(costCoverageMaterial.includedCostCodes) ? costCoverageMaterial.includedCostCodes : [];
   const excludedCostCodes = Array.isArray(costCoverageMaterial.excludedCostCodes) ? costCoverageMaterial.excludedCostCodes : [];
-  const excludedCapturedCostCount = productionCosts.filter(row=>excludedCostCodes.includes(row.costCode)).length;
+  const excludedCapturedCostCount = productionCosts.filter(row=>row.recordBasis === "actual" && excludedCostCodes.includes(row.costCode)).length;
+  const unclassifiedCapturedCostCount = productionCosts.filter(row=>row.recordBasis === "actual" && !includedCostCodes.includes(row.costCode) && !excludedCostCodes.includes(row.costCode)).length;
   const outOfCoverageCostCount = productionCosts.filter(row=>row.occurredOn && ((costCoveragePeriodStart && row.occurredOn < costCoveragePeriodStart) || (costCoveragePeriodEnd && row.occurredOn > costCoveragePeriodEnd))).length;
   const allocationReadComplete = lotCostContextMaterial?.allocationReadComplete !== false;
   const versionedLedgerAvailable = lotCostContextInput.versionedLedgerAvailable !== false;
@@ -216,7 +217,7 @@ export async function buildAgroLotDecisionContext(input) {
   const fullEconomicCostCoverageReady = costLedgerVisible && costLedgerAvailable !== false
     && lotCostContextStatus === "complete" && costCoverageStatus === "complete"
     && costCoverageScope === "full_economic" && parentCostAllocationCount === 0
-    && excludedCapturedCostCount === 0 && outOfCoverageCostCount === 0
+    && excludedCapturedCostCount === 0 && unclassifiedCapturedCostCount === 0 && outOfCoverageCostCount === 0
     && versionedLedgerAvailable && allocationReadComplete && legacyLedgerAvailable && legacyReadComplete
     && !mixedProductionCostCurrencies && Boolean(lotCostContextSha256);
   const costEvidenceHash = await sha256Hex(productionCosts.map(row=>({
@@ -455,6 +456,7 @@ export async function buildAgroLotDecisionContext(input) {
       "complete_full_economic_cost_coverage_attestation_required",
       ...(parentCostAllocationCount > 0 ? ["parent_cost_allocations_require_lot_distribution"] : []),
       ...(excludedCapturedCostCount > 0 ? ["attestation_excludes_actual_costs_allocated_to_lot"] : []),
+      ...(unclassifiedCapturedCostCount > 0 ? ["actual_cost_codes_not_classified_by_coverage_attestation"] : []),
       ...(outOfCoverageCostCount > 0 ? ["actual_costs_outside_attested_period"] : []),
       ...(mixedProductionCostCurrencies ? ["mixed_production_cost_currencies_require_explicit_fx_reconciliation"] : []),
       ...(!allocationReadComplete ? ["cost_allocation_read_limit_exceeded"] : []),
@@ -516,6 +518,7 @@ export async function buildAgroLotDecisionContext(input) {
   if (costLedgerVisible && !fullEconomicCostCoverageReady) missingEconomicInputs.push("complete_full_economic_cost_coverage_attestation_required");
   if (parentCostAllocationCount > 0) missingEconomicInputs.push("parent_cost_allocations_require_lot_distribution");
   if (excludedCapturedCostCount > 0) missingEconomicInputs.push("attestation_excludes_actual_costs_allocated_to_lot");
+  if (unclassifiedCapturedCostCount > 0) missingEconomicInputs.push("actual_cost_codes_not_classified_by_coverage_attestation");
   if (outOfCoverageCostCount > 0) missingEconomicInputs.push("actual_costs_outside_attested_period");
   if (!allocationReadComplete) missingEconomicInputs.push("cost_allocation_read_limit_exceeded");
   if (!versionedLedgerAvailable) missingEconomicInputs.push("append_only_cost_allocation_ledger_required");
@@ -657,7 +660,7 @@ export async function buildAgroLotDecisionContext(input) {
       calculation:saleEconomics,
       costLedgerVisible,
       costLedgerAvailable,
-      lotCostContext: { version:lotCostContextVersion,status:lotCostContextStatus,sha256:lotCostContextSha256,coverageStatus:costCoverageStatus,costScope:costCoverageScope,coveragePeriodStart:costCoveragePeriodStart,coveragePeriodEnd:costCoveragePeriodEnd,includedCostCodes,excludedCostCodes,excludedCapturedCostCount,outOfCoverageCostCount,versionedLedgerAvailable,allocationReadComplete,legacyLedgerAvailable,legacyReadComplete,allocationCount:lotCostContextInput.allocationCount??productionCosts.length,parentAllocationCount:parentCostAllocationCount,coverageAvailable:lotCostContextInput.coverageAvailable??false },
+      lotCostContext: { version:lotCostContextVersion,status:lotCostContextStatus,sha256:lotCostContextSha256,coverageStatus:costCoverageStatus,costScope:costCoverageScope,coveragePeriodStart:costCoveragePeriodStart,coveragePeriodEnd:costCoveragePeriodEnd,includedCostCodes,excludedCostCodes,excludedCapturedCostCount,unclassifiedCapturedCostCount,outOfCoverageCostCount,versionedLedgerAvailable,allocationReadComplete,legacyLedgerAvailable,legacyReadComplete,allocationCount:lotCostContextInput.allocationCount??productionCosts.length,parentAllocationCount:parentCostAllocationCount,coverageAvailable:lotCostContextInput.coverageAvailable??false },
       parentCostAllocations,
       ownOffersVisible,
       marketReferenceAvailable,
