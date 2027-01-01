@@ -143,11 +143,30 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
     const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
     if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
     const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    const plan = buildDataAcquisitionPlan(baseline);
+    const cropReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(agricultural_year)::integer AS latest_year,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_crop_production"
+    );
+    const cropSource = plan.recommendations.find(item => item.sourceId === "siap_agricultural_municipal");
+    if (cropSource && Number(cropReadiness.rows[0]?.total || 0) > 0) {
+      cropSource.status = "platform_reference_available";
+      cropSource.authorized = true;
+      cropSource.blockers = [];
+      cropSource.gates.ingestionVerified = true;
+      cropSource.recordsAvailable = Number(cropReadiness.rows[0].total);
+      cropSource.latestYear = cropReadiness.rows[0].latest_year;
+      cropSource.latestImportedAt = cropReadiness.rows[0].latest_imported_at;
+      cropSource.nextAction = "La referencia oficial está cargada y disponible para análisis regional. No sustituye mediciones ni inventario de una unidad productiva.";
+    }
+    plan.statusCounts = plan.recommendations.reduce((counts,item) => {
+      counts[item.status] = (counts[item.status] || 0) + 1;
+      return counts;
+    }, {});
     return context.json({
       ok: true,
       tenantId: authorization.tenantId,
       locationId: authorization.locationId,
-      plan: buildDataAcquisitionPlan(baseline)
+      plan
     });
   }
 ));
