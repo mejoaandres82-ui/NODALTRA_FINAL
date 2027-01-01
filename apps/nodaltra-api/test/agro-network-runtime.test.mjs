@@ -89,11 +89,10 @@ test("lot cost capture requires independent review and decision UI exposes evide
  assert.match(router,/COST_REVIEW_EVIDENCE_REQUIRED/);
  assert.match(router,/allocationMethod!==null&&!methods\.has\(allocationMethod\)/);
  assert.match(router,/nodaltra_agro_cost_reviews/);
- assert.match(intelligence,/const costLedgerVisible = Array\.isArray\(permissions\)/);
- assert.match(intelligence,/costLedgerVisible \? await queryOptionalAgroEvidence/);
- assert.match(intelligence,/const ownOffersVisible = Array\.isArray\(permissions\)/);
- assert.match(intelligence,/ownOffersVisible \? await client\.query/);
- assert.match(intelligence,/ownOffersVisible \? await client\.query/);
+ assert.match(intelligence,/const costLedgerVisible = permissionSet\.has\("agro\.economics\.read"\)/);
+ assert.match(intelligence,/readAgroLotAppendOnlyCostContext\(client, \{ tenantId, locationId, lot \}\)/);
+ assert.match(intelligence,/const ownOffersVisible = Array\.isArray\(permissions\) && permissions\.includes\("operations\.manage"\)/);
+ assert.match(intelligence,/const ownOfferResult = ownOffersVisible \? await client\.query/);
  assert.match(intelligence,/costLedgerAvailable/);
  assert.match(intelligence,/marketReferenceAvailable/);
  assert.match(intelligence,/FROM public\.nodaltra_agro_cost_entries/);
