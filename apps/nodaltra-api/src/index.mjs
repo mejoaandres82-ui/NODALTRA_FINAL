@@ -19,6 +19,7 @@ import { runScheduledWeatherIngestion } from "./weather-ingestion.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
+import { fetchInegiBieIndicator, fetchInegiDenueByActivity, searchCopernicusStac } from "./data-acquisition-integrations.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
 import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-sync.mjs";
@@ -651,6 +652,80 @@ app.get("/api/agro/crop-production", async context => {
     }
   );
   return context.json({ok:true,...result});
+});
+
+
+// INEGI BIE: allowlisted indicator IDs only; credentials remain server-side.
+app.get("/api/agro/inegi/indicators/:indicatorId", async context => {
+  const user = await requireUser(context, context.env || {});
+  const indicatorId = context.req.param("indicatorId");
+  const geographyCode = String(context.req.query("geography") || "00");
+  const historical = context.req.query("historical") !== "false";
+  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
+    try {
+      return await fetchInegiBieIndicator({
+        indicatorId, geographyCode, historical,
+        token: context.env?.INEGI_BIE_TOKEN,
+        allowedIndicatorIds: context.env?.INEGI_BIE_ALLOWED_INDICATORS
+      });
+    } catch (error) {
+      return { connectorError: error };
+    }
+  });
+  if (result.connectorError) {
+    const error = result.connectorError;
+    return context.json({ ok:false, error:error.code || "INEGI_BIE_FAILED", message:error.message }, error.status || 502);
+  }
+  return context.json({ ok:true, ...result });
+});
+
+// DENUE: municipal SCIAN query. The adapter suppresses contact fields and exact address.
+app.get("/api/agro/inegi/denue", async context => {
+  const user = await requireUser(context, context.env || {});
+  const municipality = String(context.req.query("municipality") || "");
+  if (!/^\d{5}$/.test(municipality)) throw new HttpInputError("INVALID_INEGI_MUNICIPALITY", "municipality requiere la clave geoestadística de cinco dígitos.");
+  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
+    try {
+      return await fetchInegiDenueByActivity({
+        stateCode:municipality.slice(0,2),
+        municipalityCode:municipality.slice(2),
+        activityCode:String(context.req.query("activity") || ""),
+        start:context.req.query("start") == null ? 1 : Number(context.req.query("start")),
+        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit")),
+        token:context.env?.INEGI_DENUE_TOKEN,
+        allowedActivityCodes:context.env?.INEGI_DENUE_ALLOWED_ACTIVITY_CODES
+      });
+    } catch (error) {
+      return { connectorError:error };
+    }
+  });
+  if (result.connectorError) {
+    const error = result.connectorError;
+    return context.json({ ok:false, error:error.code || "INEGI_DENUE_FAILED", message:error.message }, error.status || 502);
+  }
+  return context.json({ ok:true, ...result });
+});
+
+// Copernicus STAC: public search metadata only, with bounded farm-scale geometry and time.
+app.get("/api/agro/geospatial/stac-search", async context => {
+  const user = await requireUser(context, context.env || {});
+  const bbox = String(context.req.query("bbox") || "").split(",").map(value => Number(value.trim()));
+  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
+    try {
+      return await searchCopernicusStac({
+        bbox, startDate:context.req.query("start"), endDate:context.req.query("end"),
+        collection:String(context.req.query("collection") || "sentinel-2-l2a"),
+        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit"))
+      });
+    } catch (error) {
+      return { connectorError:error };
+    }
+  });
+  if (result.connectorError) {
+    const error = result.connectorError;
+    return context.json({ ok:false, error:error.code || "COPERNICUS_STAC_FAILED", message:error.message }, error.status || 502);
+  }
+  return context.json({ ok:true, ...result });
 });
 
 const getPool = env => createPgPool(env);
