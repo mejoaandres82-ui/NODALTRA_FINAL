@@ -36,7 +36,7 @@ VALUES
  'Sistema Nacional de Información e Integración de Mercados, Secretaría de Economía',
  'Observaciones revisadas por persona de precios mayoristas por mercado, fecha, origen, calidad y presentación',
  'https://www.economia-sniim.gob.mx/Nuevo/',
- 'source_defined',
+ 'irregular',
  'Mercado y estado especificados en cada observación',
  'Solo CSV revisados por actor autorizado. Se conserva rango, precio frecuente, unidad comercial, presentación y origen. No implica precio pagado al productor, inventario disponible, demanda ni oferta vinculante.')
 ON CONFLICT (source_code) DO UPDATE SET
