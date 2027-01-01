@@ -369,12 +369,13 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "quality.latest_status", quality.latestStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "traceability.event_count", Number(traceability.count || 0), "events", "observed", sourceId, retrievedAt);
   addFact(facts, "economic.cost_entry_count", productionCosts.length, "entries", "observed", productionCosts.length?"agro_cost_ledger":sourceId, retrievedAt);
-  addFact(facts, "economic.lot_cost_context_status", lotCostContextStatus, null, "observed", "agro_cost_ledger", retrievedAt);
-  addFact(facts, "economic.lot_cost_context_sha256", lotCostContextSha256, null, "observed", "agro_cost_ledger", retrievedAt);
-  addFact(facts, "economic.cost_coverage_status", costCoverageStatus, null, "declared", "agro_cost_ledger", retrievedAt);
-  addFact(facts, "economic.excluded_captured_cost_count", excludedCapturedCostCount, "entries", "derived", "agro_cost_ledger", retrievedAt);
-  addFact(facts, "economic.out_of_coverage_cost_count", outOfCoverageCostCount, "entries", "derived", "agro_cost_ledger", retrievedAt);
-  addFact(facts, "economic.parent_cost_allocation_count", parentCostAllocationCount, "allocations", "observed", "agro_cost_ledger", retrievedAt);
+  const lotCostContextSourceId = lotCostContextSha256 ? "agro_lot_cost_context" : productionCosts.length ? "agro_cost_ledger" : sourceId;
+  addFact(facts, "economic.lot_cost_context_status", lotCostContextStatus, null, "observed", lotCostContextSourceId, retrievedAt);
+  addFact(facts, "economic.lot_cost_context_sha256", lotCostContextSha256, null, "observed", lotCostContextSourceId, retrievedAt);
+  addFact(facts, "economic.cost_coverage_status", costCoverageStatus, null, "declared", lotCostContextSourceId, retrievedAt);
+  addFact(facts, "economic.excluded_captured_cost_count", excludedCapturedCostCount, "entries", "derived", lotCostContextSourceId, retrievedAt);
+  addFact(facts, "economic.out_of_coverage_cost_count", outOfCoverageCostCount, "entries", "derived", lotCostContextSourceId, retrievedAt);
+  addFact(facts, "economic.parent_cost_allocation_count", parentCostAllocationCount, "allocations", "observed", lotCostContextSourceId, retrievedAt);
   for (const [index,cost] of productionCosts.entries()) {
     const classification=cost.evidenceStatus==="documented"?"documented":cost.evidenceStatus==="disputed"?"contradicted":"declared";
     addFact(facts,"economic.cost_"+index+"_amount_minor",cost.amountMinor,cost.currencyCode,classification,"agro_cost_ledger",retrievedAt);
@@ -602,11 +603,11 @@ export async function buildAgroLotDecisionContext(input) {
         "SNIIM aporta referencias mayoristas fechadas; no demuestra una compra ni el precio pagado al productor.",
         "SIAP aporta producción y precio medio rural histórico por municipio y año.",
         "Los costos capturados requieren revisión independiente con evidencia documental.",
-        ...(costLedgerFormat === "append_only_v1" ? ["Los costos reales se leen desde asignaciones explícitas del ledger append-only; las asignaciones de ciclo/unidad no se atribuyen automáticamente al lote."] : ["Los costos de producción de esquemas anteriores se usan solo como evidencia de compatibilidad; no habilitan recomendaciones de costo completo."]),
-        "El SHA-256 del contexto de costos por lote se incluye en el snapshot integral; cualquier costo, asignación, reversión o cambio de cobertura invalida el snapshot anterior.",
-        ...(!fullEconomicCostCoverageReady ? ["No se muestra net proceeds, margen ni punto de equilibrio sin atestación full_economic completa y costos parentales distribuidos al lote."] : []),
+        ...(costLedgerFormat === "append_only_v1" ? ["Solo se atribuyen al lote costos con asignaciones explícitas; los costos parentales siguen pendientes."] : ["El ledger legacy aporta evidencia, pero no habilita decisiones de costo completo."]),
+        "El hash de costos se incluye en el snapshot; cambios de costos o cobertura invalidan la decisión previa.",
+        ...(!fullEconomicCostCoverageReady ? ["Sin cobertura completa y costos parentales distribuidos, no hay margen ni equilibrio."] : []),
         "Sin los seis costos de venta explícitos no se calcula neto, margen ni punto de equilibrio.",
-        ...(!costLedgerVisible?["Los costos privados no se consultaron: falta el permiso operations.manage."]:[]),
+        ...(!costLedgerVisible?["Los costos privados requieren el permiso agro.economics.read."]:[]),
         ...(costLedgerVisible&&costLedgerAvailable===false?["La migración 051 está pendiente; costos privados no disponibles."]:[]),
         ...(!marketReferenceAvailable?["La migración 048 está pendiente; referencias SNIIM no disponibles."]:[]),
         ...(!historicalReferenceAvailable?["La migración 047 está pendiente; referencias SIAP no disponibles."]:[])
