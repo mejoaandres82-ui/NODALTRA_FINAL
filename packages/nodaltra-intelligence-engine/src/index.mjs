@@ -188,6 +188,22 @@ export async function buildAgroLotDecisionContext(input) {
   const marketReferenceAvailable = economicsInput.marketReferenceAvailable !== false;
   const historicalReferenceAvailable = economicsInput.historicalReferenceAvailable !== false;
   const siapHistorical = Array.isArray(economicsInput.siapHistorical) ? economicsInput.siapHistorical : [];
+  const lotCostContextInput = economicsInput.lotCostContext && typeof economicsInput.lotCostContext === "object"
+    ? record(economicsInput.lotCostContext, "economics.lotCostContext") : {};
+  const lotCostContextMaterial = lotCostContextInput.material && typeof lotCostContextInput.material === "object"
+    ? lotCostContextInput.material : null;
+  const lotCostContextVersion = typeof lotCostContextInput.version === "string" ? lotCostContextInput.version : null;
+  const lotCostContextStatus = typeof lotCostContextInput.status === "string" ? lotCostContextInput.status : "unavailable";
+  const lotCostContextSha256 = lotCostContextMaterial ? await sha256Hex(lotCostContextMaterial) : null;
+  const costCoverageStatus = typeof lotCostContextInput.coverageStatus === "string" ? lotCostContextInput.coverageStatus : "missing";
+  const costCoverageScope = typeof lotCostContextInput.costScope === "string" ? lotCostContextInput.costScope : null;
+  const parentCostAllocations = Array.isArray(lotCostContextInput.parentCostAllocations) ? lotCostContextInput.parentCostAllocations : [];
+  const parentCostAllocationCount = Number.isInteger(lotCostContextInput.parentAllocationCount)
+    ? lotCostContextInput.parentAllocationCount : parentCostAllocations.length;
+  const fullEconomicCostCoverageReady = costLedgerVisible && costLedgerAvailable !== false
+    && lotCostContextStatus === "complete" && costCoverageStatus === "complete"
+    && costCoverageScope === "full_economic" && parentCostAllocationCount === 0
+    && Boolean(lotCostContextSha256);
   const costEvidenceHash = await sha256Hex(productionCosts.map(row=>({
     costId:row.costId,costCode:row.costCode,amountMinor:row.amountMinor,currencyCode:row.currencyCode,
     recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,reviewStatus:row.reviewStatus,
@@ -195,6 +211,7 @@ export async function buildAgroLotDecisionContext(input) {
     evidenceRefs:row.evidenceRefs
   })));
   const economicEvidenceHash = await sha256Hex({
+    lotCostContextVersion,lotCostContextStatus,lotCostContextSha256,costCoverageStatus,costCoverageScope,parentCostAllocationCount,
     productionCosts:productionCosts.map(row=>({
       costId:row.costId,costCode:row.costCode,amountMinor:row.amountMinor,currencyCode:row.currencyCode,
       recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,reviewStatus:row.reviewStatus,
@@ -265,7 +282,7 @@ export async function buildAgroLotDecisionContext(input) {
     },
     quality: { count: Number(quality.count || 0), latestStatus: quality.latestStatus || null, latestCheckedAt: normalizeTemporal(quality.latestCheckedAt) },
     traceability: { count: Number(traceability.count || 0), latestEventType: traceability.latestEventType || null, latestOccurredAt: normalizeTemporal(traceability.latestOccurredAt), latestEventHash: traceability.latestEventHash || null },
-    economics: { evidenceHash:economicEvidenceHash,costEntryCount:productionCosts.length,ownOfferCount:ownOffers.length,marketQuoteCount:marketQuotes.length,siapHistoricalCount:siapHistorical.length }
+    economics: { evidenceHash:economicEvidenceHash,lotCostContextVersion,lotCostContextStatus,lotCostContextSha256,costCoverageStatus,costCoverageScope,parentCostAllocationCount,costEntryCount:productionCosts.length,ownOfferCount:ownOffers.length,marketQuoteCount:marketQuotes.length,siapHistoricalCount:siapHistorical.length }
   };
   const snapshotHash = await sha256Hex(snapshot);
   const contextId = "ctx_" + snapshotHash.slice(0, 32);
@@ -341,6 +358,10 @@ export async function buildAgroLotDecisionContext(input) {
   addFact(facts, "quality.latest_status", quality.latestStatus, null, "observed", sourceId, retrievedAt);
   addFact(facts, "traceability.event_count", Number(traceability.count || 0), "events", "observed", sourceId, retrievedAt);
   addFact(facts, "economic.cost_entry_count", productionCosts.length, "entries", "observed", productionCosts.length?"agro_cost_ledger":sourceId, retrievedAt);
+  addFact(facts, "economic.lot_cost_context_status", lotCostContextStatus, null, "observed", "agro_cost_ledger", retrievedAt);
+  addFact(facts, "economic.lot_cost_context_sha256", lotCostContextSha256, null, "observed", "agro_cost_ledger", retrievedAt);
+  addFact(facts, "economic.cost_coverage_status", costCoverageStatus, null, "observed", "agro_cost_ledger", retrievedAt);
+  addFact(facts, "economic.parent_cost_allocation_count", parentCostAllocationCount, "allocations", "observed", "agro_cost_ledger", retrievedAt);
   for (const [index,cost] of productionCosts.entries()) {
     const classification=cost.evidenceStatus==="documented"?"documented":cost.evidenceStatus==="disputed"?"contradicted":"declared";
     addFact(facts,"economic.cost_"+index+"_amount_minor",cost.amountMinor,cost.currencyCode,classification,"agro_cost_ledger",retrievedAt);
@@ -410,6 +431,28 @@ export async function buildAgroLotDecisionContext(input) {
         alternative.price.geographyCode===stateCode
       )
     });
+  if (saleEconomics && !fullEconomicCostCoverageReady) {
+    const coverageBlockers = [
+      "complete_full_economic_cost_coverage_attestation_required",
+      ...(parentCostAllocationCount > 0 ? ["parent_cost_allocations_require_lot_distribution"] : [])
+    ];
+    saleEconomics = {
+      ...saleEconomics,
+      status: saleEconomics.status === "insufficient" ? "insufficient" : "partial",
+      recommendationReady: false,
+      economicLeaderAlternativeId: null,
+      unitCostMinorPerCommercialUnit: null,
+      missingInputs: [...new Set([...(saleEconomics.missingInputs || []), ...coverageBlockers])],
+      alternatives: (saleEconomics.alternatives || []).map(alternative => ({
+        ...alternative,
+        netProceedsMinor: null,
+        netMarginMinor: null,
+        breakEvenPriceMinorPerUnit: null,
+        warnings: [...(alternative.warnings || []), "Se ocultan net proceeds, margen y punto de equilibrio hasta contar con cobertura económica completa y asignaciones directas al lote."]
+      })),
+      assumptions: [...(saleEconomics.assumptions || []), "La recomendación económica permanece bloqueada hasta tener una atestación full_economic completa y ningún costo parental pendiente."]
+    };
+  }
   }
   const missingLegalFacts = [
     "legal_entity_id", "registered_activity_code", "seller_legal_role",
@@ -445,6 +488,9 @@ export async function buildAgroLotDecisionContext(input) {
     missingEconomicInputs.push("other_selling_costs_or_documented_zero");
   }
   if (publicDemandSignals.length) missingEconomicInputs.push("public_buyer_target_is_not_a_firm_offer");
+  if (costLedgerVisible && !fullEconomicCostCoverageReady) missingEconomicInputs.push("complete_full_economic_cost_coverage_attestation_required");
+  if (parentCostAllocationCount > 0) missingEconomicInputs.push("parent_cost_allocations_require_lot_distribution");
+  if (lotCostContextStatus === "legacy_schema") missingEconomicInputs.push("append_only_lot_cost_allocation_ledger_required");
   const permissions = new Set(Array.isArray(input.permissions) ? input.permissions : []);
   const allowedActionLevels = ["L0"];
   if (permissions.has("operations.read")) allowedActionLevels.push("L1");
@@ -478,6 +524,12 @@ export async function buildAgroLotDecisionContext(input) {
         sha256: snapshotHash, sourceStatus: "verified", freshness: "fresh",
         publishedAt: null, effectiveFrom: null, effectiveTo: null, retrievedAt
       },
+      ...(lotCostContextSha256 ? [{
+        sourceId:"agro_lot_cost_context",authority:"NODALTRA tenant/location-scoped append-only lot and parent-cost allocation context",
+        authorityTier:"D_OPERATIONAL",canonicalUrl:"https://nodaltra.internal/sources/agro-lot-cost-context/v1",
+        sha256:lotCostContextSha256,sourceStatus:"verified",freshness:"fresh",
+        publishedAt:null,effectiveFrom:null,effectiveTo:null,retrievedAt
+      }] : []),
       ...(productionCosts.length ? [{
         sourceId:"agro_cost_ledger",authority:"NODALTRA tenant/location-scoped lot cost ledger",
         authorityTier:"D_OPERATIONAL",canonicalUrl:"https://nodaltra.internal/sources/agro-lot-cost-ledger/v1",
@@ -515,21 +567,23 @@ export async function buildAgroLotDecisionContext(input) {
     economicAssessment: {
       status: saleEconomics?.status || "insufficient", currencyCode: lot.currency || null,
       calculationVersion: saleEconomics?.calculationVersion || ECONOMIC_VERSION,
-      scenarios: (saleEconomics?.alternatives || []).filter(alternative=>alternative.comparable).map(alternative=>({
+      scenarios: fullEconomicCostCoverageReady && saleEconomics?.recommendationReady === true ? (saleEconomics?.alternatives || []).filter(alternative=>alternative.comparable).map(alternative=>({
         scenarioId:alternative.alternativeId,label:alternative.label,
         values:[
           ...(Number.isSafeInteger(Number(alternative.grossRevenueMinor))?[{metric:"gross_revenue_before_deductions",value:Number(alternative.grossRevenueMinor)/100,unit:lot.currency||"MXN"}]:[]),
           ...(alternative.netProceedsMinor!==null&&Number.isSafeInteger(Number(alternative.netProceedsMinor))?[{metric:"net_proceeds",value:Number(alternative.netProceedsMinor)/100,unit:lot.currency||"MXN"}]:[]),
           ...(alternative.netMarginMinor!==null&&Number.isSafeInteger(Number(alternative.netMarginMinor))?[{metric:"net_margin",value:Number(alternative.netMarginMinor)/100,unit:lot.currency||"MXN"}]:[])
         ],assumptions:[...alternative.warnings]
-      })),
+      })) : [],
       missingInputs:missingEconomicInputs,
       assumptions:[
         "El precio indicativo no se trata como oferta de compra.",
         "SNIIM aporta referencias mayoristas fechadas; no demuestra una compra ni el precio pagado al productor.",
         "SIAP aporta producción y precio medio rural histórico por municipio y año.",
         "Los costos capturados requieren revisión independiente con evidencia documental.",
-        "Los costos de producción se distribuyen según la fracción del lote que sigue disponible.",
+        ...(costLedgerFormat === "append_only_v1" ? ["Los costos reales se leen desde asignaciones explícitas del ledger append-only; las asignaciones de ciclo/unidad no se atribuyen automáticamente al lote."] : ["Los costos de producción de esquemas anteriores se usan solo como evidencia de compatibilidad; no habilitan recomendaciones de costo completo."]),
+        "El SHA-256 del contexto de costos por lote se incluye en el snapshot integral; cualquier costo, asignación, reversión o cambio de cobertura invalida el snapshot anterior.",
+        ...(!fullEconomicCostCoverageReady ? ["No se muestra net proceeds, margen ni punto de equilibrio sin atestación full_economic completa y costos parentales distribuidos al lote."] : []),
         "Sin los seis costos de venta explícitos no se calcula neto, margen ni punto de equilibrio.",
         ...(!costLedgerVisible?["Los costos privados no se consultaron: falta el permiso operations.manage."]:[]),
         ...(costLedgerVisible&&costLedgerAvailable===false?["La migración 051 está pendiente; costos privados no disponibles."]:[]),
@@ -548,7 +602,7 @@ export async function buildAgroLotDecisionContext(input) {
     { step: 1, action: "Confirmar la entidad legal y actividad registrada del vendedor.", owner: "organization_owner", status: "missing_information" },
     { step: 2, action: "Completar contraparte, destino, transporte, custodia y condiciones de pago.", owner: "seller_and_buyer", status: "missing_information" },
     { step: 3, action: "Obtener evaluación de aplicabilidad operativa desde M26 con reglas aprobadas.", owner: "accountant_os_m26", status: "blocked_by_integration" },
-    { step: 4, action: "Incorporar costos reales asignados al lote y evidencia documental.", owner: "agro_cost_ledger", status: !productionCosts.length ? "missing_information" : Number(saleEconomics?.documentedProductionCostMinor||0)>0 && Number(saleEconomics?.declaredProductionCostMinor||0)===0 && Number(saleEconomics?.excludedCostCount||0)===0 ? "evidence_recorded" : "awaiting_independent_review" },
+    { step: 4, action: "Incorporar costos reales asignados al lote, cobertura full_economic y evidencia documental.", owner: "agro_cost_ledger", status: !productionCosts.length ? "missing_information" : parentCostAllocationCount>0 ? "blocked_by_dependency" : !fullEconomicCostCoverageReady ? "awaiting_independent_review" : Number(saleEconomics?.documentedProductionCostMinor||0)>0 && Number(saleEconomics?.declaredProductionCostMinor||0)===0 && Number(saleEconomics?.excludedCostCount||0)===0 ? "evidence_recorded" : "awaiting_independent_review" },
     { step: 5, action: "Comparar una oferta firme o una cotización equivalente por producto, calidad, presentación, unidad, geografía y fecha.", owner: "market_and_buyer_intelligence", status: saleEconomics?.recommendationReady === true ? "buyer_offer_available" : marketQuotes.length||publicDemandSignals.length||ownOffers.length ? "reference_available_not_firm" : "missing_information" },
     { step: 6, action: "Reevaluar la decisión y, si es material, preparar el expediente canónico de M25.", owner: "authorized_reviewer", status: "pending" }
   ];
@@ -571,6 +625,8 @@ export async function buildAgroLotDecisionContext(input) {
       calculation:saleEconomics,
       costLedgerVisible,
       costLedgerAvailable,
+      lotCostContext: { version:lotCostContextVersion,status:lotCostContextStatus,sha256:lotCostContextSha256,coverageStatus:costCoverageStatus,costScope:costCoverageScope,allocationCount:lotCostContextInput.allocationCount??productionCosts.length,parentAllocationCount:parentCostAllocationCount,coverageAvailable:lotCostContextInput.coverageAvailable??false },
+      parentCostAllocations,
       ownOffersVisible,
       marketReferenceAvailable,
       historicalReferenceAvailable,
