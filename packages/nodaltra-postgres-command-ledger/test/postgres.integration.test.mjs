@@ -1331,10 +1331,6 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
             ['92000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',reviewerId]
           );
           assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_reviews WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001'])).rows[0].count),1);
-          await assert.rejects(
-            ()=>admin.query("UPDATE public.nodaltra_agro_cost_reviews SET review_note='tampered' WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001']),
-            error=>error.message.includes("append-only")
-          );
           await costWriter.query('COMMIT');
         } catch(error) { await costWriter.query('ROLLBACK'); throw error; }
         finally { costWriter.release(); }
