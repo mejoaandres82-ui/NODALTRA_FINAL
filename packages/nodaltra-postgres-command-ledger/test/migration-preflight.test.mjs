@@ -30,6 +30,13 @@ test('empty database reports every migration as pending without modifying it', a
   assert.ok(report.migrations.every(item => item.status === 'A_NEW_MIGRATION'));
 });
 
+test('the reconciled manifest has one canonical migration per numeric version',()=>{
+  const versions=MIGRATION_FILES.map(filename=>Number(filename.slice(0,3)));
+  assert.equal(new Set(versions).size,versions.length);
+  assert.deepEqual(versions,[...versions].sort((a,b)=>a-b));
+  assert.equal(versions.at(-1),60);
+});
+
 test('custom ledger rows with exact checksums are recognized as applied', async () => {
   const version = MIGRATION_FILES[0];
   const report = await inspectMigrationPlan(fakePool({ ledger: [{ version, checksum: await checksum(version) }] }));
