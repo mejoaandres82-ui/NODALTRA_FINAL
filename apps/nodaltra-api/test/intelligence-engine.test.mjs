@@ -542,6 +542,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
    allocationId:"22222222-2222-4222-8222-222222222222",allocationSha256, targetType:"production_lot",targetId:LOT,
    allocatedAmountMinor:"125000",allocationMethod:"direct",driverValue:null,driverUnit:null,allocationPeriodStart:null,allocationPeriodEnd:null,
    reversedAllocationMinor:"0",netAllocatedMinor:"125000",reversedSourceMinor:"0"};
+  const direct2={...direct,allocationId:"77777777-7777-4777-8777-777777777777",allocationSha256:"8".repeat(64),allocatedAmountMinor:"25000",netAllocatedMinor:"25000"};
   const parent={...direct,costEntryId:"33333333-3333-4333-8333-333333333333",entrySha256:"4".repeat(64),
    allocationId:"44444444-4444-4444-8444-444444444444",allocationSha256:"5".repeat(64),targetType:"production_unit",
    targetId:"ffffffff-ffff-4fff-8fff-ffffffffffff",allocatedAmountMinor:"20000",allocationMethod:"productive_area",
@@ -557,7 +558,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
    if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")){
     assert.match(sql,/WHERE a\.tenant_id=\$1 AND a\.location_id=\$2/);
     assert.deepEqual(params,[TENANT,LOCATION,LOT,null,"ffffffff-ffff-4fff-8fff-ffffffffffff"]);
-    return {rows:includeParent?[direct,parent]:[direct]};
+    return {rows:includeParent?[direct,direct2,parent]:[direct,direct2]};
    }
    if(sql.includes("FROM public.nodaltra_agro_cost_coverage_attestations")){
     assert.deepEqual(params,[TENANT,LOCATION,LOT]);
@@ -578,7 +579,8 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(first.economicDetail.ownOffersVisible,false);
  assert.equal(first.economicDetail.costLedgerAvailable,true);
  assert.equal(first.economicDetail.costEntries.length,1);
- assert.equal(first.economicDetail.costEntries[0].amountMinor,"125000");
+ assert.equal(first.economicDetail.costEntries[0].amountMinor,"150000");
+ assert.equal(first.economicDetail.costEntries[0].allocationCount,2);
  assert.equal(first.economicDetail.parentCostAllocations.length,1);
  assert.equal(first.economicDetail.lotCostContext.status,"incomplete");
  assert.match(first.economicDetail.lotCostContext.sha256,/^[a-f0-9]{64}$/);
