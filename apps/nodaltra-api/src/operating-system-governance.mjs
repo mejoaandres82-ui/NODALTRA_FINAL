@@ -17,7 +17,7 @@ import {
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 import { ingestWeatherTarget } from "./weather-ingestion.mjs";
 import { buildDataAcquisitionPlan, getDataAcquisitionCatalog } from "./data-acquisition.mjs";
-import { fetchSensorThingsObservations } from "./data-acquisition-integrations.mjs";
+import { fetchSensorThingsObservations, searchCopernicusStac } from "./data-acquisition-integrations.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
@@ -230,6 +230,48 @@ api.get("/baselines/:baselineId/systems/:systemId/sensor-observations", context 
       });
     } catch (error) {
       return context.json({ ok:false, error:error.code || "SENSORTHINGS_FAILED", message:error.message || "No fue posible leer SensorThings." }, error.status || 502);
+    }
+  }
+));
+api.get("/baselines/:baselineId/geospatial-sites/:siteId/stac-search", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const siteId = routeId(context.req.param("siteId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    if (baseline.status !== "approved" && baseline.status !== "monitoring") {
+      fail("BASELINE_NOT_APPROVED", "El baseline debe estar aprobado para consultar metadatos geoespaciales.", 403);
+    }
+    if (baseline.monitoringConsent?.status !== "granted" || !(baseline.monitoringConsent.purposeCodes || []).includes("geospatial_catalog_search")) {
+      fail("GEOSPATIAL_DISCLOSURE_CONSENT_REQUIRED", "El propietario no ha autorizado la finalidad geospatial_catalog_search.", 403);
+    }
+    const site = (baseline.geospatialSites || []).find(item => item.siteId === siteId);
+    if (!site || site.externalDisclosureAcknowledged !== true || !(site.providerIds || []).includes("copernicus_stac")) {
+      fail("COPERNICUS_SITE_NOT_APPROVED", "El sitio no tiene una autorización explícita de divulgación a Copernicus.", 403);
+    }
+    const system = (baseline.systems || []).find(item =>
+      item.integrationMode === "public_api_read" && item.accessMode === "read_only" &&
+      ["owner_confirmed","connected"].includes(item.connectionStatus) &&
+      (item.sourceRefs || []).includes("copernicus_stac") && (item.dataClasses || []).includes("geospatial_location")
+    );
+    if (!system) fail("COPERNICUS_PUBLIC_SYSTEM_NOT_APPROVED", "No existe un sistema Copernicus público de solo lectura confirmado.", 403);
+    try {
+      const result = await searchCopernicusStac({
+        bbox:site.bbox, startDate:context.req.query("start"), endDate:context.req.query("end"),
+        collection:String(context.req.query("collection") || "sentinel-2-l2a"),
+        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit"))
+      });
+      return context.json({
+        ok:true, tenantId:authorization.tenantId, locationId:authorization.locationId,
+        baselineId, baselineVersion:baseline.version, siteId, collection:result.collection,
+        totalReturned:result.totalReturned, items:result.items, sourceCode:result.sourceCode,
+        imageryDownloaded:false, sourceUrl:result.sourceUrl
+      });
+    } catch (error) {
+      return context.json({ ok:false, error:error.code || "COPERNICUS_STAC_FAILED", message:error.message || "No fue posible consultar el catálogo Copernicus." }, error.status || 502);
     }
   }
 ));
