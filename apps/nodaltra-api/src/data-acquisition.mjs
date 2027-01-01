@@ -12,7 +12,7 @@ const SOURCE_CATALOG = freeze([
   { sourceId:"nasa_power_daily", name:"NASA POWER — meteorología diaria de punto", publisher:"NASA Langley Research Center / POWER", dataset:"Daily gridded meteorological parameters", sourceUrl:"https://power.larc.nasa.gov/docs/services/api/temporal/daily/", official:true, status:"integrated", domain:"weather", integrationMode:"public_api_read", systemType:"government_portal", authMode:"public_no_key", cadence:"daily", temporalResolution:"daily", geographicResolution:["gridded_point"], countryCoverage:["*"], applicableActivities:["crop_production","livestock_production"], dataClasses:["operational_metric","geospatial_location"], variables:["air_temperature","dew_point","relative_humidity","wind_speed","solar_radiation","precipitation","reference_eto"], limitations:["Datos modelados/grillados; no equivalen a estación meteorológica ni sensor de suelo."], priority:1 },
   { sourceId:"met_norway_locationforecast", name:"MET Norway — pronóstico por ubicación", publisher:"Norwegian Meteorological Institute", dataset:"Locationforecast compact forecast time series", sourceUrl:"https://api.met.no/weatherapi/locationforecast/2.0/documentation", official:true, status:"integrated", domain:"weather", integrationMode:"public_api_read", systemType:"government_portal", authMode:"identified_user_agent", cadence:"five_hours", temporalResolution:"hourly_to_six_hourly", geographicResolution:["coordinate"], countryCoverage:["*"], applicableActivities:["crop_production","livestock_production"], dataClasses:["operational_metric","geospatial_location"], variables:["air_temperature","relative_humidity","wind_speed","precipitation","forecast_issue_time","forecast_valid_time"], limitations:["Pronóstico, nunca reclasificado como observación; requiere User-Agent identificable."], priority:1 },
   { sourceId:"inegi_bie_api", name:"INEGI — Banco de Indicadores", publisher:"Instituto Nacional de Estadística y Geografía", dataset:"Indicadores económicos, demográficos y territoriales oficiales", sourceUrl:"https://www.inegi.org.mx/servicios/api_indicadores.html", official:true, status:"owner_connection_required", domain:"economic_context", integrationMode:"api_read", systemType:"government_portal", authMode:"owner_api_token_reference", cadence:"source_defined", temporalResolution:"indicator_defined", geographicResolution:["national","state","municipal_where_available"], countryCoverage:["MX"], applicableActivities:["crop_production","livestock_production","wholesale_sale","wholesale_procurement","agricultural_supply","agricultural_transport"], dataClasses:["operational_metric"], variables:["economic_indicators","employment","prices_and_indices_where_available","population"], limitations:["Series y detalle geográfico varían por indicador; token solo como referencia opaca de secreto."], priority:2 },
-  { sourceId:"inegi_denue_api", name:"INEGI — Directorio Estadístico Nacional de Unidades Económicas", publisher:"Instituto Nacional de Estadística y Geografía", dataset:"Directorio georreferenciado de establecimientos económicos", sourceUrl:"https://www.inegi.org.mx/servicios/api_denue.html", official:true, status:"owner_connection_required", domain:"market_network", integrationMode:"api_read", systemType:"government_portal", authMode:"owner_api_token_reference", cadence:"source_defined", temporalResolution:"snapshot", geographicResolution:["coordinate","municipal","state"], countryCoverage:["MX"], applicableActivities:["wholesale_sale","wholesale_procurement","agricultural_supply","agricultural_transport"], dataClasses:["product_catalog"], variables:["establishment_activity","establishment_location","economic_unit_directory"], limitations:["Solo candidatos de establecimiento; no demuestra demanda, inventario, solvencia ni consentimiento de contacto."], priority:2 },
+  { sourceId:"inegi_denue_api", name:"INEGI — Directorio Estadístico Nacional de Unidades Económicas", publisher:"Instituto Nacional de Estadística y Geografía", dataset:"Directorio georreferenciado de establecimientos económicos", sourceUrl:"https://www.inegi.org.mx/servicios/api_denue.html", official:true, status:"owner_connection_required", domain:"market_network", integrationMode:"api_read", systemType:"government_portal", authMode:"owner_api_token_reference", cadence:"source_defined", temporalResolution:"snapshot", geographicResolution:["coordinate","municipal","state"], countryCoverage:["MX"], applicableActivities:["wholesale_sale","wholesale_procurement","agricultural_supply","agricultural_transport"], dataClasses:["operational_metric","geospatial_location"], variables:["establishment_activity","establishment_size_class","municipality_code","establishment_location"], excludedFields:["telephone","email","street_address","personal_contact_details"], limitations:["Solo candidatos de establecimiento; excluir teléfonos, correos, direcciones exactas y datos de contacto. No demuestra demanda, inventario, solvencia ni consentimiento de contacto."], priority:2 },
   { sourceId:"sniim_market_prices", name:"SNIIM — precios mayoristas agroalimentarios", publisher:"Secretaría de Economía, Sistema Nacional de Información e Integración de Mercados", dataset:"Boletines y observaciones públicas de precios de mercado", sourceUrl:"https://www.economia-sniim.gob.mx/", official:true, status:"assisted_capture_only", domain:"market_prices", integrationMode:"manual_attestation", systemType:"government_portal", authMode:"public_web_review", cadence:"source_defined", temporalResolution:"market_observation", geographicResolution:["market","city","state"], countryCoverage:["MX"], applicableActivities:["wholesale_sale","wholesale_procurement"], dataClasses:["commercial_quote","product_specification"], variables:["market","product","presentation","origin","minimum_price","maximum_price","modal_price","observation_date"], limitations:["Captura revisada por persona; conservar mercado, presentación, unidad, origen y fecha. No comparar calidades o unidades distintas."], priority:1 },
   { sourceId:"copernicus_stac", name:"Copernicus Data Space — catálogo STAC", publisher:"Unión Europea / Copernicus Data Space Ecosystem", dataset:"Activos satelitales y geoespaciales espaciotemporales", sourceUrl:"https://documentation.dataspace.copernicus.eu/APIs/STAC.html", official:true, status:"owner_connection_required", domain:"geospatial", integrationMode:"api_read", systemType:"government_portal", authMode:"owner_account_secret_reference", cadence:"satellite_overpass", temporalResolution:"scene", geographicResolution:["parcel_intersection","raster_grid"], countryCoverage:["*"], applicableActivities:["crop_production","livestock_production"], dataClasses:["geospatial_location","operational_metric"], variables:["asset_metadata","acquisition_time","cloud_cover","spatial_footprint","spectral_asset_links","derived_vegetation_indices_when_available"], limitations:["Un elemento STAC no es una verdad de campo; revisar nubosidad, resolución, fecha, geometría y píxeles mixtos."], priority:2 },
   { sourceId:"ogc_sensorthings", name:"OGC SensorThings API 2.0 — estaciones y observaciones", publisher:"Open Geospatial Consortium", dataset:"Observaciones, sensores, Things, Datastreams y observaciones bajo control del propietario", sourceUrl:"https://www.ogc.org/standards/sensorthings/", official:true, status:"owner_connection_required", domain:"field_sensors", integrationMode:"api_read", systemType:"sensor", authMode:"owner_endpoint_and_secret_reference", cadence:"device_defined", temporalResolution:"observation", geographicResolution:["sensor_location","field_site"], countryCoverage:["*"], applicableActivities:["crop_production","livestock_production"], dataClasses:["operational_metric","geospatial_location"], variables:["soil_moisture","soil_temperature","air_temperature","humidity","water_level","flow","custom_observations"], limitations:["Solo lectura; conservar Datastream, ObservedProperty, unidad, tiempo y FeatureOfInterest; no emitir comandos Tasking."], priority:1 },
@@ -63,29 +63,62 @@ export function buildDataAcquisitionPlan(baseline, { catalog = SOURCE_CATALOG } 
     const covered = coversCountry(source, countryCode);
     const systemsForSource = systems.filter(system => (system.sourceRefs || []).includes(source.sourceId));
     const activeSystems = systemsForSource.filter(system =>
-      system.accessMode === "read_only" && ["connected","owner_confirmed"].includes(system.connectionStatus)
+      system.accessMode === "read_only"
+      && system.integrationMode === source.integrationMode
+      && system.systemType === source.systemType
+      && ["connected","owner_confirmed"].includes(system.connectionStatus)
+      && source.dataClasses.every(dataClass => (system.dataClasses || []).includes(dataClass))
     );
-    const degradedSystems = systemsForSource.some(system => system.connectionStatus === "degraded");
-    const missingClasses = source.dataClasses.filter(dataClass => !permittedDataClasses.includes(dataClass));
+    const missingPolicyClasses = source.dataClasses.filter(dataClass => !permittedDataClasses.includes(dataClass));
+    const missingSystemClasses = systemsForSource.flatMap(system =>
+      source.dataClasses.filter(dataClass => !(system.dataClasses || []).includes(dataClass))
+    );
+    const systemClassesCovered = systemsForSource.some(system =>
+      source.dataClasses.every(dataClass => (system.dataClasses || []).includes(dataClass))
+    );
+    const sourceConfigured = systemsForSource.length > 0;
+    const systemConfigurationMatches = systemsForSource.some(system =>
+      system.integrationMode === source.integrationMode && system.systemType === source.systemType && system.accessMode === "read_only"
+    );
+    const systemOwnerConfirmed = systemsForSource.some(system => ["owner_confirmed","connected"].includes(system.connectionStatus));
+    const gates = {
+      geographicCoverage:covered,
+      activityApplicable:true,
+      ownerConsent:consentGranted,
+      dataPolicyClasses:missingPolicyClasses.length === 0,
+      sourceConfigured,
+      integrationModeMatches:systemConfigurationMatches,
+      systemDataClasses:systemClassesCovered,
+      ownerConfirmed:systemOwnerConfirmed,
+      sourceUsable:source.status !== "out_of_coverage"
+    };
+    const blockers = [];
+    if (!covered || source.status === "out_of_coverage") blockers.push("SOURCE_OUT_OF_GEOGRAPHIC_COVERAGE");
+    if (!consentGranted) blockers.push("OWNER_CONSENT_REQUIRED");
+    if (missingPolicyClasses.length) blockers.push("DATA_POLICY_CLASSES_NOT_AUTHORIZED");
+    if (!sourceConfigured) blockers.push("SOURCE_NOT_REGISTERED_IN_BASELINE");
+    if (sourceConfigured && !systemConfigurationMatches) blockers.push("SYSTEM_INTEGRATION_MISMATCH");
+    if (sourceConfigured && !systemClassesCovered) blockers.push("SYSTEM_DATA_CLASSES_INCOMPLETE");
+    if (sourceConfigured && !systemOwnerConfirmed) blockers.push("OWNER_CONFIRMATION_REQUIRED");
     let status, nextAction;
     if (!covered || source.status === "out_of_coverage") {
       status = "out_of_coverage";
       nextAction = "No utilizar en esta jurisdicción. No rellenar datos faltantes con esta fuente.";
-    } else if (missingClasses.length) {
+    } else if (missingPolicyClasses.length || (sourceConfigured && !systemClassesCovered)) {
       status = "data_policy_review_required";
-      nextAction = "El propietario debe revisar y autorizar las clases de datos adicionales antes de capturar.";
+      nextAction = "El propietario debe revisar y autorizar las clases de datos requeridas en la política y el sistema.";
     } else if (!consentGranted) {
       status = "owner_consent_required";
       nextAction = "Revisar y aprobar finalidad y alcance de monitoreo; no se realizará conexión.";
     } else if (source.status === "assisted_capture_only") {
       status = "owner_reviewed_capture";
       nextAction = "Consultar el boletín y capturar con mercado, presentación, unidad, origen y fecha.";
-    } else if (activeSystems.length && !degradedSystems) {
+    } else if (activeSystems.length && systemOwnerConfirmed) {
       status = "connected_read_only";
-      nextAction = "Fuente declarada en un sistema de solo lectura; monitorizar calidad y vigencia.";
+      nextAction = "Fuente declarada en un sistema compatible de solo lectura y confirmada por el propietario; monitorizar calidad y vigencia.";
     } else if (systemsForSource.length) {
       status = "owner_confirmation_required";
-      nextAction = "El propietario debe confirmar sistema, referencia de fuente y estado de conexión.";
+      nextAction = "El propietario debe corregir el tipo/modalidad de integración, clases de datos y confirmar la conexión.";
     } else {
       status = source.authMode === "owner_supplied_file" || source.authMode === "owner_supplied_export" ? "owner_file_required"
         : source.authMode === "authenticated_actor" ? "owner_or_operator_capture" : "owner_connection_required";
@@ -97,9 +130,10 @@ export function buildDataAcquisitionPlan(baseline, { catalog = SOURCE_CATALOG } 
     return {
       sourceId:source.sourceId, name:source.name, domain:source.domain, priority:source.priority,
       status, integrationMode:source.integrationMode, systemType:source.systemType,
-      dataClasses:[...source.dataClasses], authorized:status === "connected_read_only",
+      dataClasses:[...source.dataClasses], gates, blockers:unique(blockers),
+      authorized:status === "connected_read_only",
       automaticCollectionEnabled:false, crossTenantSharingEnabled:false, modelTrainingEnabled:false,
-      nextAction, limitations:[...source.limitations], sourceUrl:source.sourceUrl
+      nextAction, limitations:[...source.limitations], excludedFields:[...(source.excludedFields || [])], sourceUrl:source.sourceUrl
     };
   });
   recommendations.sort((a,b) => a.priority-b.priority || a.name.localeCompare(b.name,"es"));
@@ -126,9 +160,15 @@ export function validateAcquisitionEvidenceMetadata(input) {
   const source = SOURCE_CATALOG.find(item => item.sourceId === input.sourceId);
   if (!source) throw Object.assign(new TypeError("La fuente no existe en el catálogo de NODALTRA."), { code:"UNKNOWN_DATA_SOURCE" });
   if (input.sourceUrl != null) {
-    let url;
-    try { url = new URL(input.sourceUrl); } catch { throw Object.assign(new TypeError("sourceUrl debe ser una URL HTTPS válida."), { code:"INVALID_SOURCE_URL" }); }
+    let url, registered;
+    try {
+      url = new URL(input.sourceUrl);
+      if (source.sourceUrl) registered = new URL(source.sourceUrl);
+    } catch { throw Object.assign(new TypeError("sourceUrl debe ser una URL HTTPS válida."), { code:"INVALID_SOURCE_URL" }); }
     if (url.protocol !== "https:") throw Object.assign(new TypeError("Solo se permiten URLs HTTPS en procedencia."), { code:"SOURCE_URL_HTTPS_REQUIRED" });
+    if (!registered || (url.hostname !== registered.hostname && !url.hostname.endsWith("." + registered.hostname))) {
+      throw Object.assign(new TypeError("sourceUrl debe pertenecer al dominio de la fuente registrada."), { code:"SOURCE_URL_HOST_NOT_ALLOWED" });
+    }
   }
   if (input.sourceSha256 != null && !/^[a-f0-9]{64}$/i.test(input.sourceSha256)) {
     throw Object.assign(new TypeError("sourceSha256 debe ser SHA-256 hexadecimal de 64 caracteres."), { code:"INVALID_SOURCE_SHA256" });
