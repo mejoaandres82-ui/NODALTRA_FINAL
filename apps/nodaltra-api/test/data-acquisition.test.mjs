@@ -11,7 +11,7 @@ function baseline(overrides = {}) {
     ownerActorId:ownerId, status:"approved",
     jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
     businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production","livestock_production","wholesale_sale"]},
-    systems:[{systemId:"nodaltra_public_meteorology",systemType:"government_portal",accessMode:"read_only",sourceRefs:["nasa_power_daily","met_norway_locationforecast"],dataClasses:["operational_metric","geospatial_location"],connectionStatus:"connected"}],
+    systems:[{systemId:"nodaltra_public_meteorology",systemType:"government_portal",integrationMode:"public_api_read",accessMode:"read_only",sourceRefs:["nasa_power_daily","met_norway_locationforecast"],dataClasses:["operational_metric","geospatial_location"],connectionStatus:"connected"}],
     pathways:[], monitoringConsent:{status:"granted",purposeCodes:["operational_monitoring"]},
     dataPolicy:{permittedDataClasses:["operational_metric","geospatial_location","inventory_availability","quality_summary","product_specification","commercial_quote","product_catalog"],permittedPurposes:["operational_monitoring"],modelTrainingAllowed:false,crossTenantSharingAllowed:false},
     ...overrides
