@@ -119,10 +119,10 @@ CREATE POLICY nodaltra_agro_cost_coverage_scope
     AND location_id=current_setting('app.location_id',true));
 
 REVOKE ALL PRIVILEGES ON TABLE public.nodaltra_agro_cost_coverage_attestations
-  FROM PUBLIC,anon,authenticated,nodaltra_app;
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_cost_coverage_attestations TO nodaltra_app;
 
-REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_coverage_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_coverage_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_coverage_reject_mutation() FROM PUBLIC,anon,authenticated;
 
 UPDATE public.nodaltra_roles

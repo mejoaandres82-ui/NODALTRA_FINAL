@@ -409,9 +409,17 @@ CREATE POLICY nodaltra_agro_cost_allocations_scope
   );
 
 REVOKE ALL PRIVILEGES ON TABLE public.nodaltra_agro_cost_entries_v2,public.nodaltra_agro_cost_allocations_v2
-  FROM PUBLIC,anon,authenticated,nodaltra_app;
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 GRANT SELECT,INSERT ON TABLE public.nodaltra_agro_cost_entries_v2,public.nodaltra_agro_cost_allocations_v2
   TO nodaltra_app;
+
+
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_entry_insert()
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_allocation_insert()
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_reject_mutation()
+  FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
 COMMENT ON TABLE public.nodaltra_agro_cost_entries_v2 IS
   'Append-only cost source facts; purchase commitments, stock receipts, payments and loss valuations are not production cost entries by themselves.';

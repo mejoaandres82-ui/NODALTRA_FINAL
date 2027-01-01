@@ -1232,7 +1232,7 @@ REVOKE ALL PRIVILEGES ON TABLE
   public.nodaltra_agro_input_lots,
   public.nodaltra_agro_input_movements,
   public.nodaltra_agro_input_lot_status_events
-FROM PUBLIC,anon,authenticated,nodaltra_app;
+FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
 GRANT SELECT,INSERT,UPDATE ON TABLE public.nodaltra_agro_input_items TO nodaltra_app;
 GRANT SELECT,INSERT ON TABLE
@@ -1249,23 +1249,23 @@ BEGIN
 END
 $roles$;
 
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_lot_guard_insert() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_status_guard_insert() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_input_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_receipt_line_inspection_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_line_snapshot_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_header_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_input_item_semantic_guard() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_lot_guard_insert() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_status_guard_insert() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_mutation() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_guard_movement_insert() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_input_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_receipt_line_inspection_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_reject_receipt_source_mutation() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_line_snapshot_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_purchase_header_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_input_item_semantic_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_guard_linked_receipt_mutation() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_purchase_line_guard_after_receipt() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
-REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_input_source() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_verify_input_allocation() FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_guard_input_source() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_cost_verify_input_allocation() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
+REVOKE ALL ON FUNCTION public.nodaltra_agro_supplier_item_guard() FROM PUBLIC,anon,authenticated,service_role,nodaltra_app;
 
 UPDATE public.nodaltra_roles
    SET template_version=6
