@@ -187,6 +187,52 @@ api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
   }
 ));
 
+api.get("/baselines/:baselineId/systems/:systemId/sensor-observations", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const systemId = routeId(context.req.param("systemId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    if (baseline.monitoringConsent?.status !== "granted" || !["approved","monitoring"].includes(baseline.status)) {
+      fail("OWNER_CONSENT_REQUIRED", "El propietario no ha autorizado el monitoreo para este baseline.", 403);
+    }
+    const system = (baseline.systems || []).find(item => item.systemId === systemId);
+    if (!system || !(system.sourceRefs || []).includes("ogc_sensorthings")) {
+      fail("SENSORTHINGS_SYSTEM_NOT_REGISTERED", "El sistema no declara la fuente OGC SensorThings.", 404);
+    }
+    if (system.accessMode !== "read_only" || !["connected","owner_confirmed"].includes(system.connectionStatus) || !(system.dataClasses || []).includes("operational_metric")) {
+      fail("SENSORTHINGS_SYSTEM_NOT_APPROVED", "El sistema debe estar confirmado, ser de solo lectura y tener la clase de datos autorizada.", 403);
+    }
+    const registryRaw = context.env?.SENSORTHINGS_CONNECTIONS_JSON;
+    if (typeof registryRaw !== "string" || !registryRaw.trim()) {
+      fail("SENSORTHINGS_SECRET_REGISTRY_NOT_CONFIGURED", "Falta el registro secreto de conexiones SensorThings.", 503);
+    }
+    let registry;
+    try { registry = JSON.parse(registryRaw); }
+    catch { fail("SENSORTHINGS_SECRET_REGISTRY_INVALID", "El registro secreto SensorThings no contiene JSON válido.", 503); }
+    const connectionKey = authorization.tenantId + ":" + authorization.locationId + ":" + systemId;
+    const connection = registry?.[connectionKey];
+    if (!connection || typeof connection !== "object") {
+      fail("SENSORTHINGS_CONNECTION_NOT_CONFIGURED", "No existe una conexión SensorThings para este tenant, sucursal y sistema.", 503);
+    }
+    try {
+      const result = await fetchSensorThingsObservations({
+        baseUrl:connection.baseUrl, approvedOrigin:connection.approvedOrigin, accessToken:connection.accessToken,
+        startDateTime:context.req.query("start"), endDateTime:context.req.query("end"),
+        limit:context.req.query("limit") == null ? 100 : Number(context.req.query("limit"))
+      });
+      return context.json({
+        ok:true, tenantId:authorization.tenantId, locationId:authorization.locationId,
+        baselineId, baselineVersion:baseline.version, systemId, ...result
+      });
+    } catch (error) {
+      return context.json({ ok:false, error:error.code || "SENSORTHINGS_FAILED", message:error.message || "No fue posible leer SensorThings." }, error.status || 502);
+    }
+  }
+));
 api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
   const result = await client.query(
     "SELECT DISTINCT ON (baseline_id) baseline_json AS baseline" +
