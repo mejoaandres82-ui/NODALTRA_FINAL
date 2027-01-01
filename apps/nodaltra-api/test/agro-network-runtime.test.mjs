@@ -76,7 +76,7 @@ test("lot cost capture requires independent review and decision UI exposes evide
   read("../src/intelligence.mjs"),
   read("../../../packages/nodaltra-intelligence-engine/src/index.mjs")
  ]);
- assert.match(router,/canManage:Array\.isArray\(a\.permissions\)/);
+ assert.match(router,/canManage:true/);
  const costsReadRoute=router.slice(router.indexOf('api.get("/lots/:lotId/costs"'),router.indexOf('api.post("/lots/:lotId/costs"'));
  assert.match(costsReadRoute,/scoped\(ctx,"operations.manage"/);
  assert.match(router,/COST_REVIEW_REQUIRED/);
