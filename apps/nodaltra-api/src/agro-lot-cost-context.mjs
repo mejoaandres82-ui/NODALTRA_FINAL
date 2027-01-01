@@ -211,15 +211,6 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     [tenantId, locationId, lot.productionLotId, lot.productionCycleId || null, lot.productionUnitId || null]
   );
 
-  if (!ledger.schemaAvailable) {
-    return {
-      available: false, schemaVersion: null, costRows: [], parentAllocations: [],
-      coverageAvailable: false, coverage: null, contextMaterial: null,
-      allocationCount: 0, parentAllocationCount: 0,
-      legacyLedgerAvailable: false, legacyReadComplete: false
-    };
-  }
-
   const legacy = await optionalQuery(client,
     "SELECT ce.cost_entry_id::text AS \"costEntryId\",ce.cost_code AS \"costCode\",ce.description," +
     "ce.record_basis AS \"recordBasis\",ce.evidence_status AS \"captureEvidenceStatus\"," +
@@ -257,7 +248,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
       driverUnit: row.driverUnit
     }));
 
-  const coverageResult = await optionalQuery(client,
+  const coverageResult = ledger.schemaAvailable ? await optionalQuery(client,
     "SELECT attestation_id::text AS \"attestationId\",request_sha256 AS \"requestSha256\"," +
     "coverage_status AS \"coverageStatus\",cost_scope AS \"costScope\"," +
     "period_start::text AS \"periodStart\",period_end::text AS \"periodEnd\"," +
@@ -267,16 +258,18 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     "WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 " +
     "ORDER BY created_at DESC,attestation_id DESC LIMIT 1",
     [tenantId, locationId, lot.productionLotId]
-  );
+  ) : { rows: [], schemaAvailable: false };
   const coverage = coverageResult.rows[0] || null;
-  const allocationReadComplete = rows.length < 1000;
+  const allocationReadComplete = !ledger.schemaAvailable || rows.length < 1000;
   const legacyReadComplete = legacyRows.length < 500 && legacy.schemaAvailable;
   const contextMaterial = {
     allocationReadComplete,
+    versionedLedgerAvailable: ledger.schemaAvailable,
     legacyLedgerAvailable: legacy.schemaAvailable,
     legacyReadComplete,
-    version: "nodaltra-agro-lot-cost-context/v2",
-    ledgerSchema: "versioned_v2_plus_legacy_v1",
+    version: ledger.schemaAvailable ? "nodaltra-agro-lot-cost-context/v2" : "nodaltra-agro-lot-cost-context/legacy-v1",
+    ledgerSchema: ledger.schemaAvailable ? "versioned_v2_plus_legacy_v1" : "legacy_v1",
+    versionedLedgerAvailable: ledger.schemaAvailable,
     tenantId, locationId,
     lot: {
       productionLotId: lot.productionLotId,
@@ -305,7 +298,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     coverageSchemaAvailable: coverageResult.schemaAvailable
   };
   return {
-    available: true, schemaVersion: 2,
+    available: ledger.schemaAvailable || legacy.schemaAvailable, schemaVersion: ledger.schemaAvailable ? 2 : legacy.schemaAvailable ? 1 : null,
     truncated: !allocationReadComplete || !legacyReadComplete,
     costRows, parentAllocations, coverageAvailable: coverageResult.schemaAvailable,
     coverage, contextMaterial,
