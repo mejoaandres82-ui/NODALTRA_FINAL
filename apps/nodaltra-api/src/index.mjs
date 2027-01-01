@@ -19,7 +19,7 @@ import { runScheduledWeatherIngestion } from "./weather-ingestion.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
-import { fetchInegiBieIndicator, fetchInegiDenueByActivity, searchCopernicusStac } from "./data-acquisition-integrations.mjs";
+import { fetchInegiBieIndicator, fetchInegiDenueByActivity } from "./data-acquisition-integrations.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
 import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-sync.mjs";
@@ -707,27 +707,6 @@ app.get("/api/agro/inegi/denue", async context => {
 });
 
 // Copernicus STAC: public search metadata only, with bounded farm-scale geometry and time.
-app.get("/api/agro/geospatial/stac-search", async context => {
-  const user = await requireUser(context, context.env || {});
-  const bbox = String(context.req.query("bbox") || "").split(",").map(value => Number(value.trim()));
-  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
-    try {
-      return await searchCopernicusStac({
-        bbox, startDate:context.req.query("start"), endDate:context.req.query("end"),
-        collection:String(context.req.query("collection") || "sentinel-2-l2a"),
-        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit"))
-      });
-    } catch (error) {
-      return { connectorError:error };
-    }
-  });
-  if (result.connectorError) {
-    const error = result.connectorError;
-    return context.json({ ok:false, error:error.code || "COPERNICUS_STAC_FAILED", message:error.message }, error.status || 502);
-  }
-  return context.json({ ok:true, ...result });
-});
-
 const getPool = env => createPgPool(env);
 
 async function assertTenantModule(client, tenantId, moduleCode) {
