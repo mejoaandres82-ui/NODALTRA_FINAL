@@ -85,40 +85,34 @@ jobs:
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Download SIAP municipal closure 2025
+      - name: Download SIAP livestock municipal closure 2025
         if: steps.preflight.outputs.enabled == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/nodaltra-agro"
-          curl --fail --location --retry 3 --retry-delay 2 \
-            --user-agent "NODALTRA-Agro-data-pipeline/1.0" \
-            "https://nube.agricultura.gob.mx/index.php?ANIO=2025&view=E370DEBE-390827E8-72838350-94616860" \
-            --output "$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv"
+          curl --fail --location --retry 3 --retry-delay 2 --user-agent "NODALTRA-Agro-data-pipeline/1.0" "https://nube.agricultura.gob.mx/index.php?ANIO=2025&view=E370DEBE-390827E8-72838350-94616860" --output "$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv"
           test "$(wc -c < "$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv")" -gt 100000
-      - name: Verify schema and data quality before writes
-        if: steps.preflight.outputs.enabled == 'true'
-        working-directory: packages/nodaltra-postgres-command-ledger
-        run: node scripts/import-siap-livestock-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv"
       - name: Download SIAP municipal agricultural closure 2025
         if: steps.preflight.outputs.enabled == 'true'
         run: |
-          curl --fail --location --retry 3 --retry-delay 2 \
-            --user-agent "NODALTRA-Agro-data-pipeline/1.0" \
-            "https://nube.agricultura.gob.mx/index.php?ANIO=2025&view=10AE434F-A2158368-A120BC5A-EDF4AFAA" \
-            --output "$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv"
+          curl --fail --location --retry 3 --retry-delay 2 --user-agent "NODALTRA-Agro-data-pipeline/1.0" "https://nube.agricultura.gob.mx/index.php?ANIO=2025&view=10AE434F-A2158368-A120BC5A-EDF4AFAA" --output "$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv"
           test "$(wc -c < "$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv")" -gt 100000
-      - name: Verify SIAP agricultural schema and data quality before writes
+      - name: Dry-run SIAP livestock CSV before writes
+        if: steps.preflight.outputs.enabled == 'true'
+        working-directory: packages/nodaltra-postgres-command-ledger
+        run: node scripts/import-siap-livestock-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv" --dry-run
+      - name: Dry-run SIAP agricultural CSV before writes
         if: steps.preflight.outputs.enabled == 'true'
         working-directory: packages/nodaltra-postgres-command-ledger
         run: node scripts/import-siap-agricultural-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv" --dry-run
-      - name: Import SIAP agricultural municipal data idempotently
-        if: steps.preflight.outputs.enabled == 'true'
-        working-directory: packages/nodaltra-postgres-command-ledger
-        env:
-          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
-        run: node scripts/import-siap-agricultural-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv" --dry-run
-      - name: Import idempotently and record checksum
+      - name: Import SIAP livestock closure under dedicated ingest role
         if: steps.preflight.outputs.enabled == 'true'
         working-directory: packages/nodaltra-postgres-command-ledger
         env:
           NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
         run: node scripts/import-siap-livestock-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-pecuario-2025.csv"
+      - name: Import SIAP agricultural municipal data under dedicated ingest role
+        if: steps.preflight.outputs.enabled == 'true'
+        working-directory: packages/nodaltra-postgres-command-ledger
+        env:
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
+        run: node scripts/import-siap-agricultural-csv.mjs --file="$RUNNER_TEMP/nodaltra-agro/siap-agricola-municipal-2003-2025.csv"
