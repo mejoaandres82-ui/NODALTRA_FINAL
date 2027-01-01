@@ -191,7 +191,7 @@ AS $$
         AND o.baseline_version=b.version
         AND o.system_id='nodaltra_public_meteorology'
         AND o.observation_json->>'sourceRef'='met_norway_locationforecast'
-        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || site.value->>'siteId')
+        AND o.observation_json->'evidenceRefs' @> jsonb_build_array('weather_site:' || (site.value->>'siteId'))
     ) AS last_met_ingested_at
   FROM current_baselines b
   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(b.baseline_json->'weatherSites','[]'::jsonb)) AS site(value)
