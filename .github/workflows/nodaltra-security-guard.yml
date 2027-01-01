@@ -2,7 +2,7 @@ name: NODALTRA security guard
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/nodaltra-unified-data-acquisition-v1-20270101]
     paths:
       - "apps/**"
       - "packages/**"
