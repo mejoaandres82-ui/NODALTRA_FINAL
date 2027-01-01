@@ -185,6 +185,7 @@ export async function buildAgroLotDecisionContext(input) {
   const costLedgerVisible = economicsInput.costLedgerVisible !== false;
   const ownOffersVisible = economicsInput.ownOffersVisible !== false;
   const costLedgerAvailable = economicsInput.costLedgerAvailable ?? null;
+  const costLedgerFormat = typeof economicsInput.costLedgerFormat === "string" ? economicsInput.costLedgerFormat : "unavailable";
   const marketReferenceAvailable = economicsInput.marketReferenceAvailable !== false;
   const historicalReferenceAvailable = economicsInput.historicalReferenceAvailable !== false;
   const siapHistorical = Array.isArray(economicsInput.siapHistorical) ? economicsInput.siapHistorical : [];

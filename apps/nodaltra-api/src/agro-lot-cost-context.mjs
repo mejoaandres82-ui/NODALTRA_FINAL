@@ -31,9 +31,10 @@ function evidenceReferences(value) {
   }).filter(Boolean).slice(0, 20);
 }
 
-function normalizedEvidenceStatus(status) {
-  if (status === "verified") return "documented";
+function normalizedEvidenceStatus(status, evidence) {
   if (status === "disputed") return "disputed";
+  // Verified rows require a retained typed evidence reference; otherwise remain declared.
+  if (status === "verified" && evidenceReferences(evidence).length > 0) return "documented";
   // "documented" without a separate reviewer remains declared to the decision engine.
   return "declared";
 }
@@ -41,7 +42,7 @@ function normalizedEvidenceStatus(status) {
 function toDirectCost(row) {
   const amountMinor = String(row.netAllocatedMinor ?? "0");
   if (!/^(?:0|[1-9][0-9]*)$/.test(amountMinor) || BigInt(amountMinor) <= 0n) return null;
-  const evidenceStatus = normalizedEvidenceStatus(row.captureEvidenceStatus);
+  const evidenceStatus = normalizedEvidenceStatus(row.captureEvidenceStatus, row.evidence);
   return {
     costId: row.costEntryId,
     costCode: row.costCode,
