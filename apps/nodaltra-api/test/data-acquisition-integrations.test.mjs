@@ -78,6 +78,11 @@ test("DENUE sanitizer rejects malformed identifiers and suppresses exact coordin
   const output = sanitizeInegiDenueEstablishment({ Id: "1", Longitud: "-100.258991", Latitud: "20.601234" });
   assert.equal(output.longitudeApprox, -100.26);
   assert.equal(output.latitudeApprox, 20.6);
+  const missingCoordinates = sanitizeInegiDenueEstablishment({
+    Id: "2", Longitud: null, Latitud: ""
+  });
+  assert.equal(missingCoordinates.longitudeApprox, null);
+  assert.equal(missingCoordinates.latitudeApprox, null);
   assert.equal("telephone" in output, false);
 });
 

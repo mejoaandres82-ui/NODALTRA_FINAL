@@ -115,7 +115,9 @@ export function getInegiDenueAllowedActivityCodes(raw) {
 }
 export function sanitizeInegiDenueEstablishment(record, { stateCode, municipalityCode } = {}) {
   if (!record || typeof record !== "object") return null;
-  const longitude = Number(record.Longitud), latitude = Number(record.Latitud);
+  const parseCoordinate = value =>
+    value == null || String(value).trim() === "" ? null : Number(value);
+  const longitude = parseCoordinate(record.Longitud), latitude = parseCoordinate(record.Latitud);
   const id = String(record.Id || "").trim();
   if (!/^\d{1,18}$/.test(id)) return null;
   const roundApprox = value => Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
