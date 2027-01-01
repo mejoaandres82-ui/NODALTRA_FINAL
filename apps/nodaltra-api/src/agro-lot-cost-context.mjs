@@ -269,7 +269,6 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     legacyReadComplete,
     version: ledger.schemaAvailable ? "nodaltra-agro-lot-cost-context/v2" : "nodaltra-agro-lot-cost-context/legacy-v1",
     ledgerSchema: ledger.schemaAvailable ? "versioned_v2_plus_legacy_v1" : "legacy_v1",
-    versionedLedgerAvailable: ledger.schemaAvailable,
     tenantId, locationId,
     lot: {
       productionLotId: lot.productionLotId,
@@ -302,6 +301,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     truncated: !allocationReadComplete || !legacyReadComplete,
     costRows, parentAllocations, coverageAvailable: coverageResult.schemaAvailable,
     coverage, contextMaterial,
+    versionedLedgerAvailable: ledger.schemaAvailable,
     allocationCount: rows.length + legacyRows.length,
     parentAllocationCount: parentAllocations.length,
     legacyLedgerAvailable: legacy.schemaAvailable,

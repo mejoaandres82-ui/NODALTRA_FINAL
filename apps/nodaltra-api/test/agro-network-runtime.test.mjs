@@ -71,10 +71,11 @@ test("the authenticated Agro interface connects cycle planning, lot linkage, ord
 });
 
 test("lot cost capture requires independent review and decision UI exposes evidence gates",async()=>{
- const [router,client,intelligence,engine]=await Promise.all([
+ const [router,client,intelligence,engine,costContext]=await Promise.all([
   read("../src/agro-network.mjs"),read("../src/client.mjs"),
   read("../src/intelligence.mjs"),
-  read("../../../packages/nodaltra-intelligence-engine/src/index.mjs")
+  read("../../../packages/nodaltra-intelligence-engine/src/index.mjs"),
+   read("../src/agro-lot-cost-context.mjs")
  ]);
  assert.match(router,/canManage:true/);
  const costsReadRoute=router.slice(router.indexOf('api.get("/lots/:lotId/costs"'),router.indexOf('api.post("/lots/:lotId/costs"'));
@@ -95,7 +96,7 @@ test("lot cost capture requires independent review and decision UI exposes evide
  assert.match(intelligence,/const ownOfferResult = ownOffersVisible \? await client\.query/);
  assert.match(intelligence,/costLedgerAvailable/);
  assert.match(intelligence,/marketReferenceAvailable/);
- assert.match(intelligence,/FROM public\.nodaltra_agro_cost_entries/);
+ assert.match(costContext,/FROM public\.nodaltra_agro_cost_entries/);
  assert.match(engine,/cost_ledger_permission_required/);
  assert.match(engine,/cost_ledger_migration_pending/);
  assert.match(engine,/market_reference_migration_pending/);

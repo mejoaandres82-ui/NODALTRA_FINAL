@@ -594,7 +594,6 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(v2Entry.allocationCount,2);
  assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
- assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
  assert.equal(first.economicDetail.lotCostContext.legacyReadComplete,true);
  assert.equal(first.economicDetail.parentCostAllocations.length,1);
  assert.equal(first.economicDetail.lotCostContext.status,"incomplete");
