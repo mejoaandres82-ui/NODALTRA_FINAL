@@ -142,3 +142,14 @@ La consulta muestra origen, presentación/calidad disponible, fecha, fuente y et
 - Asignación automática de costos padre mediante proxies o promedios no observados.
 - Deducciones por línea de liquidación B2B, cálculo netback final, CFDI/SAT, contabilidad certificada o política NIF/IFRS.
 - Conversión FX, conversión dimensional o datos faltantes inferidos.
+
+## 11. Prorrateo auditable por volumen original y huella económica
+
+- La ruta `POST /costs/:costEntryId/prorate-cycle` distribuye un costo real todavía no asignado entre los lotes con producción original positiva del ciclo seleccionado.
+- La ponderación utiliza `quantity_produced` y la misma unidad física para todos los lotes. No utiliza `quantity_available`, reservas, ventas ni `quantity_lost`; las mermas no alteran la participación histórica del lote en el reparto del costo.
+- El reparto usa enteros de unidades menores, método del mayor resto y desempate determinista por ID de lote. La suma asignada es exactamente igual al costo fuente, sin perder ni crear centavos.
+- La operación es transaccional e idempotente. Rechaza costos estimados/presupuestados/pronosticados, fuentes revertidas, ciclos con menos de dos lotes y costos que ya tengan asignaciones. No modifica eventos existentes.
+- Cada asignación registra el driver `harvested_quantity`, la cantidad producida original y su unidad.
+- Cada lectura económica expone `economicContextVersion` y `economicContextSha256`. La huella incorpora cobertura, hashes de las fuentes de costo y asignaciones/reversiones, volumen del lote, costos parentales, cobros brutos conciliados, referencia de mercado, bloqueos y escenario.
+- Las ventas solo exponen `grossCashCollectedPerDeliveredUnit` después de entrega total y conciliación del cobro. `netbackPerDeliveredUnit` permanece `null` mientras no haya deducciones conciliadas por línea.
+- La huella económica debe ser incorporada por el agente consumidor a su snapshot integral para invalidar una decisión previa ante cambios de costo. No reemplaza el hash integral ni autoriza acciones.
