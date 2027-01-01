@@ -1,7 +1,10 @@
 /**
- * Tenant/location-scoped adapter for the append-only Agro cost ledger v1.
- * Reads only allocations attached to the selected lot and its cycle/unit.
- * Raw evidence references stay server-side; hashes and typed facts flow to Phase II.
+ * Tenant/location-scoped adapter for the reconciled Agro cost ledgers.
+ *
+ * The 051 ledger from the data-acquisition stack remains the legacy, lot-bound
+ * record. The V2 append-only source/allocation ledger lives in explicitly
+ * versioned *_v2 relations so the migration never changes the legacy table.
+ * Both generations participate in the same Phase II economic fingerprint.
  */
 async function optionalQuery(client, sql, params) {
   try {
@@ -22,9 +25,10 @@ function evidenceReferences(value) {
   }
   if (!Array.isArray(items)) return [];
   return items.map(item => {
+    if (typeof item === "string" && item.trim()) return item.trim().slice(0, 240);
     if (!item || typeof item !== "object") return null;
     return typeof item.reference === "string" && item.reference.trim()
-      ? item.reference.trim()
+      ? item.reference.trim().slice(0, 240)
       : typeof item.sha256 === "string" && item.sha256.trim()
         ? "sha256:" + item.sha256.trim()
         : null;
@@ -33,9 +37,7 @@ function evidenceReferences(value) {
 
 function normalizedEvidenceStatus(status, evidence) {
   if (status === "disputed") return "disputed";
-  // Verified rows require a retained typed evidence reference; otherwise remain declared.
   if (status === "verified" && evidenceReferences(evidence).length > 0) return "documented";
-  // "documented" without a separate reviewer remains declared to the decision engine.
   return "declared";
 }
 
@@ -63,7 +65,7 @@ function toDirectCostGroup(rows) {
     amountMinor: netAllocatedMinor.toString(),
     currencyCode: first.currency,
     occurredOn: first.occurredOn,
-    sourceRef: "agro-cost-ledger:" + first.costEntryId,
+    sourceRef: "agro-cost-ledger-v2:" + first.costEntryId,
     evidenceRefs: evidenceStatus === "documented" ? evidenceReferences(evidence) : []
   };
 }
@@ -77,6 +79,35 @@ function aggregateDirectCosts(rows) {
     groups.set(row.costEntryId, list);
   }
   return [...groups.values()].map(toDirectCostGroup).filter(Boolean);
+}
+
+function toLegacyCost(row) {
+  const reviewEvidence = evidenceReferences(row.reviewEvidenceRefs);
+  const captureEvidence = evidenceReferences(row.evidenceRefs);
+  const evidenceStatus = row.captureEvidenceStatus === "disputed" || row.reviewStatus === "rejected"
+    ? "disputed"
+    : row.reviewStatus === "verified" && reviewEvidence.length > 0
+      ? "documented" : "declared";
+  const amountMinor = String(row.amountMinor ?? "0");
+  if (!/^[1-9][0-9]*$/.test(amountMinor)) return null;
+  return {
+    costId: row.costEntryId,
+    costCode: row.costCode,
+    description: row.description,
+    recordBasis: row.recordBasis,
+    evidenceStatus,
+    reviewStatus: row.reviewStatus || "pending_review",
+    allocationStatus: row.allocationStatus,
+    allocationMethod: row.allocationMethod,
+    allocationNote: row.allocationNote,
+    allocationCount: 1,
+    amountMinor,
+    currencyCode: row.currency,
+    occurredOn: row.occurredOn,
+    sourceRef: "agro-cost-legacy:" + row.costEntryId,
+    evidenceRefs: evidenceStatus === "documented" ? reviewEvidence : [],
+    captureEvidenceRefs: captureEvidence
+  };
 }
 
 function fingerprintRow(row) {
@@ -109,6 +140,29 @@ function fingerprintRow(row) {
   };
 }
 
+function fingerprintLegacyCost(row) {
+  return {
+    costEntryId: row.costEntryId,
+    costCode: row.costCode,
+    description: row.description,
+    recordBasis: row.recordBasis,
+    captureEvidenceStatus: row.captureEvidenceStatus,
+    allocationStatus: row.allocationStatus,
+    allocationMethod: row.allocationMethod,
+    allocationNote: row.allocationNote,
+    amountMinor: row.amountMinor,
+    currency: row.currency,
+    occurredOn: row.occurredOn,
+    sourceRef: row.sourceRef,
+    evidenceRefs: row.evidenceRefs || [],
+    reviewStatus: row.reviewStatus || null,
+    reviewEvidenceRefs: row.reviewEvidenceRefs || [],
+    reviewedAt: row.reviewedAt || null,
+    capturedBy: row.capturedBy || null,
+    reviewedBy: row.reviewedBy || null
+  };
+}
+
 export async function readAgroLotAppendOnlyCostContext(client, {
   tenantId, locationId, lot
 } = {}) {
@@ -135,17 +189,17 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     "COALESCE(ar.reversed_minor,0)::text AS \"reversedAllocationMinor\"," +
     "GREATEST(a.allocated_amount_minor-COALESCE(ar.reversed_minor,0),0)::text AS \"netAllocatedMinor\"," +
     "COALESCE(er.reversed_minor,0)::text AS \"reversedSourceMinor\" " +
-    "FROM public.nodaltra_agro_cost_allocations a " +
-    "JOIN public.nodaltra_agro_cost_entries ce ON ce.tenant_id=a.tenant_id AND ce.location_id=a.location_id AND ce.cost_entry_id=a.cost_entry_id " +
+    "FROM public.nodaltra_agro_cost_allocations_v2 a " +
+    "JOIN public.nodaltra_agro_cost_entries_v2 ce ON ce.tenant_id=a.tenant_id AND ce.location_id=a.location_id AND ce.cost_entry_id=a.cost_entry_id " +
     "LEFT JOIN LATERAL (" +
     " SELECT COALESCE(sum(x.allocated_amount_minor),0)::bigint AS reversed_minor " +
-    " FROM public.nodaltra_agro_cost_allocations x " +
+    " FROM public.nodaltra_agro_cost_allocations_v2 x " +
     " WHERE x.tenant_id=a.tenant_id AND x.location_id=a.location_id " +
     " AND x.reversal_of_allocation_id=a.allocation_id AND x.allocation_type='reversal'" +
     ") ar ON true " +
     "LEFT JOIN LATERAL (" +
     " SELECT COALESCE(sum(r.amount_minor),0)::bigint AS reversed_minor " +
-    " FROM public.nodaltra_agro_cost_entries r " +
+    " FROM public.nodaltra_agro_cost_entries_v2 r " +
     " WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id " +
     " AND r.reversal_of_entry_id=ce.cost_entry_id AND r.entry_type='reversal'" +
     ") er ON true " +
@@ -161,12 +215,35 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     return {
       available: false, schemaVersion: null, costRows: [], parentAllocations: [],
       coverageAvailable: false, coverage: null, contextMaterial: null,
-      allocationCount: 0, parentAllocationCount: 0
+      allocationCount: 0, parentAllocationCount: 0,
+      legacyLedgerAvailable: false, legacyReadComplete: false
     };
   }
 
+  const legacy = await optionalQuery(client,
+    "SELECT ce.cost_entry_id::text AS \"costEntryId\",ce.cost_code AS \"costCode\",ce.description," +
+    "ce.record_basis AS \"recordBasis\",ce.evidence_status AS \"captureEvidenceStatus\"," +
+    "ce.allocation_status AS \"allocationStatus\",ce.allocation_method AS \"allocationMethod\"," +
+    "ce.allocation_note AS \"allocationNote\",ce.amount_minor::text AS \"amountMinor\",ce.currency," +
+    "ce.occurred_on::text AS \"occurredOn\",ce.source_ref AS \"sourceRef\",ce.evidence_refs AS \"evidenceRefs\"," +
+    "ce.created_by::text AS \"capturedBy\",review.review_status AS \"reviewStatus\"," +
+    "review.evidence_refs AS \"reviewEvidenceRefs\",review.reviewed_at AS \"reviewedAt\"," +
+    "review.reviewed_by::text AS \"reviewedBy\" " +
+    "FROM public.nodaltra_agro_cost_entries ce " +
+    "LEFT JOIN LATERAL (" +
+    " SELECT review_status,evidence_refs,reviewed_at,reviewed_by FROM public.nodaltra_agro_cost_reviews r " +
+    " WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id " +
+    " AND r.cost_entry_id=ce.cost_entry_id ORDER BY reviewed_at DESC,cost_review_id DESC LIMIT 1" +
+    ") review ON true " +
+    "WHERE ce.tenant_id=$1 AND ce.location_id=$2 AND ce.production_lot_id=$3 " +
+    "ORDER BY ce.occurred_on,ce.created_at,ce.cost_entry_id LIMIT 500",
+    [tenantId, locationId, lot.productionLotId]
+  );
+
   const rows = ledger.rows;
-  const costRows = aggregateDirectCosts(rows);
+  const legacyRows = legacy.rows;
+  const legacyCosts = legacyRows.map(toLegacyCost).filter(Boolean);
+  const costRows = [...legacyCosts, ...aggregateDirectCosts(rows)];
   const parentAllocations = rows
     .filter(row => row.targetType !== "production_lot" && BigInt(String(row.netAllocatedMinor || "0")) > 0n)
     .map(row => ({
@@ -192,10 +269,12 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     [tenantId, locationId, lot.productionLotId]
   );
   const coverage = coverageResult.rows[0] || null;
+  const allocationReadComplete = rows.length < 1000 && legacyRows.length < 500 && legacy.schemaAvailable;
   const contextMaterial = {
-    allocationReadComplete: rows.length < 1000,
-    version: "nodaltra-agro-lot-cost-context/v1",
-    ledgerSchema: "append_only_v1",
+    allocationReadComplete,
+    legacyLedgerAvailable: legacy.schemaAvailable,
+    version: "nodaltra-agro-lot-cost-context/v2",
+    ledgerSchema: "versioned_v2_plus_legacy_v1",
     tenantId, locationId,
     lot: {
       productionLotId: lot.productionLotId,
@@ -210,6 +289,7 @@ export async function readAgroLotAppendOnlyCostContext(client, {
       harvestOn: lot.harvestOn ?? null
     },
     allocations: rows.map(fingerprintRow),
+    legacyCosts: legacyRows.map(fingerprintLegacyCost),
     coverage: coverage ? {
       attestationId: coverage.attestationId,
       requestSha256: coverage.requestSha256,
@@ -223,9 +303,13 @@ export async function readAgroLotAppendOnlyCostContext(client, {
     coverageSchemaAvailable: coverageResult.schemaAvailable
   };
   return {
-    available: rows.length < 1000, schemaVersion: 1, truncated: rows.length >= 1000,
+    available: true, schemaVersion: 2,
+    truncated: !allocationReadComplete,
     costRows, parentAllocations, coverageAvailable: coverageResult.schemaAvailable,
-    coverage, contextMaterial, allocationCount: rows.length,
-    parentAllocationCount: parentAllocations.length
+    coverage, contextMaterial,
+    allocationCount: rows.length + legacyRows.length,
+    parentAllocationCount: parentAllocations.length,
+    legacyLedgerAvailable: legacy.schemaAvailable,
+    legacyReadComplete: legacyRows.length < 500 && legacy.schemaAvailable
   };
 }
