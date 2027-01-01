@@ -185,18 +185,21 @@ export async function resolveAgroLotDecisionContext(client, {
       costCode:row.costCode,description:row.description,occurredOn:row.occurredOn,reviewStatus};
   });
   const costLedgerAvailable = costLedgerVisible ? costResult.schemaAvailable !== false : null;
-  const costLedgerFormat = appendOnlyCostContext?.available ? "append_only_v1" : costLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
+  const costLedgerFormat = appendOnlyCostContext?.available ? "versioned_v2_plus_legacy_v1" : costLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
   const parentCostAllocations = appendOnlyCostContext?.parentAllocations || [];
   const costCoverage = appendOnlyCostContext?.coverage || null;
   const costCoverageAvailable = appendOnlyCostContext?.available ? appendOnlyCostContext.coverageAvailable : false;
   const lotCostContext = {
-    version: appendOnlyCostContext?.available ? "nodaltra-agro-lot-cost-context/v1" : "nodaltra-agro-lot-cost-context/legacy-v1",
+    version: appendOnlyCostContext?.available ? "nodaltra-agro-lot-cost-context/v2" : "nodaltra-agro-lot-cost-context/legacy-v1",
     status: !costLedgerVisible ? "not_readable" : !costLedgerAvailable ? "unavailable" : !appendOnlyCostContext?.available ? "legacy_schema" :
-      costCoverage?.coverageStatus === "complete" && costCoverage?.costScope === "full_economic" && parentCostAllocations.length === 0 ? "complete" : "incomplete",
+      costCoverage?.coverageStatus === "complete" && costCoverage?.costScope === "full_economic" && parentCostAllocations.length === 0 && appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false && appendOnlyCostContext?.legacyReadComplete === true ? "complete" : "incomplete",
     schema: costLedgerFormat,
     coverageStatus: costCoverage?.coverageStatus || "missing",
     costScope: costCoverage?.costScope || null,
     coverageAvailable: costCoverageAvailable,
+    legacyLedgerAvailable: appendOnlyCostContext?.legacyLedgerAvailable === true,
+    legacyReadComplete: appendOnlyCostContext?.legacyReadComplete === true,
+    allocationReadComplete: appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false,
     allocationCount: appendOnlyCostContext?.allocationCount ?? costRows.length,
     parentAllocationCount: parentCostAllocations.length,
     parentCostAllocations,
