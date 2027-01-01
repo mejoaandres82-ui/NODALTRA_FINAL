@@ -37,3 +37,7 @@ Tests cover:
 - incomplete coverage, excluded cost codes, out-of-period costs and parent allocations blocking net recommendations;
 - mixed currencies blocking without implicit FX;
 - agro.economics.read without operations.manage not exposing seller-offer administration.
+
+## CI regression contract
+
+API source-inspection tests assert that `agro.economics.read` controls private cost reads independently of `operations.manage`; seller-offer visibility remains controlled by `operations.manage`.
