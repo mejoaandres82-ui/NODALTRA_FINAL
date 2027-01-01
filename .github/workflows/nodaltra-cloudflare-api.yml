@@ -2,7 +2,7 @@ name: NODALTRA Cloudflare Edge API
 
 on:
   pull_request:
-    branches: [feat/nodaltra-authenticated-command-ingress, main, feat/nodaltra-trust-first-monitoring-agents-v1-20261230, feat/nodaltra-trust-first-monitoring-agents-v1-20261231, feat/nodaltra-operating-system-persistence-v1-20261231, feat/nodaltra-agent-grant-runtime-v1-20261231, feat/nodaltra-specialized-agent-registry-v1-20261231, feat/nodaltra-crop-livestock-pathways-v1-20261231]
+    branches: [feat/nodaltra-authenticated-command-ingress, main, feat/nodaltra-trust-first-monitoring-agents-v1-20261230, feat/nodaltra-trust-first-monitoring-agents-v1-20261231, feat/nodaltra-operating-system-persistence-v1-20261231, feat/nodaltra-agent-grant-runtime-v1-20261231, feat/nodaltra-specialized-agent-registry-v1-20261231, feat/nodaltra-crop-livestock-pathways-v1-20261231, feat/nodaltra-agro-cost-decision-context-v1-20270101, feat/nodaltra-unified-data-acquisition-v1-20270101]
     paths:
       - "apps/nodaltra-api/**"
       - "packages/nodaltra-postgres-command-ledger/**"
