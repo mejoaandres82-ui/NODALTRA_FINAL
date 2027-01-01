@@ -378,6 +378,9 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
       if (sql.includes("FROM nodaltra_agro_traceability_events")) {
         return { rows: [{ count: 2, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }] };
       }
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations a")) {
+        const error=new Error("relation nodaltra_agro_cost_allocations does not exist");error.code="42P01";throw error;
+      }
       if (sql.includes("FROM public.nodaltra_agro_cost_entries")) {
         return { rows: [{
           costEntryId:"cost-verified-001",costCode:"fertilizer",description:"Fertilizante",
@@ -428,15 +431,16 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
     permissions: ["operations.read","operations.manage"], lotId: LOT
   });
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 10);
   assert.equal(calls[0].params[0], TENANT);
   for (const call of calls.slice(1,6)) {
     assert.equal(call.params[0], TENANT);
     assert.equal(call.params[1], LOCATION);
   }
-  assert.deepEqual(calls[6].params,["MX-QRO","Maíz blanco","crop","kg","MXN"]);
-  assert.deepEqual(calls[7].params,["MX-QRO","Maíz blanco","MXN"]);
-  assert.deepEqual(calls[8].params,["MX-QRO","22-014","Maíz blanco"]);
+  assert.deepEqual(calls[6].params,[TENANT,LOCATION,LOT]);
+  assert.deepEqual(calls[7].params,["MX-QRO","Maíz blanco","crop","kg","MXN"]);
+  assert.deepEqual(calls[8].params,["MX-QRO","Maíz blanco","MXN"]);
+  assert.deepEqual(calls[9].params,["MX-QRO","22-014","Maíz blanco"]);
   assert.equal(result.economicDetail.costLedgerVisible,true);
   assert.equal(result.economicDetail.costLedgerAvailable,true);
   assert.equal(result.economicDetail.ownOffersVisible,true);
@@ -459,7 +463,7 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
   assert.ok(readOnlyResult.context.economicAssessment.missingInputs.includes("cost_ledger_permission_required"));
   const migrationPending = await resolveAgroLotDecisionContext({
     async query(sql,params) {
-      if (sql.includes("FROM public.nodaltra_agro_cost_entries") || sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations a") || sql.includes("FROM public.nodaltra_agro_cost_entries") || sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
         const error=new Error("relation does not exist");error.code="42P01";throw error;
       }
       if (sql.includes("FROM public.nodaltra_agro_ref_market_quotes")) {
