@@ -525,7 +525,7 @@ export async function buildAgroLotDecisionContext(input) {
       })),
       missingInputs:missingEconomicInputs,
       assumptions:[
-        "El precio indicativo del lote no equivale a una oferta de compra.",
+        "El precio indicativo no se trata como oferta de compra.",
         "SNIIM aporta referencias mayoristas fechadas; no demuestra una compra ni el precio pagado al productor.",
         "SIAP aporta producción y precio medio rural histórico por municipio y año.",
         "Los costos capturados requieren revisión independiente con evidencia documental.",
