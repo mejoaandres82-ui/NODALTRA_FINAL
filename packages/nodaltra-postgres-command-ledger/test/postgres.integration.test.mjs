@@ -49,7 +49,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.deepEqual(agroPrivileges.rows[0], {
       anon_read: true, anon_insert: false, anon_truncate: false,
       authenticated_update: false, service_delete: false,
-      app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false,\n      app_crop_read: true, app_crop_insert: false, app_crop_update: false,\n      ingest_crop_insert: true, ingest_crop_update: true, ingest_crop_delete: false
+      app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false,
+      app_crop_read: true, app_crop_insert: false, app_crop_update: false,
+      ingest_crop_insert: true, ingest_crop_update: true, ingest_crop_delete: false
     });
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
