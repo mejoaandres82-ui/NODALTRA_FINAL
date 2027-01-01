@@ -139,6 +139,7 @@ test("dry-run validates the source batch and produces a digest without requiring
   assert.equal(result.seriesRequested, 1);
   assert.equal(result.observationsReceived, 3);
   assert.equal(result.rowsToWrite, 2);
+  assert.equal(result.rowsSkipped, 1);
   assert.deepEqual(result.periods, ["2024", "2025"]);
   assert.equal(result.credentialsExposed, false);
   assert.equal(JSON.stringify(result).includes("test-bie-private-token"), false);

@@ -75,7 +75,7 @@ export function validateInegiBieSeriesConfig(input) {
     }
     const observationStatusMap = {};
     for (const [sourceCode, targetStatus] of Object.entries(rawStatusMap)) {
-      if (!sourceCode || sourceCode.length > 12 || !OBSERVATION_STATUSES.has(targetStatus)) {
+      if (!/^[A-Za-z0-9_.-]{1,12}$/.test(sourceCode) || !OBSERVATION_STATUSES.has(targetStatus)) {
         throw failure("INVALID_BIE_OBSERVATION_STATUS_MAP", "Cada código OBS_STATUS debe mapearse explícitamente a official, preliminary o estimate.");
       }
       observationStatusMap[sourceCode] = targetStatus;
@@ -324,11 +324,13 @@ export async function importInegiBieSeries({
   const rows = fetched.flatMap(item => mapFetchedSeries(item, sourceSha256));
   if (!rows.length) throw failure("INEGI_BIE_NO_NUMERIC_OBSERVATIONS", "Ninguna serie autorizada devolvió observaciones numéricas; no se escribió nada.");
   const years = [...new Set(rows.map(row => row.period_end.slice(0, 4)))].sort();
+  const observationsReceived = fetched.reduce((sum, item) => sum + item.observations.length, 0);
+  const rowsSkipped = observationsReceived - rows.length;
   const preview = {
     sourceCode: INEGI_BIE_SOURCE_CODE, sourceSha256, sourceBytes,
     seriesRequested: config.length, seriesReturned: fetched.length,
-    observationsReceived: fetched.reduce((sum, item) => sum + item.observations.length, 0),
-    rowsToWrite: rows.length, periods: years,
+    observationsReceived,
+    rowsToWrite: rows.length, rowsSkipped, periods: years,
     credentialsExposed: false, rawResponsesStored: false
   };
   if (dryRun) return { dryRun: true, ...preview };
@@ -354,7 +356,7 @@ export async function importInegiBieSeries({
       "ON CONFLICT (source_code,source_sha256) DO UPDATE SET status='running',rows_seen=EXCLUDED.rows_seen," +
       "rows_loaded=0,rows_rejected=0,started_at=now(),completed_at=NULL,error_summary='',metadata=EXCLUDED.metadata " +
       "RETURNING run_id",
-      [INEGI_BIE_SOURCE_CODE, referenceYear, sourceSha256, sourceBytes, rows.length, JSON.stringify({
+      [INEGI_BIE_SOURCE_CODE, referenceYear, sourceSha256, sourceBytes, observationsReceived, JSON.stringify({
         seriesCodes: config.map(item => item.indicatorCode),
         indicatorIds: config.map(item => item.indicatorId),
         periods: years,
@@ -371,8 +373,8 @@ export async function importInegiBieSeries({
       throw error;
     }
     await client.query(
-      "UPDATE public.nodaltra_agro_ref_ingestion_runs SET status='succeeded',rows_loaded=$2,rows_rejected=0,completed_at=now(),error_summary='' WHERE run_id=$1",
-      [runId, rows.length]
+      "UPDATE public.nodaltra_agro_ref_ingestion_runs SET status='succeeded',rows_loaded=$2,rows_rejected=$3,completed_at=now(),error_summary='' WHERE run_id=$1",
+      [runId, rows.length, rowsSkipped]
     );
     return { ...preview, runId };
   } catch (error) {
