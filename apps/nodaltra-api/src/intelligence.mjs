@@ -6,6 +6,7 @@ import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { buildAgroLotDecisionContext } from "../../../packages/nodaltra-intelligence-engine/src/index.mjs";
+import { readAgroLotAppendOnlyCostContext } from "./agro-lot-cost-context.mjs";
 
 const api = new Hono();
 const poolFor = env => createPgPool(env);
@@ -114,17 +115,25 @@ export async function resolveAgroLotDecisionContext(client, {
   );
 
 
-  const costLedgerVisible = Array.isArray(permissions) && permissions.includes("operations.manage");
-  const costResult = costLedgerVisible ? await queryOptionalAgroEvidence(client,
-    "SELECT ce.cost_entry_id::text AS \"costEntryId\",ce.cost_code AS \"costCode\",ce.description,ce.record_basis AS \"recordBasis\"," +
-    "ce.evidence_status AS \"captureEvidenceStatus\",ce.allocation_status AS \"allocationStatus\",ce.allocation_method AS \"allocationMethod\",ce.allocation_note AS \"allocationNote\"," +
-    "ce.amount_minor::text AS \"amountMinor\",ce.currency,ce.occurred_on::text AS \"occurredOn\",ce.source_ref AS \"sourceRef\",ce.evidence_refs AS \"evidenceRefs\"," +
-    "review.review_status AS \"reviewStatus\",review.evidence_refs AS \"reviewEvidenceRefs\",review.reviewed_at AS \"reviewedAt\" " +
-    "FROM public.nodaltra_agro_cost_entries ce LEFT JOIN LATERAL (SELECT review_status,evidence_refs,reviewed_at FROM public.nodaltra_agro_cost_reviews r " +
-    "WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id AND r.cost_entry_id=ce.cost_entry_id ORDER BY reviewed_at DESC,cost_review_id DESC LIMIT 1) review ON true " +
-    "WHERE ce.tenant_id=$1 AND ce.location_id=$2 AND ce.production_lot_id=$3 ORDER BY ce.occurred_on DESC,ce.created_at DESC LIMIT 500",
-    [tenantId,locationId,lot.productionLotId]
-  ) : { rows: [] };
+  const permissionSet = new Set(Array.isArray(permissions) ? permissions : []);
+  const costLedgerVisible = permissionSet.has("agro.economics.read") || permissionSet.has("operations.manage");
+  const appendOnlyCostContext = costLedgerVisible
+    ? await readAgroLotAppendOnlyCostContext(client, { tenantId, locationId, lot })
+    : null;
+  const costResult = !costLedgerVisible
+    ? { rows: [], schemaAvailable: null }
+    : appendOnlyCostContext?.available
+      ? { rows: appendOnlyCostContext.costRows, schemaAvailable: true }
+      : await queryOptionalAgroEvidence(client,
+        "SELECT ce.cost_entry_id::text AS \"costEntryId\",ce.cost_code AS \"costCode\",ce.description,ce.record_basis AS \"recordBasis\"," +
+        "ce.evidence_status AS \"captureEvidenceStatus\",ce.allocation_status AS \"allocationStatus\",ce.allocation_method AS \"allocationMethod\",ce.allocation_note AS \"allocationNote\"," +
+        "ce.amount_minor::text AS \"amountMinor\",ce.currency,ce.occurred_on::text AS \"occurredOn\",ce.source_ref AS \"sourceRef\",ce.evidence_refs AS \"evidenceRefs\"," +
+        "review.review_status AS \"reviewStatus\",review.evidence_refs AS \"reviewEvidenceRefs\",review.reviewed_at AS \"reviewedAt\" " +
+        "FROM public.nodaltra_agro_cost_entries ce LEFT JOIN LATERAL (SELECT review_status,evidence_refs,reviewed_at FROM public.nodaltra_agro_cost_reviews r " +
+        "WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id AND r.cost_entry_id=ce.cost_entry_id ORDER BY reviewed_at DESC,cost_review_id DESC LIMIT 1) review ON true " +
+        "WHERE ce.tenant_id=$1 AND ce.location_id=$2 AND ce.production_lot_id=$3 ORDER BY ce.occurred_on DESC,ce.created_at DESC LIMIT 500",
+        [tenantId,locationId,lot.productionLotId]
+      );
   const ownOffersVisible = Array.isArray(permissions) && permissions.includes("operations.manage");
   const ownOfferResult = ownOffersVisible ? await client.query(
     "SELECT supply_offer_id::text AS \"supplyOfferId\",status,quantity_available::text AS \"quantityAvailable\",quantity_unit AS \"quantityUnit\"," +
@@ -163,7 +172,7 @@ export async function resolveAgroLotDecisionContext(client, {
         [lot.stateCode,lot.municipalityCode,lot.productName]
       )
     : { rows: [], schemaAvailable: null };
-  const costRows=(costResult.rows||[]).map(row=>{
+  const costRows=appendOnlyCostContext?.available ? (costResult.rows||[]) : (costResult.rows||[]).map(row=>{
     const reviewStatus=row.reviewStatus||"pending_review";
     const references=[...(row.evidenceRefs||[]),...(row.reviewEvidenceRefs||[])];
     const evidenceStatus=reviewStatus==="rejected"
@@ -176,6 +185,30 @@ export async function resolveAgroLotDecisionContext(client, {
       costCode:row.costCode,description:row.description,occurredOn:row.occurredOn,reviewStatus};
   });
   const costLedgerAvailable = costLedgerVisible ? costResult.schemaAvailable !== false : null;
+  const costLedgerFormat = appendOnlyCostContext?.available ? "append_only_v1" : costLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
+  const parentCostAllocations = appendOnlyCostContext?.parentAllocations || [];
+  const costCoverage = appendOnlyCostContext?.coverage || null;
+  const costCoverageAvailable = appendOnlyCostContext?.available ? appendOnlyCostContext.coverageAvailable : false;
+  const lotCostContext = {
+    version: appendOnlyCostContext?.available ? "nodaltra-agro-lot-cost-context/v1" : "nodaltra-agro-lot-cost-context/legacy-v1",
+    status: !costLedgerVisible ? "not_readable" : !costLedgerAvailable ? "unavailable" : !appendOnlyCostContext?.available ? "legacy_schema" :
+      costCoverage?.coverageStatus === "complete" && costCoverage?.costScope === "full_economic" && parentCostAllocations.length === 0 ? "complete" : "incomplete",
+    schema: costLedgerFormat,
+    coverageStatus: costCoverage?.coverageStatus || "missing",
+    costScope: costCoverage?.costScope || null,
+    coverageAvailable: costCoverageAvailable,
+    allocationCount: appendOnlyCostContext?.allocationCount ?? costRows.length,
+    parentAllocationCount: parentCostAllocations.length,
+    parentCostAllocations,
+    material: !costLedgerVisible ? null : appendOnlyCostContext?.contextMaterial || {
+      version: "nodaltra-agro-lot-cost-context/legacy-v1",tenantId,locationId,
+      lot: {productionLotId:lot.productionLotId,productionCycleId:lot.productionCycleId||null,productionUnitId:lot.productionUnitId||null,
+        quantityProduced:lot.quantityProduced??null,quantityAvailable:lot.quantityAvailable??null,quantityLost:lot.quantityLost??null,quantityUnit:lot.quantityUnit??null,currency:lot.currency??null},
+      costRows: costRows.map(row=>({costId:row.costId,costCode:row.costCode,recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,
+        reviewStatus:row.reviewStatus,allocationStatus:row.allocationStatus,amountMinor:row.amountMinor,currencyCode:row.currencyCode,occurredOn:row.occurredOn,sourceRef:row.sourceRef})),
+      costCoverageStatus: "unavailable"
+    }
+  };
   const marketReferenceAvailable = marketResult.schemaAvailable !== false;
   const historicalReferenceAvailable = siapResult.schemaAvailable !== false;
   const retrievedAt=new Date().toISOString();
@@ -207,7 +240,7 @@ export async function resolveAgroLotDecisionContext(client, {
     lot,
     quality: qualityResult.rows?.[0] || { count: 0 },
     traceability: traceabilityResult.rows?.[0] || { count: 0 },
-    economics: { costLedgerVisible, costLedgerAvailable, ownOffersVisible, marketReferenceAvailable, historicalReferenceAvailable, productionCosts: costRows, ownOffers, marketQuotes, publicDemandSignals:publicDemandResult.rows||[], siapHistorical: siapResult.rows||[], retrievedAt }
+    economics: { costLedgerVisible, costLedgerAvailable, costLedgerFormat, lotCostContext, costCoverageAvailable, costCoverage, parentCostAllocations, ownOffersVisible, marketReferenceAvailable, historicalReferenceAvailable, productionCosts: costRows, ownOffers, marketQuotes, publicDemandSignals:publicDemandResult.rows||[], siapHistorical: siapResult.rows||[], retrievedAt }
   });
 }
 
