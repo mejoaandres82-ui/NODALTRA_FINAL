@@ -179,6 +179,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await ingestClient.query("SET LOCAL ROLE nodaltra_agro_ingest");
       await ingestClient.query("INSERT INTO nodaltra_agro_ref_ingestion_runs(source_code,reference_year,source_sha256,source_bytes,status) VALUES ('SIAP_PECUARIO_MUNI',2025,repeat('a',64),1000,'running')");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_ingestion_runs")).rows[0].count), 1);
+      await ingestClient.query("INSERT INTO nodaltra_agro_ref_crop_production(source_code,agricultural_year,geography_code,geography_label,state_code,municipality_code,municipality_label,crop_code,crop_name,production_unit,cycle_code,cycle_name,modality_code,modality_name,production_volume,record_key,source_sha256,source_url) VALUES ('SIAP_AGRICOLA_MUNI',2025,'MX-QRO','Querétaro','MX-QRO','22-014','El Marqués','001','Maíz grano','Toneladas','pv','Primavera-Verano','temporal','Temporal',5500,repeat('b',64),repeat('c',64),'https://nube.agricultura.gob.mx/datosAbiertos/Agricola.php')");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1);
+      await ingestClient.query("SET LOCAL ROLE nodaltra_app");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1, "application role can read imported public crop reference data");
       await ingestClient.query("ROLLBACK");
     } catch (error) {
       try { await ingestClient.query("ROLLBACK"); } catch {}

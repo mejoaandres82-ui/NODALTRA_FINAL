@@ -236,6 +236,7 @@ export async function importSiapAgriculturalFile({
   const client = await pool.connect();
   let runId = null;
   try {
+    await client.query("SET ROLE nodaltra_agro_ingest");
     const prior = await client.query("SELECT run_id,status FROM public.nodaltra_agro_ref_ingestion_runs WHERE source_code=$1 AND source_sha256=$2 LIMIT 1",[SIAP_AGRICULTURAL_SOURCE_CODE,sourceSha256]);
     if (prior.rows[0]?.status === "succeeded") return {skipped:true,reason:"El mismo SHA-256 ya se importó correctamente.",sourceSha256,runId:prior.rows[0].run_id};
     const referenceYear = Math.max(...parsed.years);
