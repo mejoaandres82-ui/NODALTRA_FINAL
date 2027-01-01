@@ -378,7 +378,7 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
       if (sql.includes("FROM nodaltra_agro_traceability_events")) {
         return { rows: [{ count: 2, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }] };
       }
-      if (sql.includes("FROM public.nodaltra_agro_cost_allocations a")) {
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")) {
         const error=new Error("relation nodaltra_agro_cost_allocations does not exist");error.code="42P01";throw error;
       }
       if (sql.includes("FROM public.nodaltra_agro_cost_entries")) {
@@ -463,7 +463,7 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
   assert.ok(readOnlyResult.context.economicAssessment.missingInputs.includes("cost_ledger_permission_required"));
   const migrationPending = await resolveAgroLotDecisionContext({
     async query(sql,params) {
-      if (sql.includes("FROM public.nodaltra_agro_cost_allocations a") || sql.includes("FROM public.nodaltra_agro_cost_entries") || sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a") || sql.includes("FROM public.nodaltra_agro_cost_entries") || sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
         const error=new Error("relation does not exist");error.code="42P01";throw error;
       }
       if (sql.includes("FROM public.nodaltra_agro_ref_market_quotes")) {
@@ -543,6 +543,10 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
    allocatedAmountMinor:"125000",allocationMethod:"direct",driverValue:null,driverUnit:null,allocationPeriodStart:null,allocationPeriodEnd:null,
    reversedAllocationMinor:"0",netAllocatedMinor:"125000",reversedSourceMinor:"0"};
   const direct2={...direct,allocationId:"77777777-7777-4777-8777-777777777777",allocationSha256:"8".repeat(64),allocatedAmountMinor:"25000",netAllocatedMinor:"25000"};
+  const legacyCost={costEntryId:"66666666-6666-4666-8666-666666666666",costCode:"labor",description:"Jornal de cosecha",recordBasis:"actual",
+   captureEvidenceStatus:"declared",allocationStatus:"direct",allocationMethod:"direct_invoice",allocationNote:null,amountMinor:"8000",currency:"MXN",
+   occurredOn:"2026-06-14",sourceRef:"invoice:QRO-LEGACY-001",evidenceRefs:["invoice:QRO-LEGACY-001"],capturedBy:ACTOR,
+   reviewStatus:"verified",reviewEvidenceRefs:["review:QRO-LEGACY-001"],reviewedAt:"2026-06-16T12:00:00.000Z",reviewedBy:"11111111-1111-4111-8111-111111111111"};
   const parent={...direct,costEntryId:"33333333-3333-4333-8333-333333333333",entrySha256:"4".repeat(64),
    allocationId:"44444444-4444-4444-8444-444444444444",allocationSha256:"5".repeat(64),targetType:"production_unit",
    targetId:"ffffffff-ffff-4fff-8fff-ffffffffffff",allocatedAmountMinor:"20000",allocationMethod:"productive_area",
@@ -555,7 +559,7 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
     attributes:{presentation:"grain_bulk",qualityGrade:"grade_2"},productionUnitName:"Unidad productiva norte"}]};
    if(sql.includes("FROM nodaltra_agro_quality_checks"))return {rows:[{count:1,latestStatus:"passed",latestCheckedAt:"2026-06-30T10:00:00.000Z"}]};
    if(sql.includes("FROM nodaltra_agro_traceability_events"))return {rows:[{count:2,latestEventType:"stored",latestOccurredAt:"2026-06-30T11:00:00.000Z",latestEventHash:"ab".repeat(32)}]};
-   if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")){
+   if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")){
     assert.match(sql,/WHERE a\.tenant_id=\$1 AND a\.location_id=\$2/);
     assert.deepEqual(params,[TENANT,LOCATION,LOT,null,"ffffffff-ffff-4fff-8fff-ffffffffffff"]);
     return {rows:includeParent?[direct,direct2,parent]:[direct,direct2]};
@@ -569,7 +573,10 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
    if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rows:[],schemaAvailable:true};
    if(sql.includes("FROM public.nodaltra_agro_ref_crop_production"))return {rows:[],schemaAvailable:true};
    if(sql.includes("FROM public.nodaltra_agro_supply_offers"))throw new Error("agro.economics.read must not expose seller offer administration");
-   if(sql.includes("FROM public.nodaltra_agro_cost_entries ce"))throw new Error("v1 append-only data must not fall back to the legacy reader");
+   if(sql.includes("FROM public.nodaltra_agro_cost_entries ce")){
+    assert.deepEqual(params,[TENANT,LOCATION,LOT]);
+    return {rows:[{...legacyCost,amountMinor:legacyAmount}]};
+   }
    throw new Error("Unexpected SQL in append-only cost context test");
   }};
  };
@@ -578,9 +585,15 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(first.economicDetail.costLedgerVisible,true);
  assert.equal(first.economicDetail.ownOffersVisible,false);
  assert.equal(first.economicDetail.costLedgerAvailable,true);
- assert.equal(first.economicDetail.costEntries.length,1);
- assert.equal(first.economicDetail.costEntries[0].amountMinor,"150000");
- assert.equal(first.economicDetail.costEntries[0].allocationCount,2);
+ assert.equal(first.economicDetail.costEntries.length,2);
+ const legacyEntry=first.economicDetail.costEntries.find(row=>row.description==="Jornal de cosecha");
+ const v2Entry=first.economicDetail.costEntries.find(row=>row.costId==="11111111-1111-4111-8111-111111111111");
+ assert.equal(legacyEntry.amountMinor,"8000");
+ assert.equal(legacyEntry.evidenceStatus,"documented");
+ assert.equal(v2Entry.amountMinor,"150000");
+ assert.equal(v2Entry.allocationCount,2);
+ assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.legacyReadComplete,true);
  assert.equal(first.economicDetail.parentCostAllocations.length,1);
  assert.equal(first.economicDetail.lotCostContext.status,"incomplete");
  assert.match(first.economicDetail.lotCostContext.sha256,/^[a-f0-9]{64}$/);
@@ -589,10 +602,12 @@ test("el resolver integra ledger append-only, coverage y costos parentales al co
  assert.equal(first.decisionGate.canRecommend,false);
  assert.equal(firstClient.calls.some(call=>call.sql.includes("nodaltra_agro_cost_coverage_attestations")),true);
  const second=await resolveAgroLotDecisionContext(makeClient("b".repeat(64),false),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions:["operations.read","agro.economics.read"],lotId:LOT});
+ const third=await resolveAgroLotDecisionContext(makeClient("b".repeat(64),false,"9000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions:["operations.read","agro.economics.read"],lotId:LOT});
  assert.equal(second.economicDetail.lotCostContext.status,"complete");
  assert.equal(second.economicDetail.parentCostAllocations.length,0);
  assert.notEqual(first.snapshotHash,second.snapshotHash);
  assert.notEqual(first.economicDetail.lotCostContext.sha256,second.economicDetail.lotCostContext.sha256);
+ assert.notEqual(second.snapshotHash,third.snapshotHash,"a legacy amount change also invalidates the full V2 snapshot");
 });
 
 test("el ledger legado invalida el snapshot aunque la cobertura v2 aún no exista",async()=>{
@@ -604,7 +619,7 @@ test("el ledger legado invalida el snapshot aunque la cobertura v2 aún no exist
     attributes:{presentation:"grain_bulk",qualityGrade:"grade_2"},productionUnitName:"Unidad productiva norte"}]};
    if(sql.includes("FROM nodaltra_agro_quality_checks"))return {rows:[{count:0}]};
    if(sql.includes("FROM nodaltra_agro_traceability_events"))return {rows:[{count:0}]};
-   if(sql.includes("FROM public.nodaltra_agro_cost_allocations a")){const error=new Error("relation missing");error.code="42P01";throw error;}
+   if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")){const error=new Error("relation missing");error.code="42P01";throw error;}
    if(sql.includes("FROM public.nodaltra_agro_cost_entries ce")){
     assert.deepEqual(params,[TENANT,LOCATION,LOT]);
     return {rows:[{costEntryId:"cost-legacy-001",costCode:"fertilizer",description:"Fertilizante",recordBasis:"actual",
