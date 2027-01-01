@@ -87,6 +87,7 @@ export function buildDataAcquisitionPlan(baseline, { catalog = SOURCE_CATALOG } 
       if (status === "out_of_coverage") blockers.push("SOURCE_OUT_OF_GEOGRAPHIC_COVERAGE");
       if (status === "platform_reference_pending") blockers.push("PLATFORM_INGESTION_NOT_VERIFIED");
       if (status === "platform_capture_required") blockers.push("HUMAN_REVIEWED_CAPTURE_REQUIRED");
+      if (status === "platform_capture_required") blockers.push("HUMAN_REVIEWED_CAPTURE_REQUIRED");
       if (status === "platform_connection_required") blockers.push("PLATFORM_CREDENTIAL_REQUIRED");
       return {
         sourceId:source.sourceId, sourceCode:source.sourceCode || null, sourceScope:source.sourceScope,
