@@ -2,7 +2,7 @@ name: NODALTRA security guard
 
 on:
   pull_request:
-    branches: [main, feat/nodaltra-unified-data-acquisition-v1-20270101, feat/nodaltra-migration-chain-reconciliation-v1-20270101]
+    branches: [main, feat/nodaltra-unified-data-acquisition-v1-20270101, feat/nodaltra-agro-cost-decision-context-v1-20270101]
     paths:
       - "apps/**"
       - "packages/**"
