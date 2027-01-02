@@ -1,6 +1,6 @@
 /**
  * Immutable, versioned default role templates for newly bootstrapped tenants.
- * Existing roles are changed only by a separately reviewed database migration.
+ * Assigned-read roles receive access only to records linked to their membership.
  */
 export const ROLE_TEMPLATE_VERSION = 3;
 
@@ -11,7 +11,9 @@ const OWNER_PERMISSIONS = Object.freeze([
   "operating_system.baseline.read", "operating_system.baseline.manage",
   "operating_system.monitoring.read", "operating_system.monitoring.write",
   "operating_system.outcome.review", "agent.grant.read", "agent.grant.manage",
-  "agent.grant.approve", "agent.grant.revoke", "agent.grant.execute"
+  "agent.grant.approve", "agent.grant.revoke", "agent.grant.execute",
+  "security.assignments.manage", "security.audit.read",
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read"
 ]);
 
 const MANAGER_PERMISSIONS = Object.freeze([
@@ -20,16 +22,20 @@ const MANAGER_PERMISSIONS = Object.freeze([
   "finance.read", "finance.manage", "b2b.read", "b2b.manage",
   "operating_system.baseline.read", "operating_system.monitoring.read",
   "operating_system.monitoring.write", "agent.grant.read", "agent.grant.approve",
-  "agent.grant.execute"
+  "agent.grant.execute", "security.assignments.manage", "security.audit.read",
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read"
 ]);
 
 export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "owner", name: "Propietario", permissions: OWNER_PERMISSIONS }),
   Object.freeze({ code: "manager", name: "Gerente", permissions: MANAGER_PERMISSIONS }),
-  Object.freeze({ code: "operator", name: "Operador", permissions: Object.freeze([
-    "operations.read", "operations.manage"
-  ]) }),
-  Object.freeze({ code: "viewer", name: "Solo lectura", permissions: Object.freeze([
-    "operations.read"
-  ]) })
+  Object.freeze({ code: "operator", name: "Operador", permissions: Object.freeze(["operations.read", "operations.manage"]) }),
+  Object.freeze({ code: "viewer", name: "Solo lectura", permissions: Object.freeze(["operations.read"]) }),
+  Object.freeze({ code: "procurement_clerk", name: "Auxiliar de compras", permissions: Object.freeze(["procurement.assigned.read"]) }),
+  Object.freeze({ code: "logistics_dispatcher", name: "Coordinador de logística", permissions: Object.freeze(["logistics.assigned.read"]) }),
+  Object.freeze({ code: "carrier_driver", name: "Conductor", permissions: Object.freeze(["logistics.assigned.read"]) }),
+  Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) })
 ]);
