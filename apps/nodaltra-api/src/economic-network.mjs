@@ -76,15 +76,20 @@ async function authorized(context, permission, moduleCode, handler) {
     throw new AuthorizationError("SCOPE_REQUIRED", "Selecciona una organización y sucursal antes de continuar.", 400);
   }
   return withTransaction(poolFor(env), async client => {
+    const alternatives = Array.isArray(permission) ? permission : [permission];
     const auth = await authorizeScope(client, {
       userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
-    }, permission);
+    }, Array.isArray(permission) ? null : permission);
+    const grantedPermission = alternatives.find(code => auth.permissions.includes(code));
+    if (!grantedPermission) {
+      throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para consultar este recurso.", 403);
+    }
     const profile = await client.query(
       "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
       [auth.tenantId]
     );
     assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
-    return handler(client, auth, user);
+    return handler(client, { ...auth, grantedPermission }, user);
   });
 }
 function requireArray(value, name, min = 1, max = 100) {
@@ -153,12 +158,14 @@ api.post("/suppliers/:supplierId/items", async context => {
 });
 
 api.get("/purchase-orders", async context => {
-  const orders = await authorized(context, "procurement.read", "procurement", async (client, auth) => {
+  const orders = await authorized(context, ["procurement.read", "procurement.assigned.read"], "procurement", async (client, auth) => {
+    const assignedOnly = auth.grantedPermission === "procurement.assigned.read";
     const result = await client.query(
       "SELECT p.purchase_order_id AS \"purchaseOrderId\",p.order_number AS \"orderNumber\",p.supplier_id AS \"supplierId\",s.display_name AS \"supplierName\",p.status,p.currency,p.subtotal_minor AS \"subtotalMinor\",p.tax_minor AS \"taxMinor\",p.total_minor AS \"totalMinor\",p.expected_at AS \"expectedAt\",p.created_at AS \"createdAt\",p.updated_at AS \"updatedAt\" " +
       "FROM nodaltra_purchase_orders p JOIN nodaltra_supplier_accounts s ON s.tenant_id=p.tenant_id AND s.location_id=p.location_id AND s.supplier_id=p.supplier_id " +
-      "WHERE p.tenant_id=$1 AND p.location_id=$2 ORDER BY p.created_at DESC LIMIT 200",
-      [auth.tenantId,auth.locationId]
+      "WHERE p.tenant_id=$1 AND p.location_id=$2 AND ($3::boolean=false OR EXISTS (SELECT 1 FROM public.nodaltra_purchase_order_assignments a WHERE a.tenant_id=p.tenant_id AND a.location_id=p.location_id AND a.purchase_order_id=p.purchase_order_id AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))) " +
+      "ORDER BY p.created_at DESC LIMIT 200",
+      [auth.tenantId,auth.locationId,assignedOnly,auth.membershipId]
     );
     return result.rows;
   });
@@ -167,11 +174,12 @@ api.get("/purchase-orders", async context => {
 
 
 api.get("/purchase-orders/:purchaseOrderId", async context => {
-  const purchaseOrder = await authorized(context, "procurement.read", "procurement", async (client, auth) => {
+  const purchaseOrder = await authorized(context, ["procurement.read", "procurement.assigned.read"], "procurement", async (client, auth) => {
     const id = validUuid(context.req.param("purchaseOrderId"), "purchaseOrder");
+    const assignedOnly = auth.grantedPermission === "procurement.assigned.read";
     const header = await client.query(
-      "SELECT purchase_order_id AS \"purchaseOrderId\",order_number AS \"orderNumber\",supplier_id AS \"supplierId\",status,currency,subtotal_minor AS \"subtotalMinor\",tax_minor AS \"taxMinor\",total_minor AS \"totalMinor\",expected_at AS \"expectedAt\",notes,created_at AS \"createdAt\",submitted_at AS \"submittedAt\",approved_at AS \"approvedAt\",ordered_at AS \"orderedAt\" FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3",
-      [auth.tenantId, auth.locationId, id]
+      "SELECT p.purchase_order_id AS \"purchaseOrderId\",p.order_number AS \"orderNumber\",p.supplier_id AS \"supplierId\",p.status,p.currency,p.subtotal_minor AS \"subtotalMinor\",p.tax_minor AS \"taxMinor\",p.total_minor AS \"totalMinor\",p.expected_at AS \"expectedAt\",p.notes,p.created_at AS \"createdAt\",p.submitted_at AS \"submittedAt\",p.approved_at AS \"approvedAt\",p.ordered_at AS \"orderedAt\" FROM nodaltra_purchase_orders p WHERE p.tenant_id=$1 AND p.location_id=$2 AND p.purchase_order_id=$3 AND ($4::boolean=false OR EXISTS (SELECT 1 FROM public.nodaltra_purchase_order_assignments a WHERE a.tenant_id=p.tenant_id AND a.location_id=p.location_id AND a.purchase_order_id=p.purchase_order_id AND a.membership_id=$5 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now())))",
+      [auth.tenantId, auth.locationId, id, assignedOnly, auth.membershipId]
     );
     if (!header.rowCount) inputError("PURCHASE_ORDER_NOT_FOUND", "La orden de compra no existe.", 404);
     const lines = await client.query(
@@ -398,10 +406,11 @@ api.post("/carriers", async context => {
 });
 
 api.get("/routes",async context=>{
-  const routes=await authorized(context,"logistics.read","logistics_dispatch",async(client,auth)=>{
+  const routes=await authorized(context,["logistics.read","logistics.assigned.read"],"logistics_dispatch",async(client,auth)=>{
+    const assignedOnly=auth.grantedPermission==="logistics.assigned.read";
     const result=await client.query(
-      "SELECT r.route_id AS \"routeId\",r.route_code AS \"routeCode\",r.status,r.carrier_id AS \"carrierId\",c.name AS \"carrierName\",r.planned_start AS \"plannedStart\",r.actual_start AS \"actualStart\",r.actual_end AS \"actualEnd\",r.driver_name AS \"driverName\",r.vehicle_reference AS \"vehicleReference\",count(s.stop_id)::int AS \"stopCount\" FROM nodaltra_logistics_routes r LEFT JOIN nodaltra_carriers c ON c.tenant_id=r.tenant_id AND c.location_id=r.location_id AND c.carrier_id=r.carrier_id LEFT JOIN nodaltra_route_stops s ON s.tenant_id=r.tenant_id AND s.location_id=r.location_id AND s.route_id=r.route_id WHERE r.tenant_id=$1 AND r.location_id=$2 GROUP BY r.route_id,c.name ORDER BY r.created_at DESC LIMIT 200",
-      [auth.tenantId,auth.locationId]
+      "SELECT r.route_id AS \"routeId\",r.route_code AS \"routeCode\",r.status,r.carrier_id AS \"carrierId\",c.name AS \"carrierName\",r.planned_start AS \"plannedStart\",r.actual_start AS \"actualStart\",r.actual_end AS \"actualEnd\",r.driver_name AS \"driverName\",r.vehicle_reference AS \"vehicleReference\",count(s.stop_id)::int AS \"stopCount\" FROM nodaltra_logistics_routes r LEFT JOIN nodaltra_carriers c ON c.tenant_id=r.tenant_id AND c.location_id=r.location_id AND c.carrier_id=r.carrier_id LEFT JOIN nodaltra_route_stops s ON s.tenant_id=r.tenant_id AND s.location_id=r.location_id AND s.route_id=r.route_id WHERE r.tenant_id=$1 AND r.location_id=$2 AND ($3::boolean=false OR EXISTS (SELECT 1 FROM public.nodaltra_route_assignments a WHERE a.tenant_id=r.tenant_id AND a.location_id=r.location_id AND a.route_id=r.route_id AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))) GROUP BY r.route_id,c.name ORDER BY r.created_at DESC LIMIT 200",
+      [auth.tenantId,auth.locationId,assignedOnly,auth.membershipId]
     );return result.rows;
   });return context.json({routes});
 });
@@ -419,10 +428,18 @@ api.post("/routes",async context=>{
 
 
 api.get("/routes/:routeId/stops", async context => {
-  const stops = await authorized(context, "logistics.read", "logistics_dispatch", async (client, auth) => {
+  const stops = await authorized(context, ["logistics.read", "logistics.assigned.read"], "logistics_dispatch", async (client, auth) => {
+    const routeId = validUuid(context.req.param("routeId"), "route");
+    if (auth.grantedPermission === "logistics.assigned.read") {
+      const assignment = await client.query(
+        "SELECT 1 FROM public.nodaltra_route_assignments WHERE tenant_id=$1 AND location_id=$2 AND route_id=$3 AND membership_id=$4 AND status='active' AND starts_at<=now() AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",
+        [auth.tenantId, auth.locationId, routeId, auth.membershipId]
+      );
+      if (!assignment.rowCount) inputError("ROUTE_NOT_FOUND", "La ruta no existe o no está asignada a tu cuenta.", 404);
+    }
     const result = await client.query(
       "SELECT stop_id AS \"stopId\",sequence,shipment_id AS \"shipmentId\",stop_type AS \"stopType\",address_snapshot AS address,contact_name AS \"contactName\",contact_phone AS \"contactPhone\",planned_arrival AS \"plannedArrival\",actual_arrival AS \"actualArrival\",completed_at AS \"completedAt\",status,notes FROM nodaltra_route_stops WHERE tenant_id=$1 AND location_id=$2 AND route_id=$3 ORDER BY sequence",
-      [auth.tenantId, auth.locationId, validUuid(context.req.param("routeId"), "route")]
+      [auth.tenantId, auth.locationId, routeId]
     );
     return result.rows;
   });
@@ -508,10 +525,11 @@ api.post("/routes/:routeId/stops/:stopId/status", async context => {
 });
 
 api.get("/shipments",async context=>{
-  const shipments=await authorized(context,"logistics.read","logistics_dispatch",async(client,auth)=>{
+  const shipments=await authorized(context,["logistics.read","logistics.assigned.read"],"logistics_dispatch",async(client,auth)=>{
+    const assignedOnly=auth.grantedPermission==="logistics.assigned.read";
     const result=await client.query(
-      "SELECT s.shipment_id AS \"shipmentId\",s.source_type AS \"sourceType\",s.source_id AS \"sourceId\",s.direction,s.status,s.carrier_id AS \"carrierId\",c.name AS \"carrierName\",s.tracking_number AS \"trackingNumber\",s.recipient_name AS \"recipientName\",s.address_snapshot AS address,s.expected_delivery_at AS \"expectedDeliveryAt\",s.created_at AS \"createdAt\" FROM nodaltra_shipments s LEFT JOIN nodaltra_carriers c ON c.tenant_id=s.tenant_id AND c.location_id=s.location_id AND c.carrier_id=s.carrier_id WHERE s.tenant_id=$1 AND s.location_id=$2 ORDER BY s.created_at DESC LIMIT 200",
-      [auth.tenantId,auth.locationId]
+      "SELECT s.shipment_id AS \"shipmentId\",s.source_type AS \"sourceType\",s.source_id AS \"sourceId\",s.direction,s.status,s.carrier_id AS \"carrierId\",c.name AS \"carrierName\",s.tracking_number AS \"trackingNumber\",s.recipient_name AS \"recipientName\",s.address_snapshot AS address,s.expected_delivery_at AS \"expectedDeliveryAt\",s.created_at AS \"createdAt\" FROM nodaltra_shipments s LEFT JOIN nodaltra_carriers c ON c.tenant_id=s.tenant_id AND c.location_id=s.location_id AND c.carrier_id=s.carrier_id WHERE s.tenant_id=$1 AND s.location_id=$2 AND ($3::boolean=false OR EXISTS (SELECT 1 FROM public.nodaltra_shipment_assignments a WHERE a.tenant_id=s.tenant_id AND a.location_id=s.location_id AND a.shipment_id=s.shipment_id AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now()))) ORDER BY s.created_at DESC LIMIT 200",
+      [auth.tenantId,auth.locationId,assignedOnly,auth.membershipId]
     );return result.rows;
   });return context.json({shipments});
 });
