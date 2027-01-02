@@ -8,7 +8,7 @@ test("scores product, destination, price, quantity and delivery transparently",(
   {product_category:"crop",product_code:"tomato",product_name:"Tomate",quantity_unit:"kg",currency:"MXN",quantity_available:"250",minimum_quantity:"20",price_minor:1000,state_code:"MX-QRO",municipality_code:"22-014",delivery_from:"2026-12-23"}
  );
  assert.equal(result.score,100);
- assert.deepEqual(result.breakdown,{product:40,region:25,price:15,quantity:10,delivery:10});
+ assert.deepEqual(result.breakdown,{product:35,region:20,price:15,quantity:10,delivery:10,quality:0});
 });
 test("rejects mismatched product, unit or currency",()=>{
  const result=scoreAgroOffer(

@@ -43,7 +43,7 @@ const routeStatus = status => ({
   in_progress: "En curso", completed: "Completada", cancelled: "Cancelada"
 }[status] || status);
 
-export function renderProcurementView({ suppliers = [], orders = [], selectedOrder = null, canManage = false, canCreateOrder = canManage, canSubmitOrder = canManage, canApproveOrder = canManage, canIssueOrder = canManage, canCancelOrder = canManage, canReceiveOrder = canManage, canManageSuppliers = canManage }) {
+export function renderProcurementView({ suppliers = [], orders = [], selectedOrder = null, canManage = false, canCreateOrder = canManage, canSubmitOrder = canManage, canApproveOrder = canManage, canIssueOrder = canManage, canCancelOrder = canManage, canReceiveOrder = canManage, canReceiveAgroInputs = false, canManageSuppliers = canManage }) {
   const supplierRows = suppliers.map(supplier =>
     '<article class="ops-row"><div><strong>' + esc(supplier.displayName) + '</strong>' +
     '<small>' + esc(supplier.legalName || "Proveedor") + ' · ' + esc(supplier.email || supplier.phone || "Sin contacto") +
@@ -78,20 +78,31 @@ export function renderProcurementView({ suppliers = [], orders = [], selectedOrd
     '<td>' + esc(line.quantityReceived) + ' ' + esc(line.purchaseUnit) + '</td>' +
     '<td>' + moneyLabel(line.lineTotalMinor, selectedOrder.currency) + '</td></tr>'
   ).join("");
-  const receiveForm = selectedOrder && canReceiveOrder && ["ordered", "partially_received"].includes(selectedOrder.status)
+  const agroOnlyOrder = orderLines.length>0 && orderLines.every(line => Boolean(line.agroInputItemId) && !line.inventoryIngredientId);
+  const mayReceiveSelectedOrder = canReceiveOrder || (canReceiveAgroInputs && agroOnlyOrder);
+  const receiveForm = selectedOrder && mayReceiveSelectedOrder && ["ordered", "partially_received"].includes(selectedOrder.status)
     ? '<form id="purchase-order-receive-form" class="device-form ops-form" data-po-id="' + esc(selectedOrder.purchaseOrderId) + '">' +
       '<span class="eyebrow">RECEPCIÓN FÍSICA</span><h3>Registrar cantidades recibidas</h3>' +
       orderLines.map(line => {
         const remaining = Math.max(0, Number(line.quantityOrdered) - Number(line.quantityReceived));
+        const agroFields = line.agroInputItemId
+          ? '<section class="ops-agro-receipt"><strong>Inventario Agro · ' + esc(line.agroInputItemName || line.name) + '</strong><small>La recepción generará un lote trazable; los registros aceptados pueden quedar disponibles o en cuarentena.</small>' +
+            '<div class="form-grid"><label>Lote del proveedor' + (line.requiresSupplierBatch ? ' · obligatorio' : '') + '<input name="supplierLotCode" maxlength="120" ' + (line.requiresSupplierBatch ? 'required' : '') + ' placeholder="Folio impreso en el empaque"></label>' +
+            '<label>Fecha de fabricación<input name="manufacturedOn" type="date"></label>' +
+            '<label>Caducidad' + (line.expiryRequired ? ' · obligatoria' : '') + '<input name="expiresOn" type="date" ' + (line.expiryRequired ? 'required' : '') + '></label>' +
+            '<label>Área de almacenamiento<input name="storageArea" maxlength="120" placeholder="Bodega, cámara, silo…"></label>' +
+            '<label>Inspección inicial<select name="inspectionStatus"><option value="quarantined" selected>Cuarentena · liberar tras inspección</option><option value="accepted">Aceptada · disponible</option></select></label>' +
+            '<label>Certificado / análisis<input name="certificateReference" maxlength="180" placeholder="Folio de certificado o análisis"></label></div></section>'
+          : '';
         return '<div class="ops-receipt-line"><strong>' + esc(line.name) + '</strong><small>Pendiente: ' + esc(remaining) + ' ' + esc(line.purchaseUnit) + '</small>' +
           '<input type="hidden" name="purchaseOrderLineId" value="' + esc(line.lineId) + '">' +
           '<div class="form-grid"><label>Aceptada<input name="acceptedQuantity" inputmode="decimal" value="' + esc(remaining) + '" required></label>' +
           '<label>Rechazada<input name="rejectedQuantity" inputmode="decimal" value="0" required></label>' +
-          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div></div>';
+          '<label>Motivo de rechazo<input name="rejectionReason" maxlength="500" placeholder="Opcional"></label></div>' + agroFields + '</div>';
       }).join("") +
       '<label>Referencia / remisión<input name="reference" maxlength="120" placeholder="Folio de entrega o remisión"></label>' +
       '<button class="button primary" type="submit">Confirmar recepción →</button>' +
-      '<p class="muted">La recepción queda en el ledger; únicamente las cantidades aceptadas se contabilizan en inventario cuando la línea está vinculada a un insumo.</p></form>'
+      '<p class="muted">Las líneas Agro generan lote, kardex de recepción y valor de adquisición en la misma transacción. Las líneas con rechazo parcial se ponen en cuarentena; los lotes vencidos o bloqueados nunca son consumibles.</p></form>'
     : "";
   const selectedMarkup = selectedOrder
     ? '<section class="panel ops-panel"><header><div><span class="eyebrow">ORDEN ' + esc(selectedOrder.orderNumber) +
