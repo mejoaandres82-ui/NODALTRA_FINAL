@@ -408,10 +408,11 @@ api.post("/purchase-orders/:purchaseOrderId/receive", async context => {
       return { ...prior.rows[0],replayed:true };
     }
     const po=await client.query(
-      "SELECT status FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 FOR UPDATE",
-      [auth.tenantId,auth.locationId,purchaseOrderId]
+      "SELECT p.status,EXISTS(SELECT 1 FROM public.nodaltra_purchase_order_assignments a WHERE a.tenant_id=p.tenant_id AND a.location_id=p.location_id AND a.purchase_order_id=p.purchase_order_id AND a.membership_id=$4 AND a.status='active' AND a.starts_at<=now() AND (a.expires_at IS NULL OR a.expires_at>now())) AS "isAssigned" FROM nodaltra_purchase_orders p WHERE p.tenant_id=$1 AND p.location_id=$2 AND p.purchase_order_id=$3 FOR UPDATE",
+      [auth.tenantId,auth.locationId,purchaseOrderId,auth.membershipId]
     );
     if(!po.rowCount || !["ordered","partially_received"].includes(po.rows[0].status)) inputError("PURCHASE_ORDER_NOT_RECEIVABLE","La orden debe estar emitida y tener saldo pendiente.",409);
+    if(auth.grantedPermission==="agro.inventory.receive" && !po.rows[0].isAssigned) inputError("AGRO_RECEIPT_ASSIGNMENT_REQUIRED","El almacenista solo puede recibir órdenes asignadas a su membresía.",403);
     const lines=requireArray(body.lines,"receipt lines",1,100);
     const receiptId=randomUUID();
      const agroInputLots=[];
