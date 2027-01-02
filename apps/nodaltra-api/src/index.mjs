@@ -30,6 +30,7 @@ import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } f
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 import securityApi from "./resource-assignments.mjs";
 import mfaApi from "./mfa.mjs";
+import { resolveSecurityAuditPolicy } from "./security-audit-policy.mjs";
 import { appendSecurityAudit } from "./security-audit.mjs";
 
 const SECURITY_HEADERS = {
@@ -192,14 +193,9 @@ app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
 
-app.use("/api/auth/mfa/*", async (context, next) => {
-  const method = context.req.method.toUpperCase();
-  const path = context.req.path;
-  const action = method === "GET" ? "mfa.status.read" :
-    path.endsWith("/enroll") ? "mfa.factor.enrollment_started" :
-    path.endsWith("/challenge") ? "mfa.factor.challenge_started" :
-    path.endsWith("/verify") ? "mfa.factor.verified" :
-    method === "DELETE" ? "mfa.factor.removed" : "mfa.factor.requested";
+app.use("/api/*", async (context, next) => {
+  const policy = resolveSecurityAuditPolicy(context.req.method, context.req.path);
+  if (!policy || policy.auditOwner !== "middleware") return next();
   const user = await requireUser(context, context.env || {});
   const scope = scopeHeaders(context);
   if (!scope.tenantId || !scope.locationId) {
@@ -207,13 +203,14 @@ app.use("/api/auth/mfa/*", async (context, next) => {
   }
   await withAuthorizedScope(context.env || {}, user, scope, null, async (client, authorization) => {
     await appendSecurityAudit(client, context, user, authorization, {
-      action,
-      resourceType: "audit-log",
+      action: policy.action,
+      resourceType: policy.resourceType,
       decision: "allow",
       metadata: {
         stage: "request_attempt",
-        method,
-        endpoint: path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ":id")
+        method: context.req.method.toUpperCase(),
+        endpoint: policy.path,
+        policyVersion: "nodaltra-access-v4"
       }
     });
   });
