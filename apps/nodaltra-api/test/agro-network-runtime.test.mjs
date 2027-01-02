@@ -43,7 +43,9 @@ test("the authenticated client exposes only Agro operations, traceability and or
  const nav=client.slice(start,end);
  assert.match(nav,/agro-network/);
  assert.match(nav,/agro-market/);
- assert.match(nav,/Flujos de datos/);
+ assert.match(nav,/Herramientas avanzadas/);
+ assert.match(nav,/Trazabilidad/);
+ assert.doesNotMatch(nav,/top-tabs/);
  assert.doesNotMatch(nav,/orders_basic|kitchen_kds|inventory_ingredient_ledger|Orders|Kitchen|Inventory/);
  for(const form of ["agro-unit-form","agro-lot-form","agro-offer-form","agro-demand-form","agro-herd-form","agro-loss-form","agro-quality-form","agro-cost-form","agro-cost-review-form"]) assert.ok(client.includes(form), "Falta formulario "+form);
  assert.match(client,/api\("\/api\/agro\/economic-intelligence\?/);
