@@ -17,9 +17,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  skip_unapproved_event:
+    name: No-op unless staging migration was explicitly confirmed on main
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || inputs.confirm_staging_migrations != true
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm no database action was requested
+        run: echo "::notice::No staging migration executed. Use workflow_dispatch on main with confirm_staging_migrations=true."
+
   verify:
     name: Verify migration code on PostgreSQL 17
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -51,7 +59,7 @@ jobs:
   migrate_staging:
     name: Backup, preflight, migrate and verify staging (no Worker deploy)
     needs: verify
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
