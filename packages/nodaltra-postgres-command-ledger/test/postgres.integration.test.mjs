@@ -369,8 +369,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
       ownerActorId:userA,status:"owner_review_pending",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
       businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production"]},
-      systems:[{systemId:"farm_erp",accessMode:"read_only",dataClasses:["inventory_availability"]}],
-      pathways:[{pathwayId:"inventory_to_sale",systemRefs:["farm_erp"],dataClasses:["inventory_availability"]}],
+      systems:[{systemId:"nodaltra_agro_inventory",systemType:"nodaltra_native",accessMode:"read_only",dataClasses:["inventory_availability"]}],
+      pathways:[{pathwayId:"inventory_to_sale",systemRefs:["nodaltra_agro_inventory"],dataClasses:["inventory_availability"]}],
       monitoringPolicy:{},
       monitoringConsent:{status:"not_granted",grantedByActorId:null,grantedAt:null,purposeCodes:["operational_monitoring"],revokedAt:null,revocationReason:null},
       dataPolicy:{permittedDataClasses:["inventory_availability"],permittedPurposes:["operational_monitoring"]},
@@ -389,12 +389,12 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     };
     const staleGovernanceObservation = {
       schemaVersion:1,observationId:"obs_qro_stale",baselineId:"qro_producer_baseline",baselineVersion:1,
-      tenantId:"tenant-a",systemId:"farm_erp",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
+      tenantId:"tenant-a",systemId:"nodaltra_agro_inventory",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
       recordedAt:"2026-12-30T12:00:00Z"
     };
     const governanceObservation = {
       schemaVersion:1,observationId:"obs_qro_001",baselineId:"qro_producer_baseline",baselineVersion:2,
-      tenantId:"tenant-a",systemId:"farm_erp",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
+      tenantId:"tenant-a",systemId:"nodaltra_agro_inventory",pathwayId:"inventory_to_sale",observedAt:"2026-12-30T11:00:00Z",
       recordedAt:"2026-12-30T12:30:00Z"
     };
     const governanceApp = await app.connect();
@@ -415,14 +415,14 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await governanceApp.query("SAVEPOINT stale_observation_check");
       await assert.rejects(
         () => governanceApp.query(
-          "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_stale','qro_producer_baseline',1,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:00:00Z',$1::jsonb,$2)",
+          "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_stale','qro_producer_baseline',1,'nodaltra_agro_inventory','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:00:00Z',$1::jsonb,$2)",
           [JSON.stringify(staleGovernanceObservation),userA]
         ),
         error => error.code==='42501'
       );
       await governanceApp.query("ROLLBACK TO SAVEPOINT stale_observation_check");
       await governanceApp.query(
-        "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_001','qro_producer_baseline',2,'farm_erp','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:30:00Z',$1::jsonb,$2)",
+        "INSERT INTO nodaltra_operational_monitoring_observations(tenant_id,location_id,observation_id,baseline_id,baseline_version,system_id,pathway_id,observed_at,recorded_at,observation_json,created_by) VALUES ('tenant-a','location-a','obs_qro_001','qro_producer_baseline',2,'nodaltra_agro_inventory','inventory_to_sale','2026-12-30T11:00:00Z','2026-12-30T12:30:00Z',$1::jsonb,$2)",
         [JSON.stringify(governanceObservation),userA]
       );
       await governanceApp.query(
@@ -501,7 +501,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       agentId:"inventory_availability",serviceId:"agro_inventory_monitoring",serviceVersion:1,
       status:"pending",issuedByActorId:userA,approvedByActorId:null,approvedAt:null,
       validFrom:"2026-12-30T12:30:00Z",expiresAt:"2027-01-30T12:30:00Z",
-      scope:{systemIds:["farm_erp"],pathwayIds:["inventory_to_sale"],resourceTypes:["lot_inventory_summary"],dataClasses:["inventory_availability"]},
+      scope:{systemIds:["nodaltra_agro_inventory"],pathwayIds:["inventory_to_sale"],resourceTypes:["lot_inventory_summary"],dataClasses:["inventory_availability"]},
       purposeCodes:["operational_monitoring"],toolCodes:["get_agro_lot_decision_context"],
       allowedActionLevels:["L1"],
       actionGrants:[{actionCode:"inventory_read",toolCode:"get_agro_lot_decision_context",actionLevel:"L1",purposeCode:"operational_monitoring",resourceTypes:["lot_inventory_summary"]}],
@@ -563,7 +563,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       );
       await agentGrantApp.query(
         "INSERT INTO nodaltra_agent_tool_call_reservations(tenant_id,location_id,reservation_id,grant_id,grant_version,run_id,agent_id,service_id,service_version,system_id,pathway_id,resource_type,data_class,purpose_code,tool_code,action_code,action_level,record_count,result_bytes,created_by) " +
-        "VALUES ('tenant-a','location-a','99999999-9999-4999-8999-999999999999',$1,2,'88888888-8888-4888-8888-888888888888',$2,$3,1,'farm_erp','inventory_to_sale','lot_inventory_summary','inventory_availability','operational_monitoring','get_agro_lot_decision_context','inventory_read','L1',1,512,$4)",
+        "VALUES ('tenant-a','location-a','99999999-9999-4999-8999-999999999999',$1,2,'88888888-8888-4888-8888-888888888888',$2,$3,1,'nodaltra_agro_inventory','inventory_to_sale','lot_inventory_summary','inventory_availability','operational_monitoring','get_agro_lot_decision_context','inventory_read','L1',1,512,$4)",
         [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,reviewerId]
       );
       await agentGrantApp.query("COMMIT");

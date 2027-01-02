@@ -8,6 +8,10 @@ import {
   authorizeAgentOperation,
   validateAgentAuthorizationGrant
 } from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
+import {
+  validateSpecialistAgentBaselineBinding,
+  validateSpecialistAgentRuntimeRequest
+} from "../../../packages/nodaltra-intelligence-contracts/src/agent-specialist-registry.mjs";
 
 const api = new Hono();
 const GRANT_TABLE = "public.nodaltra_agent_authorization_grants";
@@ -135,6 +139,19 @@ export function validateGrantBaselineBinding(grant, baseline, request = null) {
   }
 
   if (request) {
+    try {
+      validateSpecialistAgentRuntimeRequest({
+        agentId: grant.agentId,
+        serviceId: grant.serviceId,
+        serviceVersion: grant.serviceVersion,
+        request
+      });
+    } catch (error) {
+      throw new AgentGrantRuntimeError(
+        error?.code || "AGENT_RUNTIME_REQUEST_NOT_REGISTERED",
+        error?.message || "La solicitud no coincide con el mapeo server-side del agente."
+      );
+    }
     const system = systems.get(request.systemId);
     const pathway = pathways.get(request.pathwayId);
     if (!system || !pathway
@@ -143,6 +160,15 @@ export function validateGrantBaselineBinding(grant, baseline, request = null) {
       || !(pathway.dataClasses || []).includes(request.dataClass)) {
       throw new AgentGrantRuntimeError("AGENT_TOOL_BASELINE_MISMATCH", "La herramienta solicitada no coincide con el sistema, pathway y clase de datos aprobados.");
     }
+  }
+
+  try {
+    validateSpecialistAgentBaselineBinding(grant, baseline);
+  } catch (error) {
+    throw new AgentGrantRuntimeError(
+      error?.code || "AGENT_PROFILE_BASELINE_MISMATCH",
+      error?.message || "El grant no coincide con el registro server-side de especialidades."
+    );
   }
   return true;
 }

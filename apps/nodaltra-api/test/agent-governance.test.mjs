@@ -23,7 +23,7 @@ const grant = {
   validFrom:"2026-12-30T12:00:00Z",
   expiresAt:"2027-01-30T12:00:00Z",
   scope:{
-    systemIds:["farm_erp"],
+    systemIds:["nodaltra_agro_inventory"],
     pathwayIds:["inventory_to_sale"],
     resourceTypes:["lot_inventory_summary"],
     dataClasses:["inventory_availability"]
@@ -52,13 +52,14 @@ const baseline = {
   status:"approved",
   monitoringConsent:{status:"granted",purposeCodes:["operational_monitoring"]},
   systems:[{
-    systemId:"farm_erp",
+    systemId:"nodaltra_agro_inventory",
+    systemType:"nodaltra_native",
     accessMode:"read_only",
     dataClasses:["inventory_availability"]
   }],
   pathways:[{
     pathwayId:"inventory_to_sale",
-    systemRefs:["farm_erp"],
+    systemRefs:["nodaltra_agro_inventory"],
     dataClasses:["inventory_availability"]
   }],
   dataPolicy:{
@@ -68,7 +69,7 @@ const baseline = {
 };
 
 const request = {
-  systemId:"farm_erp",
+  systemId:"nodaltra_agro_inventory",
   pathwayId:"inventory_to_sale",
   resourceType:"lot_inventory_summary",
   dataClass:"inventory_availability",

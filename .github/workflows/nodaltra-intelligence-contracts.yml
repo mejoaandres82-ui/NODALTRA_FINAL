@@ -2,7 +2,7 @@ name: NODALTRA Intelligence Contracts
 
 on:
   pull_request:
-    branches: [main, feat/nodaltra-phase-ii-intelligence-engine-20261230, feat/nodaltra-operating-system-persistence-v1-20261231]
+    branches: [main, feat/nodaltra-phase-ii-intelligence-engine-20261230, feat/nodaltra-operating-system-persistence-v1-20261231, feat/nodaltra-agent-grant-runtime-v1-20261231]
     paths:
       - "packages/nodaltra-intelligence-contracts/**"
       - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
@@ -48,7 +48,8 @@ jobs:
             "packages/nodaltra-intelligence-contracts/schemas/operating-system-baseline.v1.schema.json",
             "packages/nodaltra-intelligence-contracts/schemas/operational-monitoring-observation.v1.schema.json",
             "packages/nodaltra-intelligence-contracts/schemas/agent-authorization-grant.v1.schema.json",
-            "packages/nodaltra-intelligence-contracts/schemas/network-interconnection-consent.v1.schema.json"
+            "packages/nodaltra-intelligence-contracts/schemas/network-interconnection-consent.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/specialist-agent-profile.v1.schema.json"
           ]) {
             JSON.parse(readFileSync(path, "utf8"));
             console.log("Valid JSON:", path);
