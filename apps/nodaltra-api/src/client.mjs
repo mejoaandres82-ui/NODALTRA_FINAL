@@ -246,7 +246,7 @@ async function loadProcessSnapshot(guideId){
     sources.marketQuotes={state:"available",items:Array.isArray(market.marketQuotes)?market.marketQuotes:[]};
    }catch(error){sources.marketQuotes={state:error?.status===403?"restricted":"error"};}
   }else sources.marketQuotes={state:"restricted"};
-  sources.netback=await readProcessNetback(sources.lots?.items||[],canEconomics);
+  sources.netback=await readProcessNetback(sources.lots,canEconomics);
  }
  return buildProcessSnapshot(guideId,sources,new Date().toISOString());
 }
