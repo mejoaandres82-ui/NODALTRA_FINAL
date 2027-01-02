@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, assertHighRiskAal2, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies } from "./auth.mjs";
+import { AuthError, assertHighRiskAal2, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies, beginMfaEnrollment, getMfaStatus, unenrollMfaFactor, verifyMfaFactor } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import economicNetworkApi from "./economic-network.mjs";
@@ -190,6 +190,37 @@ for (const path of [
 app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
+app.get("/api/auth/mfa/status", async context => {
+  const result = await getMfaStatus(context, context.env || {});
+  return context.json(result);
+});
+
+app.post("/api/auth/mfa/enroll", async context => {
+  requireOrigin(context, context.env || {});
+  const user = await requireUser(context, context.env || {});
+  const body = ensureBodyObject(await readJson(context, 8 * 1024));
+  const result = await beginMfaEnrollment(context, context.env || {}, body.friendlyName);
+  return context.json(result, 201);
+});
+
+app.post("/api/auth/mfa/verify", async context => {
+  requireOrigin(context, context.env || {});
+  const body = ensureBodyObject(await readJson(context, 8 * 1024));
+  const result = await verifyMfaFactor(context, context.env || {}, {
+    factorId: body.factorId,
+    code: body.code,
+    purpose: body.purpose
+  });
+  return context.json(result);
+});
+
+app.post("/api/auth/mfa/unenroll", async context => {
+  requireOrigin(context, context.env || {});
+  const body = ensureBodyObject(await readJson(context, 8 * 1024));
+  const result = await unenrollMfaFactor(context, context.env || {}, body.factorId);
+  return context.json(result);
+});
+
 app.route("/api/security", securityApi);
 app.route("/api/intelligence/agro", intelligenceApi);
 app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
