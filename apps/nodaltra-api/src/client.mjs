@@ -1,6 +1,7 @@
 import { isRecoveryCallback } from "./recovery-route.mjs";
 import { nextFieldIntakeStatuses, nextProducerSignalStatuses } from "./producer-queue.mjs";
 import { resolveWorkspaceTab, workspaceTabUrl, workspaceHistoryState } from "./workspace-navigation.mjs";
+import { buildProcessSnapshot } from "./process-atlas/process-snapshot.mjs";
 
 if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) && !isRecoveryCallback(location.hash)) {
   await import("./field.mjs");
@@ -10,7 +11,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",navigationReady:false,navigationDepth:0,selectedNetbackLotId:"",netbackTargetMarginBps:"",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",mfaPendingEnrollment:null,deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",navigationReady:false,navigationDepth:0,guideFocus:null,selectedNetbackLotId:"",netbackTargetMarginBps:"",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",mfaPendingEnrollment:null,deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -167,6 +168,90 @@ const canReadAgroCosts=()=>state.enabledModules.includes("agro_production")&&sta
 const canReadAgroInputs=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.inventory.read")===true;
 const canReadAgroEconomics=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.economics.read")===true;
 
+async function readProcessSource(allowed,path,key){
+ if(!allowed)return {state:"restricted"};
+ try{
+  const data=await api(path);
+  return {state:"available",items:Array.isArray(data[key])?data[key]:[]};
+ }catch(error){
+  return {state:error?.status===403?"restricted":"error"};
+ }
+}
+async function readProcessNetback(lotSource,allowed){
+ if(!allowed)return {state:"restricted"};
+ if(lotSource?.state==="restricted")return {state:"restricted"};
+ if(lotSource?.state==="error")return {state:"error"};
+ const lots=Array.isArray(lotSource?.items)?lotSource.items:[];
+ if(!lots.length)return {state:"available",report:null};
+ try{
+  const report=await api("/api/agro/network/economics/netback/"+encodeURIComponent(lots[0].productionLotId));
+  return {state:"available",report};
+ }catch(error){
+  return {state:error?.status===403?"restricted":"error"};
+ }
+}
+async function loadProcessSnapshot(guideId){
+ const permissions=new Set(state.scope?.permissions||[]);
+ const canProduce=state.enabledModules.includes("agro_production")&&permissions.has("operations.read");
+ const canB2B=state.enabledModules.includes("agro_marketplace")&&permissions.has("b2b.read");
+ const canCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.read");
+ const canInputs=state.enabledModules.includes("agro_production")&&permissions.has("agro.inventory.read");
+ const canEconomics=state.enabledModules.includes("agro_production")&&permissions.has("agro.economics.read");
+ const canLogistics=state.enabledModules.includes("logistics_dispatch")&&(permissions.has("logistics.read")||permissions.has("logistics.assigned.read"));
+ const canFinance=state.enabledModules.includes("finance_cash_payments")&&permissions.has("finance.read");
+ const sources={};
+ const read=(key,allowed,path,field)=>readProcessSource(allowed,path,field).then(value=>{sources[key]=value;});
+ if(guideId==="production"||guideId==="quality"){
+  await Promise.all([
+   read("units",canProduce,"/api/agro/network/production-units","productionUnits"),
+   read("cycles",canProduce,"/api/agro/network/cycles","cycles"),
+   read("lots",canProduce,"/api/agro/network/lots","lots"),
+   read("fulfillments",canB2B,"/api/agro/network/fulfillments","fulfillments")
+  ]);
+  if(guideId==="quality")sources.quality=sources.lots;
+ }
+ if(guideId==="costs"){
+  await Promise.all([
+   read("costEntries",canCosts,"/api/agro/network/costs?limit=100","costEntries"),
+   read("movements",canInputs,"/api/agro/network/inputs/movements","movements"),
+   read("lots",canProduce,"/api/agro/network/lots","lots")
+  ]);
+  sources.netback=await readProcessNetback(sources.lots,canEconomics);
+ }
+ if(guideId==="inventory"){
+  await Promise.all([
+   read("inputItems",canInputs,"/api/agro/network/inputs","items"),
+   read("inputLots",canInputs,"/api/agro/network/inputs/lots","lots"),
+   read("movements",canInputs,"/api/agro/network/inputs/movements","movements")
+  ]);
+ }
+ if(guideId==="sales"){
+  await Promise.all([
+   read("lots",canProduce,"/api/agro/network/lots","lots"),
+   read("demands",canB2B,"/api/agro/network/demand","demands"),
+   read("fulfillments",canB2B,"/api/agro/network/fulfillments","fulfillments"),
+   read("orders",canB2B,"/api/economic/marketplace/orders","orders"),
+   read("shipments",canLogistics,"/api/economic/shipments","shipments"),
+   read("payments",canFinance,"/api/economic/payments","payments")
+  ]);
+ }
+ if(guideId==="market"){
+  await Promise.all([
+   read("lots",canProduce,"/api/agro/network/lots","lots"),
+   read("costEntries",canCosts,"/api/agro/network/costs?limit=100","costEntries")
+  ]);
+  if(permissions.has("operations.read")){
+   try{
+    const market=await api("/api/agro/economic-intelligence?state=MX-QRO");
+    sources.marketQuotes={state:"available",items:Array.isArray(market.marketQuotes)?market.marketQuotes:[]};
+   }catch(error){sources.marketQuotes={state:error?.status===403?"restricted":"error"};}
+  }else sources.marketQuotes={state:"restricted"};
+  sources.netback=await readProcessNetback(sources.lots,canEconomics);
+ }
+ return buildProcessSnapshot(guideId,sources,new Date().toISOString());
+}
+
+
 
 function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
@@ -249,7 +334,27 @@ function updateBusinessModelModulePreview(){
  }
 }
 
+
+const CONTEXT_GUIDE_BY_TAB={
+ "agro-network":{flow:"production",step:2,title:"Registrar producción",copy:"Unidad, ciclo, lote y disponibilidad."},
+ "agro-costs":{flow:"costs",step:0,title:"Registrar costos",copy:"Captura, evidencia y asignación por lote."},
+ "agro-netback":{flow:"costs",step:5,title:"Entender rentabilidad",copy:"Revisa los bloqueos antes de decidir."},
+ "agro-inputs":{flow:"inventory",step:2,title:"Controlar existencias",copy:"Recepciones, existencias y consumo."},
+ "agro-market":{flow:"market",step:1,title:"Interpretar el mercado",copy:"Fuentes, comparabilidad y referencias."},
+ procurement:{flow:"sales",step:2,title:"Revisar condiciones",copy:"Pedidos y acuerdos de compra."},
+ logistics:{flow:"sales",step:3,title:"Organizar una entrega",copy:"Despacho, rutas y seguimiento."},
+ finance:{flow:"sales",step:5,title:"Conciliar pagos",copy:"Relaciona cobros con operaciones."}
+};
+function contextualHelpMarkup(flow,step,title,copy){
+ return '<section class="contextual-guide"><div><span class="eyebrow">AYUDA PARA ESTA TAREA</span><strong>'+esc(title)+'</strong><small>'+esc(copy)+'</small></div><button type="button" data-context-guide="'+esc(flow)+'" data-context-step="'+Number(step)+'">Ver este paso en el diagrama →</button></section>';
+}
+function attachContextualHelp(page,flow,step){
+ const entry=CONTEXT_GUIDE_BY_TAB[state.tab];
+ if(!page||!entry)return;
+ page.insertAdjacentHTML("afterbegin",contextualHelpMarkup(flow||entry.flow,step??entry.step,entry.title,entry.copy));
+}
 function heading(kicker,title,description,action=""){return '<div class="page-heading"><div><span class="eyebrow">'+kicker+'</span><h1>'+title+'</h1><p>'+description+'</p></div>'+action+'</div>';}
+
 function stat(label,value,detail,glyph){return '<article class="stat"><div><span>'+label+'</span><b>'+glyph+'</b></div><strong>'+value+'</strong><small>'+detail+'</small></article>';}
 function linesHtml(lines){return '<div class="lines">'+(lines||[]).map(l=>'<div><span>'+Number(l.quantity)+'×</span><strong>'+esc(l.name)+'</strong></div>').join("")+'</div>';}
 
@@ -470,6 +575,7 @@ async function loadAgroNetbackTab(page){
  if(targetMarginBps!=="")query.set("targetMarginBps",String(targetMarginBps));
  const report=await api("/api/agro/network/economics/netback/"+encodeURIComponent(state.selectedNetbackLotId)+(query.toString()?"?"+query.toString():""));
  page.innerHTML=renderAgroNetbackWorkspace({lots,report,selectedLotId:state.selectedNetbackLotId,targetMarginBps,canAttest});
+ attachContextualHelp(page);
  $("#updated-at").textContent="Rentabilidad / netback · "+date(report.generatedAt);
 }
 
@@ -524,6 +630,7 @@ async function loadAgroInputsTab(page){
  ]);
  const lots=lotData.lots||[];
  page.innerHTML=renderAgroInputsWorkspace({items:items.items||[],lots,targets:targets.targets||[],movements:movementData.movements||[],reversedMovementIds:movementData.reversedMovementIds||[],canManage:permissions.has("agro.inventory.item.manage"),canIssue:permissions.has("agro.inventory.issue"),canAdjust:permissions.has("agro.inventory.adjust"),canQuarantine:permissions.has("agro.inventory.quarantine")});
+ attachContextualHelp(page);
  $("#updated-at").textContent="Inventario Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
@@ -677,6 +784,7 @@ async function loadProcurementTab(page){
   canReceiveAgroInputs:state.scope.permissions.includes("agro.inventory.receive"),
   canManageSuppliers:state.scope.permissions.includes("procurement.manage")
  });
+ attachContextualHelp(page);
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
 }
 
@@ -704,6 +812,7 @@ async function loadLogisticsTab(page){
   carriers:carrierData.carriers||[],routes,shipments:shipmentData.shipments||[],selectedRoute,stops,
   canManage:canReadAll&&state.scope.permissions.includes("logistics.manage"),canCarriers,canRoutes
  });
+ attachContextualHelp(page);
  $("#updated-at").textContent="Logística · "+date(new Date().toISOString());
 }
 
@@ -729,6 +838,7 @@ async function loadFinanceTab(page){
   currentTenantId:state.scope.tenantId,
   canManage:state.scope.permissions.includes("finance.manage")
  });
+ attachContextualHelp(page);
  $("#updated-at").textContent="Finanzas · "+date(new Date().toISOString());
 }
 
@@ -740,6 +850,7 @@ async function loadAgroCostsTab(page){
  const canCaptureCosts=state.scope?.permissions?.includes("agro.cost.capture")===true;
  const data=await api("/api/agro/network/costs?limit=100");
  page.innerHTML=renderAgroCostsWorkspace({costEntries:data.costEntries||[],canCaptureCosts});
+ attachContextualHelp(page);
  $("#updated-at").textContent="Ledger de costos · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
@@ -765,6 +876,7 @@ async function loadAgroNetworkTab(page){
  state.agroLots=l.lots||[];
  state.agroHerds=h.herds||[];
  page.innerHTML=renderAgroNetwork({units:u.productionUnits||[],cycles:y.cycles||[],lots:l.lots||[],offers:o.offers||[],demands:d.demands||[],herds:h.herds||[],fulfillments:fulfillments.fulfillments||[],orders:orders.orders||[],shipments:shipments.shipments||[],costEntries:costs.costEntries||[],canProduce,canBuy,canDispatch,canReadCosts,canCaptureCosts,canAllocateCosts,canReverseCosts,canManageCosts:state.scope.permissions.includes("operations.manage")});
+ attachContextualHelp(page);
  $("#updated-at").textContent="Red Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
@@ -809,7 +921,8 @@ async function loadTab(){
    const {mountProcessAtlas}=await import("./process-atlas/mount.jsx");
    const mountPoint=$("#process-atlas-root");
    if(!mountPoint)return;
-   state.flowUnmount=mountProcessAtlas(mountPoint,{availableTabs:$$(".nav-entry").map(button=>button.dataset.tab),onNavigateTab:tab=>{void navigateWorkspaceTab(tab);}});
+   state.flowUnmount=mountProcessAtlas(mountPoint,{availableTabs:$$(".nav-entry").map(button=>button.dataset.tab),loadSnapshot:loadProcessSnapshot,initialGuideId:state.guideFocus?.guideId||"production",initialStep:state.guideFocus?.stepIndex||0,onNavigateTab:tab=>{state.guideFocus=null;void navigateWorkspaceTab(tab);}});
+   state.guideFocus=null;
    $("#updated-at").textContent="Guía visual de procesos";
    return;
   }
@@ -866,6 +979,7 @@ async function loadTab(){
    const query=new URLSearchParams({state:"MX-QRO"});
    const data=await api("/api/agro/economic-intelligence?"+query.toString());
    page.innerHTML=renderAgroEconomicPage(data);
+   attachContextualHelp(page);
    $("#updated-at").textContent="Inteligencia económica · SIAP / INEGI / SNIIM · "+date(data.generatedAt);
    return;
   }
@@ -1995,6 +2109,8 @@ root.addEventListener("click",async event=>{
   await loadTab();
   return;
  }
+ const contextGuide=event.target.closest("[data-context-guide]");
+ if(contextGuide){state.guideFocus={guideId:contextGuide.dataset.contextGuide,stepIndex:Number(contextGuide.dataset.contextStep)||0};await navigateWorkspaceTab("guide");return;}
  const tab=event.target.closest("[data-tab]");
  if(tab){await navigateWorkspaceTab(tab.dataset.tab);return;}
  const action=event.target.closest("[data-action]");

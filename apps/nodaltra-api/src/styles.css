@@ -393,3 +393,13 @@ input::placeholder,textarea::placeholder{color:#6f8877}input:focus,select:focus,
 .producer-profile-facts strong{color:#e7dfd8;font-size:9px;line-height:1.45}
 @media(max-width:1000px){.producer-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.producer-process-flow{grid-template-columns:repeat(3,minmax(0,1fr))}.producer-process-step:nth-child(3):after{display:none}}
 @media(max-width:680px){.producer-welcome{align-items:flex-start;flex-direction:column;padding:19px}.producer-actions-section,.producer-process-panel,.producer-profile-panel{padding:14px}.producer-actions-section>header,.producer-process-panel>header{align-items:flex-start;flex-direction:column}.producer-action-grid{grid-template-columns:1fr}.producer-process-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.producer-process-step:nth-child(3):after{display:block}.producer-process-step:nth-child(2n):after{display:none}.producer-profile-panel{grid-template-columns:1fr}.producer-profile-facts{grid-template-columns:1fr}}
+
+/* Contextual process guidance stays beside the task the user is performing. */
+.contextual-guide{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 16px;padding:13px 16px;border:1px solid #44372f;border-radius:9px;background:linear-gradient(100deg,#1c1511,#100f0e 82%);color:#eee6df}
+.contextual-guide>div{display:grid;gap:4px;min-width:0}
+.contextual-guide .eyebrow{color:#b88b78}
+.contextual-guide strong{color:#f5eee7;font-size:11px}
+.contextual-guide small{color:#a99d94;font-size:9px;line-height:1.5}
+.contextual-guide button{flex:0 0 auto;min-height:34px;padding:0 11px;border:1px solid #705344;border-radius:7px;background:#241811;color:#e2c1ad;font:inherit;font-size:9px;font-weight:800;cursor:pointer}
+.contextual-guide button:hover{border-color:#c69b85;background:#332218;color:#fff}
+@media(max-width:680px){.contextual-guide{align-items:flex-start;flex-direction:column}.contextual-guide button{width:100%}}
