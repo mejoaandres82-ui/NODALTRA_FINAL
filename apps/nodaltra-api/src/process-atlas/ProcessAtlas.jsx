@@ -92,7 +92,7 @@ function buildGraph(guide,selectedStep,snapshot=null){
   const graph=new dagre.graphlib.Graph();
   graph.setDefaultEdgeLabel(()=>({}));
   graph.setGraph({rankdir:"LR",ranksep:58,nodesep:38,edgesep:18,marginx:24,marginy:24});
-  const nodes=guide.steps.map((step,index)=>({id:step.id,type:"step",width:218,height:112,position:{x:0,y:0},data:{...step,index,selected:index===selectedStep,...(snapshot?.steps?.[index]||{state:"loading",stateLabel:"Consultando datos",label:""})}}));
+  const nodes=guide.steps.map((step,index)=>({id:step.id,type:"step",width:218,height:136,position:{x:0,y:0},data:{...step,index,selected:index===selectedStep,...(snapshot?.steps?.[index]||{state:"loading",stateLabel:"Consultando datos",label:""})}}));
   const edges=guide.steps.slice(1).map((step,index)=>({id:"atlas-edge-"+index,source:guide.steps[index].id,target:step.id,type:"smoothstep",label:"siguiente",markerEnd:{type:MarkerType.ArrowClosed,color:"#b48a75"},style:{stroke:"#7c6558",strokeWidth:1.8},labelStyle:{fill:"#bca89b",fontSize:9},labelBgStyle:{fill:"#10100f",fillOpacity:.94}}));
   nodes.forEach(node=>graph.setNode(node.id,{width:node.width,height:node.height}));
   edges.forEach(edge=>graph.setEdge(edge.source,edge.target));
