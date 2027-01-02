@@ -1,8 +1,8 @@
 # NODALTRA staging-only Worker release
 
-- Source main commit: `359d33e8ff3ec078ac1a9ec56dbf88464e6e6fc8`
-- Agro integration: PR #175 (merged)
-- Dedicated staging release path: PR #177 (merged)
+- Source main commit: `cdf67673196250dbf149cb811bc0fb740104e5e0`
+- Producer-first interface and process atlas: PR #178 (merged; CI passed)
+- Dedicated staging release sync: PR #179 (merged)
 - Target: `https://nodaltra-api-staging.nodaltra-mx.workers.dev`
 - Database: existing Supabase project `nodaltra-staging`
 - Database ledger: migrations 061, 062, 063 and 064 already recorded
