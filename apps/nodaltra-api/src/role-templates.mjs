@@ -49,6 +49,6 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) }),
   Object.freeze({ code: "agro_cost_recorder", name: "Capturista de costos Agro", permissions: Object.freeze(["agro.cost.read", "agro.cost.capture"]) }),
-  Object.freeze({ code: "agro_input_storekeeper", name: "Almacenista de insumos Agro", permissions: Object.freeze(["agro.inventory.read", "agro.inventory.receive", "agro.inventory.issue"]) }),
+  Object.freeze({ code: "agro_input_storekeeper", name: "Almacenista de insumos Agro", permissions: Object.freeze(["agro.inventory.read", "agro.inventory.receive", "agro.inventory.issue", "procurement.assigned.read"]) }),
   Object.freeze({ code: "agro_input_controller", name: "Controlador de almacén Agro", permissions: Object.freeze(["agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.adjust", "agro.inventory.quarantine"]) })
 ]);
