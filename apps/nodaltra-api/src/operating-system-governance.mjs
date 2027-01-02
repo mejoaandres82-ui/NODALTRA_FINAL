@@ -9,6 +9,12 @@ import {
   validateOperationalMonitoringObservation,
   evaluateOperatingTrustReadiness
 } from "../../../packages/nodaltra-intelligence-contracts/src/index.mjs";
+import {
+  getProductionPathwayBlueprints,
+  getProductionMethodReferences,
+  evaluateMaizeProductionPathway,
+  evaluateBovineProductionPathway
+} from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
@@ -91,6 +97,23 @@ async function insertBaseline(client, authorization, user, baseline) {
   );
   return saved.rows[0].baseline;
 }
+
+/** Authenticated templates only; discovered systems are not treated as connected and create no grants. */
+api.get("/production-pathways", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => context.json({
+    ok: true,
+    schemaVersion: 1,
+    tenantId: authorization.tenantId,
+    locationId: authorization.locationId,
+    templates: getProductionPathwayBlueprints(),
+    methodReferences: getProductionMethodReferences(),
+    defaultGrantsCreated: false,
+    systemsConnected: false,
+    message: "Estas son plantillas de medición. La organización debe registrar sus sistemas, validar cada fuente y aprobar explícitamente el monitoreo antes de enviar observaciones."
+  })
+));
 
 api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
   const result = await client.query(
@@ -331,6 +354,55 @@ api.get("/baselines/:baselineId/readiness", context => withScope(context, "opera
   } = readiness;
   return context.json({ ok: true, readiness: publicReadiness });
 }));
+
+/** Deterministic read-only analysis over already persisted, owner-authorized observations. */
+api.get("/baselines/:baselineId/production-analysis", context => withScope(
+  context,
+  "operating_system.monitoring.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const latest = await latestBaseline(
+      client, authorization.tenantId, authorization.locationId, baselineId
+    );
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = latest.baselineJson;
+    if (![ "approved", "monitoring" ].includes(baseline.status)
+      || baseline.monitoringConsent?.status !== "granted") {
+      fail("MONITORING_NOT_AUTHORIZED", "El baseline no tiene autorización vigente para analizar observaciones.", 403);
+    }
+    const observations = await observationsFor(
+      client, authorization.tenantId, authorization.locationId, baselineId, Number(latest.version)
+    );
+    const pathwayIds = new Set((baseline.pathways || []).map(pathway => pathway.pathwayId));
+    const results = [];
+    const requestedSpecialties = [];
+    if ([ "crop_cycle_monitoring", "crop_water_demand", "maize_harvest_sampling" ]
+      .some(pathwayId => pathwayIds.has(pathwayId))) {
+      requestedSpecialties.push("crop_production");
+      results.push(evaluateMaizeProductionPathway({ baseline, observations }));
+    }
+    if ([ "livestock_cycle_monitoring", "livestock_feed_efficiency" ]
+      .some(pathwayId => pathwayIds.has(pathwayId))) {
+      requestedSpecialties.push("livestock_operations");
+      results.push(evaluateBovineProductionPathway({ baseline, observations }));
+    }
+    return context.json({
+      ok: true,
+      baselineId,
+      baselineVersion: Number(latest.version),
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      generatedAt: nowIso(),
+      observationCount: observations.length,
+      requestedSpecialties,
+      results,
+      execution: "read_only_analysis_of_persisted_observations",
+      predictionEnabled: false,
+      executableActions: [],
+      defaultGrantsCreated: false
+    });
+  }
+));
 
 /** Owner-attested outcome review; no automated or agent-generated approval. */
 api.post("/baselines/:baselineId/outcome-review", async context => {

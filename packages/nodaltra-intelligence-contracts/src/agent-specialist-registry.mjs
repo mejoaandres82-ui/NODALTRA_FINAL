@@ -57,19 +57,27 @@ const profiles = [
       {
         activityCode: "crop_cycle_monitoring",
         pathwayId: "crop_cycle_monitoring",
-        sequence: ["cycle_registration", "stage_observation", "input_usage_review", "yield_update"],
+        sequence: ["cycle_registration", "stage_observation", "plant_stand_sampling"],
         requiredDataClasses: ["operational_metric"],
-        monitoredVariables: ["cultivated_area_ha", "sowing_date", "phenological_stage", "input_usage_by_cycle", "expected_yield_kg_ha", "observed_yield_kg_ha"]
+        monitoredVariables: ["maize_phenological_stage", "maize_stand_count_plants", "maize_stand_sample_area_m2"]
       },
       {
-        activityCode: "harvest_readiness",
-        pathwayId: "harvest_readiness",
-        sequence: ["forecast_validation", "preharvest_quality_review", "harvest_window_assessment", "postharvest_loss_review"],
+        activityCode: "crop_water_demand",
+        pathwayId: "crop_water_demand",
+        sequence: ["meteorological_source_validation", "reference_et0_observation", "crop_coefficient_source_review", "stage_alignment"],
+        requiredDataClasses: ["operational_metric"],
+        monitoredVariables: ["maize_reference_et0_mm_day", "maize_crop_coefficient_kc", "maize_kc_stage_code"]
+      },
+      {
+        activityCode: "maize_harvest_sampling",
+        pathwayId: "maize_harvest_sampling",
+        sequence: ["sample_area_measurement", "net_grain_mass_measurement", "grain_moisture_measurement", "yield_normalization"],
         requiredDataClasses: ["operational_metric", "quality_summary", "inventory_availability"],
-        monitoredVariables: ["expected_harvest_date", "harvested_quantity_kg", "postharvest_loss_kg", "quality_grade", "available_quantity_kg"]
-      }
+        monitoredVariables: ["maize_grain_mass_kg", "maize_harvest_sample_area_m2", "maize_grain_moisture_pct"]
+      },
+
     ],
-    decisionOutputs: ["cycle_deviation_alert", "yield_range_scenario", "harvest_window_assessment", "loss_alert", "input_variance_report"],
+    decisionOutputs: ["measured_phenological_stage", "sampled_stand_density", "sampled_grain_yield_at_14pct", "standard_crop_et_demand", "input_variance_report"],
     humanApprovalRequiredFor: ["changing a production plan", "purchasing or applying inputs", "harvest commitments", "sale or delivery commitments"],
     toolMappings: [],
     boundaries: {
@@ -99,9 +107,16 @@ const profiles = [
       {
         activityCode: "livestock_cycle_monitoring",
         pathwayId: "livestock_cycle_monitoring",
-        sequence: ["herd_or_batch_registration", "weight_and_count_observation", "feed_usage_review", "cycle_result_assessment"],
+        sequence: ["herd_or_batch_registration", "matched_start_and_end_weighing", "cohort_identity_check", "average_daily_gain_calculation"],
         requiredDataClasses: ["operational_metric", "inventory_availability"],
-        monitoredVariables: ["animal_count", "live_weight_kg", "average_daily_gain_kg", "daily_feed_kg", "feed_conversion_ratio", "mortality_rate_pct"]
+        monitoredVariables: ["bovine_growth_cohort_id", "bovine_start_weight_kg", "bovine_end_weight_kg", "bovine_start_scale_id", "bovine_end_scale_id", "bovine_start_weighing_protocol", "bovine_end_weighing_protocol"]
+      },
+      {
+        activityCode: "livestock_feed_efficiency",
+        pathwayId: "livestock_feed_efficiency",
+        sequence: ["cohort_feed_balance", "dry_matter_evidence", "animal_days_calculation", "mortality_and_feed_efficiency_calculation"],
+        requiredDataClasses: ["operational_metric"],
+        monitoredVariables: ["bovine_feed_cohort_id", "bovine_feed_offered_kg_as_fed", "bovine_feed_refused_kg_as_fed", "bovine_feed_dry_matter_fraction", "bovine_animal_days", "bovine_deaths_count"]
       },
       {
         activityCode: "livestock_lot_traceability",
@@ -111,7 +126,7 @@ const profiles = [
         monitoredVariables: ["lot_head_count", "lot_live_weight_kg", "origin_reference", "movement_event_status", "quality_status"]
       }
     ],
-    decisionOutputs: ["cycle_variance_alert", "feed_efficiency_trend", "weight_range_summary", "lot_availability_context", "missing_record_alert"],
+    decisionOutputs: ["measured_average_daily_gain", "dry_matter_intake_per_head_day", "feed_to_gain_ratio", "mortality_per_1000_animal_days", "lot_availability_context", "missing_record_alert"],
     humanApprovalRequiredFor: ["veterinary diagnosis or treatment", "medication or withdrawal-period decisions", "animal movement authorization", "purchase, sale or transport commitments"],
     toolMappings: [],
     boundaries: {
@@ -522,17 +537,20 @@ export function validateSpecialistAgentCatalog(input = AGENT_SPECIALIST_PROFILES
     }
     if (!Array.isArray(profile.processes) || profile.processes.length < 1) error("AGENT_PROCESS_PATHWAYS_REQUIRED", "Cada perfil requiere procesos explícitos.");
     const processIds = new Set();
-    for (const process of profile.processes) {
+    for (const [processIndex, process] of profile.processes.entries()) {
       if (!process || typeof process !== "object" || !CODE.test(process.activityCode) || !CODE.test(process.pathwayId)) {
-        error("AGENT_PROCESS_IDENTIFIER_INVALID", "Cada proceso requiere activityCode y pathwayId estables.");
+        const diagnostic = process && typeof process === "object"
+          ? JSON.stringify({ activityCode:process.activityCode ?? null, pathwayId:process.pathwayId ?? null })
+          : String(process);
+        error("AGENT_PROCESS_IDENTIFIER_INVALID", "Perfil " + profile.agentId + " proceso[" + processIndex + "] tiene activityCode/pathwayId inválido: " + diagnostic);
       }
-      if (processIds.has(process.activityCode)) error("DUPLICATE_AGENT_PROCESS", "Un activityCode no puede repetirse en el mismo agente.");
+      if (processIds.has(process.activityCode)) error("DUPLICATE_AGENT_PROCESS", "Perfil " + profile.agentId + " repite activityCode " + process.activityCode + ".");
       processIds.add(process.activityCode);
       uniqueCodes(process.sequence, "process.sequence", null, 2);
       uniqueCodes(process.requiredDataClasses, "process.requiredDataClasses", DATA_CLASSES, 1);
       uniqueCodes(process.monitoredVariables, "process.monitoredVariables", null, 1);
       if (process.requiredDataClasses.some(value => !profile.requiredDataClasses.includes(value))) {
-        error("AGENT_PROCESS_DATA_CLASS_OUTSIDE_PROFILE", "Un proceso excede las clases de datos declaradas por su perfil.");
+        error("AGENT_PROCESS_DATA_CLASS_OUTSIDE_PROFILE", "Un proceso excede las clases de datos declaradas por el perfil " + profile.agentId + ".");
       }
     }
     if (!profile.boundaries || typeof profile.boundaries !== "object" || Array.isArray(profile.boundaries)) {

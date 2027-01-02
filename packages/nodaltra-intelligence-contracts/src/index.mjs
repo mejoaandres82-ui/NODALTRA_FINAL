@@ -506,22 +506,34 @@ export function validateOperatingSystemBaseline(input) {
       object(metric, metricField);
       exactKeys(metric, [
         "metricId","description","unit","direction","baselineValue","targetValue",
-        "minimumValue","maximumValue","criticality","measurementMethod"
+        "minimumValue","maximumValue","criticality","measurementMethod","valueType","allowedValues"
       ], metricField);
       const metricId = code(metric.metricId, metricField + ".metricId");
       if (metricById.has(metricId)) fail("DUPLICATE_METRIC", "metricId debe ser único en todos los pathways.");
-      const direction = oneOf(metric.direction, new Set(["higher_is_better","lower_is_better","within_range"]), metricField + ".direction");
-      const baselineValue = finiteNumber(metric.baselineValue, metricField + ".baselineValue");
+      const direction = oneOf(metric.direction, new Set(["higher_is_better","lower_is_better","within_range","observe_only"]), metricField + ".direction");
+      const valueType = metric.valueType == null ? "number" : oneOf(metric.valueType, new Set(["number","category","text","date","boolean"]), metricField + ".valueType");
+      const allowedValues = metric.allowedValues == null ? [] : uniqueTexts(metric.allowedValues, metricField + ".allowedValues", 0, 50, 120);
+      const baselineValue = metric.baselineValue == null ? null : finiteNumber(metric.baselineValue, metricField + ".baselineValue");
       const targetValue = metric.targetValue == null ? null : finiteNumber(metric.targetValue, metricField + ".targetValue");
       const minimumValue = metric.minimumValue == null ? null : finiteNumber(metric.minimumValue, metricField + ".minimumValue");
       const maximumValue = metric.maximumValue == null ? null : finiteNumber(metric.maximumValue, metricField + ".maximumValue");
-      if (direction === "within_range") {
-        if (minimumValue === null || maximumValue === null || minimumValue > maximumValue) fail("METRIC_RANGE_REQUIRED", metricField + " requiere minimumValue y maximumValue válidos.");
-      } else if (targetValue === null) fail("METRIC_TARGET_REQUIRED", metricField + " requiere targetValue para evaluar el resultado.");
+      if (valueType === "category" && allowedValues.length < 2) fail("METRIC_CATEGORY_VALUES_REQUIRED", metricField + " requiere allowedValues para una métrica categórica.");
+      if (valueType !== "category" && allowedValues.length) fail("UNEXPECTED_METRIC_CATEGORY_VALUES", metricField + " no debe declarar allowedValues si no es categórica.");
+      if (direction === "observe_only") {
+        if (baselineValue !== null || targetValue !== null || minimumValue !== null || maximumValue !== null) {
+          fail("OBSERVE_ONLY_METRIC_HAS_TARGET", metricField + " no puede declarar baselineValue, targetValue ni rangos cuando direction=observe_only.");
+        }
+      } else {
+        if (valueType !== "number") fail("NON_NUMERIC_METRIC_REQUIRES_OBSERVE_ONLY", metricField + " solo admite comparación de objetivos para métricas numéricas.");
+        if (baselineValue === null) fail("METRIC_BASELINE_REQUIRED", metricField + " requiere baselineValue para comparar resultados.");
+        if (direction === "within_range") {
+          if (minimumValue === null || maximumValue === null || minimumValue > maximumValue) fail("METRIC_RANGE_REQUIRED", metricField + " requiere minimumValue y maximumValue válidos.");
+        } else if (targetValue === null) fail("METRIC_TARGET_REQUIRED", metricField + " requiere targetValue para evaluar el resultado.");
+      }
       const normalized = {
         metricId, description: text(metric.description, metricField + ".description", 400),
-        unit: text(metric.unit, metricField + ".unit", 40), direction, baselineValue,
-        targetValue, minimumValue, maximumValue,
+        unit: text(metric.unit, metricField + ".unit", 40), direction, valueType, allowedValues,
+        baselineValue, targetValue, minimumValue, maximumValue,
         criticality: oneOf(metric.criticality, CRITICALITY, metricField + ".criticality"),
         measurementMethod: text(metric.measurementMethod, metricField + ".measurementMethod", 180)
       };
@@ -681,13 +693,27 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
     const metricId = code(metric.metricId, field + ".metricId");
     const definition = pathway.metrics.find(item => item.metricId === metricId);
     if (!definition) fail("OBSERVATION_METRIC_NOT_REGISTERED", field + " no está definido en el baseline.");
-    const value = finiteNumber(metric.value, field + ".value");
+    let value;
+    if (definition.valueType === "number") {
+      value = finiteNumber(metric.value, field + ".value");
+    } else if (definition.valueType === "category" || definition.valueType === "text") {
+      value = text(metric.value, field + ".value", definition.valueType === "category" ? 120 : 180);
+      if (definition.valueType === "category" && !definition.allowedValues.includes(value)) {
+        fail("OBSERVATION_METRIC_VALUE_NOT_ALLOWED", field + " no pertenece a los valores categóricos autorizados por el baseline.");
+      }
+    } else if (definition.valueType === "date") {
+      value = date(metric.value, field + ".value");
+    } else if (definition.valueType === "boolean") {
+      value = booleanValue(metric.value, field + ".value");
+    } else {
+      fail("OBSERVATION_METRIC_TYPE_UNSUPPORTED", field + " utiliza un tipo de dato no soportado.");
+    }
     const unit = text(metric.unit, field + ".unit", 40);
     if (unit !== definition.unit) fail("OBSERVATION_METRIC_UNIT_MISMATCH", field + " utiliza una unidad distinta a la del baseline.");
     const metricObservedAt = dateTime(metric.observedAt, field + ".observedAt");
     if (Date.parse(metricObservedAt) > Date.parse(recordedAt)) fail("OBSERVATION_TIME_ORDER_INVALID", field + ".observedAt no puede ser posterior a recordedAt.");
     return {
-      metricId, value, unit,
+      metricId, value, unit, valueType: definition.valueType,
       classification: oneOf(metric.classification, OBSERVATION_CLASSIFICATIONS, field + ".classification"),
       observedAt: metricObservedAt,
       evidenceRefs: uniqueTexts(metric.evidenceRefs, field + ".evidenceRefs", 1, 20, 240)
@@ -846,6 +872,9 @@ export function evaluateOperatingTrustReadiness(input) {
     const definition = criticalPathways.flatMap(pathway => pathway.metrics)
       .find(metric => metric.metricId === metricId);
     if (!definition) fail("OUTCOME_METRIC_NOT_REGISTERED", field + " no está definido en un pathway crítico.");
+    if (definition.valueType !== "number" || definition.direction === "observe_only") {
+      fail("OUTCOME_METRIC_NOT_COMPARABLE", field + " no puede evaluarse como objetivo; es una métrica de observación, no una métrica numérica con meta aprobada.");
+    }
     const baselineValue = finiteNumber(item.baselineValue, field + ".baselineValue");
     const observedValue = finiteNumber(item.observedValue, field + ".observedValue");
     if (baselineValue !== definition.baselineValue) fail("OUTCOME_BASELINE_MISMATCH", field + " no coincide con la línea base aprobada.");
