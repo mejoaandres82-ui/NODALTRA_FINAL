@@ -12,8 +12,8 @@ test("new system role templates are versioned and least-privilege by default", (
   assert.deepEqual([...roles.keys()].sort(), [
     "agro_cost_recorder", "agro_input_controller", "agro_input_storekeeper",
     "auditor_readonly", "carrier_driver", "case_owner", "field_advisor",
-    "logistics_dispatcher", "manager", "operator", "owner", "producer", "procurement_approver",
-    "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"
+    "logistics_dispatcher", "manager", "operator", "owner", "procurement_approver",
+    "procurement_clerk", "procurement_preparer", "producer", "quality_inspector", "viewer"
   ]);
   assert.deepEqual([...roles.get("procurement_clerk").permissions], ["procurement.assigned.read"]);
   assert.deepEqual([...roles.get("procurement_preparer").permissions], ["procurement.read", "procurement.order.create", "procurement.order.submit"]);
