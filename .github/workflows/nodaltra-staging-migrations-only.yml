@@ -155,7 +155,7 @@ jobs:
         run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
       - name: Require a clean post-migration preflight
         run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
-      - name: Verify 044-061 ledger, source controls, RLS and append-only grants
+      - name: Verify 044-062 ledger, source controls, RLS and append-only grants
         run: |
           node --input-type=module <<'NODE'
           import { createPostgresPool } from "./packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
@@ -177,7 +177,8 @@ jobs:
             "058_agro_cost_source_ledger_v2.sql",
             "059_agro_input_inventory_ledger.sql",
             "060_agro_cost_coverage_attestations.sql",
-            "061_pin_internal_trigger_function_search_path.sql"
+            "061_pin_internal_trigger_function_search_path.sql",
+            "062_remove_duplicate_outbox_pending_index.sql"
           ];
           const protectedTables = [
             "nodaltra_operating_system_baselines",
@@ -246,6 +247,24 @@ jobs:
             if (triggerFunctions.rowCount !== 4 || unsafeFunctions.length) {
               throw new Error("Internal trigger function search_path verification failed: " +
                 unsafeFunctions.map(row => row.proname).join(", "));
+            }
+            const outboxIndexState = await pool.query(`
+              SELECT
+                to_regclass('public.nodaltra_outbox_pending') IS NULL AS legacy_duplicate_absent,
+                to_regclass('public.nodaltra_outbox_claimable') IS NOT NULL AS canonical_index_present,
+                (
+                  SELECT count(*)::integer
+                  FROM pg_index i
+                  WHERE i.indrelid='public.nodaltra_outbox'::regclass
+                    AND pg_get_indexdef(i.indexrelid) LIKE
+                      '%USING btree (available_at, created_at) WHERE (published_at IS NULL)'
+                ) AS equivalent_partial_indexes
+            `);
+            const outboxIndex = outboxIndexState.rows[0];
+            if (!outboxIndex.legacy_duplicate_absent ||
+                !outboxIndex.canonical_index_present ||
+                outboxIndex.equivalent_partial_indexes !== 1) {
+              throw new Error("Duplicate outbox index cleanup verification failed.");
             }
             const rls = await pool.query(
               "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, " +
