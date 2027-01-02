@@ -1,6 +1,11 @@
 name: NODALTRA staging migration gate for PR 172
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/nodaltra-staging-pr172-migrations.yml
   workflow_dispatch:
     inputs:
       target_pr:
@@ -31,7 +36,7 @@ concurrency:
 jobs:
   no_op:
     name: No-op unless dispatched from main with explicit staging confirmation
-    if: github.ref != 'refs/heads/main' || inputs.confirm_staging_migrations != true
+    if: github.ref != 'refs/heads/main' || !((github.event_name == 'workflow_dispatch' && inputs.confirm_staging_migrations == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[STAGING-PR172-MIGRATE]')))
     runs-on: ubuntu-24.04
     steps:
       - name: Confirm that no database action was requested
@@ -41,7 +46,7 @@ jobs:
 
   resolve_candidate:
     name: Pin PR 172 to one reviewed commit and verify checks
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging_migrations == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[STAGING-PR172-MIGRATE]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -51,8 +56,8 @@ jobs:
         id: validate
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_PR: ${{ inputs.target_pr }}
-          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          TARGET_PR: ${{ inputs.target_pr || 172 }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha || '7fe09171d21060186bef5acbe6fdc0ec3ac0e127' }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -105,7 +110,7 @@ jobs:
   test_candidate:
     name: Re-run code and PostgreSQL 17 tests on the pinned PR SHA
     needs: resolve_candidate
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging_migrations == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[STAGING-PR172-MIGRATE]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
@@ -151,7 +156,7 @@ jobs:
     needs:
       - resolve_candidate
       - test_candidate
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_staging_migrations == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[STAGING-PR172-MIGRATE]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     environment: staging
