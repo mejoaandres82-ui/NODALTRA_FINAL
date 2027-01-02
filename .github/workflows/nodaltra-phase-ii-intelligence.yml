@@ -1,0 +1,69 @@
+name: NODALTRA Phase II Intelligence
+
+on:
+  pull_request:
+    paths:
+      - "apps/nodaltra-api/**"
+      - "packages/nodaltra-intelligence-contracts/**"
+      - "packages/nodaltra-intelligence-engine/**"
+      - "packages/nodaltra-business-models/**"
+      - "docs/NODALTRA_PHASE_II_IMPLEMENTATION.md"
+      - ".github/workflows/nodaltra-phase-ii-intelligence.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/nodaltra-api/**"
+      - "packages/nodaltra-intelligence-contracts/**"
+      - "packages/nodaltra-intelligence-engine/**"
+      - "packages/nodaltra-business-models/**"
+      - "docs/NODALTRA_PHASE_II_IMPLEMENTATION.md"
+      - ".github/workflows/nodaltra-phase-ii-intelligence.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-phase-ii-intelligence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodaltra_ci_password
+          POSTGRES_DB: nodaltra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodaltra_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install API dependencies
+        working-directory: apps/nodaltra-api
+        run: npm install --no-audit --no-fund
+      - name: Intelligence engine syntax and golden tests
+        run: npm --prefix packages/nodaltra-intelligence-engine run check
+      - name: API tests, including Acompaña and authenticated resolver contracts
+        working-directory: apps/nodaltra-api
+        run: npm test
+      - name: Business model registry checks
+        run: npm --prefix packages/nodaltra-business-models run check
+      - name: Cloudflare Worker build
+        working-directory: apps/nodaltra-api
+        run: npm run build
+      - name: Enforce Worker bundle budget
+        working-directory: apps/nodaltra-api
+        run: npm run check:budget

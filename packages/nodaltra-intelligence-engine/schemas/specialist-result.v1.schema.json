@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/schemas/specialist-result.v1.schema.json",
+  "title": "NODALTRA Specialist Result v1",
+  "description": "Bounded specialist result. Findings must reference facts/evidence provided in the scoped task. Only read/analyze levels are allowed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "specialistCatalogVersion",
+    "specialistId",
+    "contextId",
+    "status",
+    "actionLevel",
+    "summary",
+    "findings",
+    "usedTools",
+    "missingInformation",
+    "limitations",
+    "generatedAt",
+    "executableActions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "specialistCatalogVersion": {
+      "const": 1
+    },
+    "specialistId": {
+      "enum": [
+        "agricultural_production",
+        "livestock",
+        "inventory_availability",
+        "quality_traceability",
+        "cost_intelligence",
+        "market_price_intelligence",
+        "commercial_negotiation",
+        "buyer_demand",
+        "supplier_intelligence",
+        "logistics_intelligence",
+        "climate_production_risk",
+        "economic_decision",
+        "regulatory_compliance",
+        "service_discovery",
+        "central_orchestrator"
+      ]
+    },
+    "contextId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "status": {
+      "enum": [
+        "complete",
+        "partial",
+        "abstained",
+        "failed"
+      ]
+    },
+    "actionLevel": {
+      "enum": [
+        "L0",
+        "L1"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1600
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "statement",
+          "factRefs",
+          "evidenceRefs",
+          "severity"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "factRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            }
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "informational"
+            ]
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "factRefs": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "properties": {
+              "evidenceRefs": {
+                "minItems": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    "usedTools": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    "missingInformation": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "executableActions": {
+      "type": "array",
+      "maxItems": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "complete"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "findings": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

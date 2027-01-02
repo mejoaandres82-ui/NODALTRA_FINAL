@@ -49,7 +49,7 @@ test("distingue una venta de una inconformidad y detecta solicitudes de transpor
 
 test("expone únicamente herramientas de dominio declaradas", () => {
   const names=FIELD_AGENT_TOOLS.map(tool=>tool.function.name);
-  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_my_field_requests","suggest_field_flow"]);
+  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_agro_lot_decision_context","get_my_field_requests","suggest_field_flow"]);
   assert.equal(names.includes("execute_sql"),false);
   assert.equal(names.includes("publish_product"),false);
   assert.equal(names.includes("create_payment"),false);

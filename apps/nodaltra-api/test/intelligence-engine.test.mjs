@@ -1,0 +1,576 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  resolveAgroLotDecisionContext
+} from "../src/intelligence.mjs";
+import {
+  buildAgroLotDecisionContext,
+  calculateAgroSaleEconomics,
+  routeSpecialists,
+  createSpecialistTask,
+  validateSpecialistResult,
+  validateServiceOpportunityCandidate,
+  transitionServiceLifecycle,
+  measureForecastAccuracy,
+  createM26OperationAssessmentRequest,
+  validateM26OperationAssessment,
+  requestM26OperationAssessment,
+  toM25DecisionCaseDraft,
+  buildDecisionPathway
+} from "../../../packages/nodaltra-intelligence-engine/src/index.mjs";
+
+const TENANT = "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ACTOR = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const LOCATION = "location-cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const LOT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const LEGAL_ENTITY = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+
+function lotFixture() {
+  return {
+    productionLotId: LOT,
+    productionUnitId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    productionCycleId: null,
+    lotCode: "MAIZ-QRO-2026-001",
+    productCategory: "crop",
+    productCode: "MAIZ-BLANCO",
+    productName: "Maíz blanco",
+    speciesName: null,
+    varietyOrBreed: null,
+    producedOn: "2026-10-01",
+    quantityProduced: "12000.000",
+    quantityAvailable: "9500.000",
+    quantityReserved: "500.000",
+    quantitySold: "1800.000",
+    quantityLost: "200.000",
+    quantityUnit: "kg",
+    currency: "MXN",
+    harvestOn: "2026-10-10",
+    bestBefore: null,
+    qualityStatus: "pending",
+    status: "active",
+    stateCode: "MX-QRO",
+    municipalityName: "El Marqués",
+    productionUnitName: "Unidad productiva norte",
+    productionUnitType: "farm",
+    productionUnitVerificationStatus: "pending",
+    productiveArea: "12.500",
+    areaUnit: "ha",
+    cycleType: "crop",
+    cycleProductName: "Maíz blanco",
+    cycleSpeciesName: null,
+    cycleVarietyOrBreed: null,
+    cycleProductionSystem: "conventional",
+    cycleStartsOn: "2026-06-01",
+    cycleExpectedEndsOn: "2026-10-31",
+    cyclePlannedQuantity: "13000.000",
+    cycleActualQuantity: "12000.000",
+    cycleQuantityUnit: "kg",
+    cycleAreaPlanted: "12.000",
+    cycleAreaHarvested: "11.500",
+    cycleStatus: "completed"
+  };
+}
+
+function economicFixture(overrides = {}) {
+  return {
+    schemaVersion: 1,
+    currencyCode: "MXN",
+    commercialQuantity: { value: "10.000000", unit: "kg" },
+    product: {
+      productCode: "MAIZ-BLANCO",
+      presentation: "grain_bulk",
+      qualityGrade: "grade_2",
+      geographyCode: "MX-QRO"
+    },
+    productionCosts: [{
+      costId: "cost-001",
+      recordBasis: "actual",
+      evidenceStatus: "documented",
+      allocationStatus: "direct",
+      sourceRef: "agro-cost-ledger:cost-001",
+      evidenceRefs: ["invoice:folio-001"],
+      amountMinor: "100000",
+      currencyCode: "MXN"
+    }],
+    alternatives: [{
+      alternativeId: "buyer-offer-001",
+      label: "Oferta documentada del comprador A",
+      alternativeType: "sell_now",
+      price: {
+        basis: "buyer_offer",
+        amountMinorPerUnit: "15000",
+        currencyCode: "MXN",
+        unit: "kg",
+        productCode: "MAIZ-BLANCO",
+        presentation: "grain_bulk",
+        qualityGrade: "grade_2",
+        geographyCode: "MX-QRO",
+        observedAt: "2026-06-30T12:00:00.000Z",
+        sourceRef: "buyer-offer-evidence-001",
+        sourceSha256: "cd".repeat(32),
+        sourceStatus: "verified",
+        freshness: "fresh",
+        evidenceStatus: "documented",
+        counterpartyStatus: "verified",
+        paymentReliability: "verified_history",
+        commercialStatus: "open"
+      },
+      commissionBps: 500,
+      expectedLossBps: 0,
+      storageCostMinor: "0",
+      logisticsCostMinor: "0",
+      financingCostMinor: "0",
+      otherCostMinor: "0"
+    }],
+    ...overrides
+  };
+}
+
+test("construye un contexto de lote reproducible y fail-closed", async () => {
+  const input = {
+    tenantId: TENANT, actorId: ACTOR, locationId: LOCATION,
+    permissions: ["operations.read"],
+    retrievedAt: "2026-07-01T12:00:00.000Z",
+    operationDate: "2026-07-01",
+    lot: lotFixture(),
+    quality: { count: 2, latestStatus: "pending", latestCheckedAt: "2026-06-30T10:00:00.000Z" },
+    traceability: { count: 4, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }
+  };
+  const result = await buildAgroLotDecisionContext(input);
+  const repeat = await buildAgroLotDecisionContext(input);
+  assert.equal(result.snapshotHash, repeat.snapshotHash);
+  assert.equal(result.decisionId, repeat.decisionId);
+  assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(result.context.tenantId, TENANT);
+  assert.equal(result.scope.tenantContextUuid, result.context.tenantId);
+  assert.match(result.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(result.scope.tenantReferenceHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(result.scope.tenantReferenceHash, TENANT);
+  assert.match(result.context.actorId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(result.context.actorId, ACTOR);
+  assert.equal(result.context.legalAssessment.status, "UNKNOWN");
+  assert.equal(result.context.economicAssessment.status, "insufficient");
+  assert.equal(result.decisionGate.status, "review_required");
+  assert.equal(result.decisionGate.canRecommend, false);
+  assert.equal(result.decisionGate.canExecute, false);
+  assert.ok(result.pathway.some(step => step.status === "blocked_by_integration"));
+  assert.ok(result.context.facts.some(fact => fact.key === "lot.product_name" && fact.classification === "declared"));
+  assert.ok(result.context.facts.some(fact => fact.key === "quality.check_count" && fact.classification === "observed"));
+  assert.ok(result.context.facts.some(fact => fact.key === "production_cycle.actual_quantity" && fact.value === "12000.000" && fact.classification === "declared"));
+  assert.ok(result.context.facts.some(fact => fact.key === "production_unit.verification_status" && fact.value === "pending"));
+});
+
+test("un contexto no afirma autorización ni convierte precio indicativo en oferta", async () => {
+  const result = await buildAgroLotDecisionContext({
+    tenantId: TENANT, actorId: ACTOR, locationId: LOCATION,
+    permissions: ["operations.read"], retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: lotFixture(), quality: {}, traceability: {}
+  });
+  assert.equal(result.context.legalAssessment.professionalReviewRequired, true);
+  assert.match(result.context.economicAssessment.assumptions[0], /no se trata como oferta/i);
+  assert.match(result.notices.join(" "), /no certifican por sí mismos/i);
+});
+
+test("calcula net proceeds, margen y break-even con unidades menores enteras", () => {
+  const result = calculateAgroSaleEconomics(economicFixture());
+  assert.equal(result.status, "complete");
+  assert.equal(result.recommendationReady, true);
+  assert.equal(result.documentedProductionCostMinor, "100000");
+  assert.equal(result.alternatives[0].grossRevenueMinor, "150000");
+  assert.equal(result.alternatives[0].commissionMinor, "7500");
+  assert.equal(result.alternatives[0].netProceedsMinor, "142500");
+  assert.equal(result.alternatives[0].netMarginMinor, "42500");
+  assert.equal(result.alternatives[0].breakEvenPriceMinorPerUnit, "10527");
+  assert.equal(result.economicLeaderAlternativeId, "buyer-offer-001");
+});
+
+test("una referencia publicada nunca se trata como oferta firme ni habilita recomendación", () => {
+  const input = economicFixture();
+  input.alternatives[0].price.basis = "published_reference";
+  const result = calculateAgroSaleEconomics(input);
+  assert.equal(result.status, "partial");
+  assert.equal(result.recommendationReady, false);
+  assert.equal(result.economicLeaderAlternativeId, null);
+  assert.ok(result.missingInputs.includes("fresh_verified_documented_firm_buyer_offer_or_realized_price"));
+});
+
+test("precios con unidad o características no equivalentes no se comparan", () => {
+  const input = economicFixture();
+  input.alternatives[0].price.unit = "ton";
+  input.alternatives[0].price.qualityGrade = "grade_1";
+  const result = calculateAgroSaleEconomics(input);
+  assert.equal(result.alternatives[0].comparable, false);
+  assert.ok(result.alternatives[0].mismatches.includes("unit"));
+  assert.ok(result.alternatives[0].mismatches.includes("qualityGrade_mismatch"));
+  assert.equal(result.recommendationReady, false);
+});
+
+test("rechaza costos duplicados y monedas distintas", () => {
+  const duplicate = economicFixture();
+  duplicate.productionCosts.push({ ...duplicate.productionCosts[0] });
+  assert.throws(() => calculateAgroSaleEconomics(duplicate), { code: "DUPLICATE_COST" });
+  const currencyMismatch = economicFixture();
+  currencyMismatch.productionCosts[0].currencyCode = "USD";
+  assert.throws(() => calculateAgroSaleEconomics(currencyMismatch), { code: "CURRENCY_MISMATCH" });
+});
+
+test("orquestador selecciona especialistas por intención y limita a cuatro", () => {
+  const route = routeSpecialists({ intent: "sell_lot", maxSpecialists: 3 });
+  assert.deepEqual(route.selectedSpecialists, ["inventory_availability", "quality_traceability", "cost_intelligence"]);
+  assert.equal(route.mode, "scoped_contract_routing_only");
+  assert.throws(() => routeSpecialists({ intent: "unknown" }), { code: "UNSUPPORTED_SPECIALIST_INTENT" });
+  assert.throws(() => routeSpecialists({ intent: "sell_lot", maxSpecialists: 5 }), { code: "INVALID_INTEGER" });
+});
+
+test("el ciclo de servicio bloquea piloto sin revisiones y activación sin service owner", () => {
+  assert.throws(() => transitionServiceLifecycle({
+    currentStatus: "legal_review_pending", nextStatus: "approved_for_pilot",
+    actorRole: "analyst", evidenceRefs: ["case-1"], approvals: { economic: "approved", legal: "pending" }
+  }), { code: "SERVICE_REVIEWS_REQUIRED" });
+  assert.throws(() => transitionServiceLifecycle({
+    currentStatus: "pilot_validated", nextStatus: "enabled",
+    actorRole: "analyst", evidenceRefs: ["pilot-1"], approvals: { human: "approved" }
+  }), { code: "SERVICE_OWNER_APPROVAL_REQUIRED" });
+  const enabled = transitionServiceLifecycle({
+    currentStatus: "pilot_validated", nextStatus: "enabled",
+    actorRole: "service_owner", evidenceRefs: ["pilot-1", "approval-1"], approvals: { human: "approved" }
+  });
+  assert.equal(enabled.activationPermitted, true);
+});
+
+test("mide precisión de pronóstico fuera de muestra sin entrenar modelos", () => {
+  const metrics = measureForecastAccuracy({
+    modelVersion: "yield-forecast/1.2.0",
+    mode: "temporal_holdout",
+    unit: "t",
+    minimumSampleSize: 3,
+    samples: [
+      { actual: "10", predicted: "12", unit: "t" },
+      { actual: "20", predicted: "18", unit: "t" },
+      { actual: "0", predicted: "1", unit: "t" }
+    ]
+  });
+  assert.equal(metrics.sampleCount, 3);
+  assert.equal(metrics.mae, "1.666667");
+  assert.equal(metrics.bias, "0.333333");
+  assert.equal(metrics.wapePct, "16.666667");
+  assert.equal(metrics.validationStatus, "out_of_sample_metrics_available");
+  assert.equal(metrics.modelTrainingPerformed, false);
+});
+
+test("adaptador M26 no inventa resultado cuando el evaluador operativo no existe", async () => {
+  const missing = createM26OperationAssessmentRequest({
+    correlationId: "11111111-1111-4111-8111-111111111111",
+    authenticatedScope: {
+      tenantContextUuid: "11111111-1111-5111-8111-111111111111",
+      actorContextUuid: "22222222-2222-5222-8222-222222222222",
+      legalEntityId: LEGAL_ENTITY
+    },
+    operation: { operationType: "agro_lot_sale", operationDate: "2026-07-01" }
+  });
+  assert.equal(missing.status, "needs_information");
+  assert.ok(missing.missingFields.includes("activityCode"));
+  const unavailable = await requestM26OperationAssessment({ request: { schemaVersion: 1 }, transport: null });
+  assert.equal(unavailable.status, "not_configured");
+});
+
+test("un resultado M26 positivo con regla no aprobada se degrada a revisión", () => {
+  const assessment = validateM26OperationAssessment({
+    status: "ALLOW", operationDate: "2026-07-01", rulesetVersion: "m26-test/1",
+    ruleRefs: [{ ruleId: "sale_rule", version: 1, status: "draft" }],
+    sources: [{ sourceId: "law-source", sourceStatus: "verified", freshness: "fresh" }],
+    missingFacts: [], conditionsOutstanding: [], professionalReviewRequired: false
+  }, "2026-07-01");
+  assert.equal(assessment.status, "REVIEW_REQUIRED");
+  assert.equal(assessment.authorizationGranted, false);
+});
+
+test("el adaptador M25 se limita al create contract real y pide legal_entity_id", async () => {
+  const context = await buildAgroLotDecisionContext({
+    tenantId: TENANT, actorId: ACTOR, locationId: LOCATION,
+    permissions: ["operations.read"], retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: lotFixture(), quality: {}, traceability: {}
+  });
+  const missing = toM25DecisionCaseDraft({
+    decisionContext: context.context, snapshotHash: context.snapshotHash,
+    question: "¿Conviene vender el lote MAIZ-QRO-2026-001?"
+  });
+  assert.equal(missing.status, "needs_information");
+  assert.ok(missing.missingFields.includes("legal_entity_id"));
+  const mapped = toM25DecisionCaseDraft({
+    legalEntityId: LEGAL_ENTITY,
+    decisionContext: context.context,
+    snapshotHash: context.snapshotHash,
+    question: "¿Conviene vender el lote MAIZ-QRO-2026-001?",
+    operationRef: "agro_lot:" + LOT
+  });
+  assert.equal(mapped.status, "ready_for_m25_adapter");
+  assert.equal(mapped.createPayload.legal_entity_id, LEGAL_ENTITY);
+  assert.ok(mapped.createPayload.source_refs.includes("agro_lot:" + LOT));
+  assert.equal(mapped.createPayload.question, "¿Conviene vender el lote MAIZ-QRO-2026-001?");
+});
+
+test("construye pathway de bloqueos, faltantes y aprobación humana", () => {
+  const pathway = buildDecisionPathway({
+    decisionGate: { status: "blocked" },
+    missingInformation: ["Verificar la actividad registrada."],
+    approvals: ["legal_reviewer"]
+  });
+  assert.equal(pathway.length, 3);
+  assert.equal(pathway[0].status, "blocked");
+  assert.equal(pathway[1].status, "missing_information");
+  assert.equal(pathway[2].status, "approval_required");
+});
+
+test("el resolver de lotes aplica filtros tenant/location en cada consulta", async () => {
+  const calls = [];
+  const fakeClient = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM nodaltra_business_model_profiles")) {
+        assert.match(sql, /WHERE tenant_id=\$1/);
+        return { rows: [{
+          industryCode: "crop_producer",
+          organizationStructure: "single_location",
+          profileRevision: "3",
+          schemaVersion: 1,
+          profileJson: {
+            schemaVersion: 1, industryCode: "crop_producer",
+            organizationStructure: "single_location",
+            enabledModules: ["agro_production"], settings: {}
+          }
+        }] };
+      }
+      if (sql.includes("FROM nodaltra_agro_lots l")) {
+        assert.match(sql, /WHERE l\.tenant_id=\$1 AND l\.location_id=\$2 AND l\.production_lot_id=\$3::uuid/);
+        return { rows: [{
+          ...lotFixture(),
+          stateCode: "MX-QRO",
+          productionUnitName: "Unidad productiva norte"
+        }] };
+      }
+      if (sql.includes("FROM nodaltra_agro_quality_checks")) {
+        return { rows: [{ count: 1, latestStatus: "passed", latestCheckedAt: "2026-06-30T10:00:00.000Z" }] };
+      }
+      if (sql.includes("FROM nodaltra_agro_traceability_events")) {
+        return { rows: [{ count: 2, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }] };
+      }
+      throw new Error("Unexpected SQL in lot resolver");
+    }
+  };
+  const result = await resolveAgroLotDecisionContext(fakeClient, {
+    tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+    permissions: ["operations.read"], lotId: LOT
+  });
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].params[0], TENANT);
+  for (const call of calls.slice(1)) {
+    assert.equal(call.params[0], TENANT);
+    assert.equal(call.params[1], LOCATION);
+  }
+  assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(result.scope.tenantContextUuid, result.context.tenantId);
+  assert.match(result.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(result.organization.industryCode, "crop_producer");
+  assert.equal(result.scope.membershipReferenceHash, null);
+  assert.equal(result.operation.lotId, LOT);
+  assert.equal(result.context.legalAssessment.status, "UNKNOWN");
+  await assert.rejects(
+    () => resolveAgroLotDecisionContext(fakeClient, {
+      tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+      permissions: ["operations.read"]
+    }),
+    { code: "LOT_LOCATOR_REQUIRED" }
+  );
+});
+
+test("una contraparte no verificada o sin historial/garantía de pago no habilita recomendación", () => {
+  const input = economicFixture();
+  input.alternatives[0].price.paymentReliability = "unknown";
+  const result = calculateAgroSaleEconomics(input);
+  assert.equal(result.recommendationReady, false);
+  assert.ok(result.alternatives[0].warnings.some(warning => /confiabilidad de pago/i.test(warning)));
+  assert.ok(result.missingInputs.includes("verified_counterparty_and_payment_reliability_evidence"));
+});
+
+test("tenant contract UUID is stable without replacing los IDs reales de NODALTRA", async () => {
+  const input = {
+    tenantId: "tenant-11111111-1111-4111-8111-111111111111",
+    locationId: "location-22222222-2222-4222-8222-222222222222",
+    actorId: ACTOR,
+    permissions: ["operations.read"],
+    retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: lotFixture()
+  };
+  const first = await buildAgroLotDecisionContext(input);
+  const second = await buildAgroLotDecisionContext(input);
+  assert.equal(first.context.tenantId, second.context.tenantId);
+  assert.match(first.scope.tenantContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(first.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.match(first.scope.tenantReferenceHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(first.context.tenantId, input.tenantId);
+  assert.notEqual(first.context.actorId, ACTOR);
+  await assert.rejects(
+    () => buildAgroLotDecisionContext({ ...input, tenantId: "tenant with spaces" }),
+    { code: "INVALID_SCOPE_ID" }
+  );
+});
+
+test("M26 positivo exige regla aprobada y fuente oficial verificada vinculada", () => {
+  const missingEvidence = validateM26OperationAssessment({
+    status: "ALLOW", operationDate: "2026-07-01", rulesetVersion: "m26-test/1",
+    ruleRefs: [{ ruleId: "sale_rule", version: 1, status: "approved", sourceIds: ["official-source-1"] }],
+    sources: [], missingFacts: [], conditionsOutstanding: [], professionalReviewRequired: false
+  }, "2026-07-01");
+  assert.equal(missingEvidence.status, "UNKNOWN");
+  assert.equal(missingEvidence.authorizationGranted, false);
+
+  const verified = validateM26OperationAssessment({
+    status: "ALLOW", operationDate: "2026-07-01", rulesetVersion: "m26-test/1",
+    ruleRefs: [{ ruleId: "sale_rule", version: 1, status: "approved", sourceIds: ["official-source-1"] }],
+    sources: [{
+      sourceId: "official-source-1",
+      canonicalUrl: "https://www.dof.gob.mx/nota_detalle.php",
+      sha256: "ef".repeat(32),
+      sourceStatus: "verified", freshness: "fresh"
+    }],
+    missingFacts: [], conditionsOutstanding: [], professionalReviewRequired: false
+  }, "2026-07-01");
+  assert.equal(verified.status, "ALLOW");
+  assert.equal(verified.authorizationGranted, false);
+});
+
+test("el resolver rechaza lectura sin operations.read antes de consultar la base", async () => {
+  let queries = 0;
+  const fakeClient = { async query() { queries++; return { rows: [] }; } };
+  await assert.rejects(
+    () => resolveAgroLotDecisionContext(fakeClient, {
+      tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
+      permissions: ["b2b.read"], lotId: LOT
+    }),
+    { code: "PERMISSION_DENIED" }
+  );
+  assert.equal(queries, 0);
+});
+
+test("las tareas y resultados de especialistas no pueden escalar permisos ni contexto", () => {
+  const task = createSpecialistTask({
+    specialistId: "inventory_availability",
+    contextId: "ctx_example_lot",
+    factRefs: ["lot.quantity_available", "lot.quality_status"],
+    evidenceRefs: ["agro_lot_snapshot"],
+    authorizedPermissions: ["operations.read"],
+    maxToolCalls: 1,
+    maxRetries: 1
+  });
+  assert.deepEqual(task.allowedTools, ["operations.read"]);
+  assert.equal(task.executionEnabled, false);
+  const result = validateSpecialistResult({
+    schemaVersion: 1,
+    specialistId: "inventory_availability",
+    contextId: "ctx_example_lot",
+    status: "complete",
+    actionLevel: "L1",
+    summary: "El ledger registra 9,500 kg disponibles; falta verificar físicamente el lote.",
+    findings: [{
+      code: "AVAILABLE_QUANTITY_FROM_LEDGER",
+      statement: "La disponibilidad indicada procede del ledger y no de un conteo físico.",
+      factRefs: ["lot.quantity_available"],
+      evidenceRefs: ["agro_lot_snapshot"],
+      severity: "medium"
+    }],
+    usedTools: ["operations.read"],
+    missingInformation: ["Conteo físico de existencias."],
+    limitations: ["No existe verificación física independiente."],
+    generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task);
+  assert.equal(result.status, "complete");
+  assert.deepEqual(result.executableActions, []);
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L1", summary: "Hallazgo",
+    findings: [{
+      code: "OUT_OF_SCOPE", statement: "Acceso ajeno.",
+      factRefs: ["other_tenant.private_margin"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: ["operations.read"], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "SPECIALIST_EVIDENCE_OUT_OF_SCOPE" });
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L2", summary: "Preparar una venta",
+    findings: [{
+      code: "ACTION", statement: "Crear oferta.",
+      factRefs: ["lot.quantity_available"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: [], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "INVALID_ENUM" });
+  assert.throws(() => validateSpecialistResult({
+    schemaVersion: 1, specialistId: "inventory_availability", contextId: "ctx_example_lot",
+    status: "complete", actionLevel: "L1", summary: "Hallazgo",
+    findings: [{
+      code: "ACTION", statement: "Aprobar norma.",
+      factRefs: ["lot.quantity_available"], evidenceRefs: [], severity: "high"
+    }],
+    usedTools: ["m26.rule.approve"], generatedAt: "2026-07-01T12:00:00.000Z"
+  }, task), { code: "SPECIALIST_TOOL_PERMISSION_ESCALATION" });
+});
+
+test("descubrimiento de servicios conserva señales y nunca valida mercado ni activa candidato", () => {
+  const candidate = validateServiceOpportunityCandidate({
+    schemaVersion: 1,
+    serviceId: "shared_cold_storage",
+    lifecycleStatus: "candidate",
+    problemCategory: "storage_constraint",
+    problemStatement: "Productores de la región reportan falta recurrente de almacenamiento refrigerado.",
+    targetSegments: ["productores de hortalizas"],
+    providers: ["operadores de cámaras frigoríficas"],
+    beneficiaries: ["productores", "compradores"],
+    participatingActors: ["productores", "transportistas", "operadores de frío"],
+    demandEvidence: [
+      {
+        evidenceRef: "signal-001", signalType: "producer_request", classification: "DECLARED",
+        occurredAt: "2026-06-01T10:00:00.000Z", organizationRefHash: "aa".repeat(32), freshness: "fresh"
+      },
+      {
+        evidenceRef: "signal-002", signalType: "storage_constraint", classification: "OBSERVED",
+        occurredAt: "2026-06-02T10:00:00.000Z", organizationRefHash: "aa".repeat(32), freshness: "fresh"
+      }
+    ],
+    demandSummary: { observationWindowDays: 30 },
+    economicModel: {
+      currencyCode: "MXN", revenueModel: "service_fee", evidenceStatus: "documented",
+      expectedRevenueMinor: "500000", variableCostMinor: "100000",
+      fixedCostMinor: "200000", capitalRequiredMinor: "1000000",
+      customerAcquisitionCostMinor: "25000"
+    },
+    operationalFeasibility: { status: "requires_review", evidenceRefs: [] },
+    legalReview: { status: "pending", ruleRefs: [], sourceRefs: [] },
+    riskProfile: ["Disponibilidad eléctrica y costo de refrigeración."],
+    successMetrics: ["Merma evitada por tonelada almacenada."],
+    terminationConditions: ["No alcanzar ocupación mínima validada en el piloto."]
+  });
+  assert.equal(candidate.demandAssessment.distinctOrganizationCount, 1);
+  assert.equal(candidate.demandAssessment.status, "single_organization_signal_only");
+  assert.equal(candidate.demandAssessment.marketValidated, false);
+  assert.equal(candidate.economicAssessment.readiness, "ready_for_human_economic_review");
+  assert.equal(candidate.legalAssessment.readiness, "review_required");
+  assert.equal(candidate.pilotApprovalPermitted, false);
+  assert.equal(candidate.activationPermitted, false);
+  assert.ok(candidate.missingInputs.includes("operational_feasibility_evidence"));
+  assert.throws(() => validateServiceOpportunityCandidate({
+    schemaVersion: 1, serviceId: "bad_candidate", lifecycleStatus: "enabled"
+  }), { code: "SERVICE_CANDIDATE_CANNOT_SELF_ADVANCE" });
+});
+
+test("normaliza los campos DATE de PostgreSQL al snapshot y a los hechos ISO date", async () => {
+  const input = {
+    tenantId: TENANT, actorId: ACTOR, locationId: LOCATION,
+    permissions: ["operations.read"], retrievedAt: "2026-07-01T12:00:00.000Z",
+    lot: { ...lotFixture(), producedOn: new Date("2026-10-01T00:00:00.000Z"), harvestOn: new Date("2026-10-10T00:00:00.000Z") }
+  };
+  const result = await buildAgroLotDecisionContext(input);
+  const producedOn = result.context.facts.find(fact => fact.key === "lot.produced_on");
+  const harvestOn = result.context.facts.find(fact => fact.key === "lot.harvest_on");
+  assert.equal(producedOn.value, "2026-10-01");
+  assert.equal(harvestOn.value, "2026-10-10");
+});
