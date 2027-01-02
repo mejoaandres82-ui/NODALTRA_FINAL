@@ -183,10 +183,17 @@ api.delete("/:factorId", async context => {
   try {
     const { env, token, verified } = await identity(context);
     const factorId = context.req.param("factorId");
+    const body = await context.req.json().catch(() => ({}));
+    if (body.confirm !== "REMOVE") {
+      throw new MfaError("MFA_REMOVAL_CONFIRMATION_REQUIRED", "Confirma explícitamente el retiro del autenticador.", 400);
+    }
     const { factors, factor } = await ownedFactor(env, token, factorId);
     const verifiedTotp = factors.filter(item => item.factorType === "totp" && item.status === "verified");
-    if (requiredForHighRisk(env) && factor.status === "verified" && verifiedTotp.length <= 1 && verified.assuranceLevel !== "aal2") {
-      throw new MfaError("MFA_LAST_FACTOR_REQUIRES_AAL2", "Para retirar el último autenticador verificado necesitas una sesión AAL2.", 403);
+    if (mfaRequiredForHighRisk(env) && factor.status === "verified" && verifiedTotp.length <= 1) {
+      throw new MfaError("MFA_LAST_FACTOR_REQUIRED", "No puedes retirar el último autenticador mientras AAL2 sea obligatorio.", 409);
+    }
+    if (mfaRequiredForHighRisk(env) && verified.assuranceLevel !== "aal2") {
+      throw new MfaError("MFA_STEP_UP_REQUIRED", "Confirma tu segundo factor antes de retirar un autenticador.", 403);
     }
     await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId), "DELETE");
     return context.json({ ok: true, factorId, removed: true });
