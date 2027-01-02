@@ -1,5 +1,6 @@
 import { isRecoveryCallback } from "./recovery-route.mjs";
 import { nextFieldIntakeStatuses, nextProducerSignalStatuses } from "./producer-queue.mjs";
+import { resolveWorkspaceTab, workspaceTabUrl, workspaceHistoryState } from "./workspace-navigation.mjs";
 
 if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) && !isRecoveryCallback(location.hash)) {
   await import("./field.mjs");
@@ -9,10 +10,45 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",selectedNetbackLotId:"",netbackTargetMarginBps:"",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",mfaPendingEnrollment:null,deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",navigationReady:false,navigationDepth:0,selectedNetbackLotId:"",netbackTargetMarginBps:"",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",mfaPendingEnrollment:null,deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const WORKSPACE_TAB_LABELS={overview:"Inicio",guide:"Cómo funciona",agro:"Inteligencia productiva","agro-market":"Mercado","agro-network":"Red de productores","agro-costs":"Costos productivos","agro-netback":"Rentabilidad","agro-inputs":"Insumos y almacén",requests:"Atención a productores","field-cases":"Casos asignados",procurement:"Proveedores y compras",logistics:"Logística y entregas",finance:"Pagos y conciliación",devices:"Terminales",flows:"Trazabilidad",team:"Personas",organization:"Organización","security-audit":"Registro de actividad","security-mfa":"Mi seguridad"};
+function updateWorkspaceChrome(){
+ $$(".nav-entry").forEach(button=>button.classList.toggle("active",button.dataset.tab===state.tab));
+ const crumb=$("#breadcrumb-current");if(crumb)crumb.textContent=WORKSPACE_TAB_LABELS[state.tab]||"Espacio de trabajo";
+ const back=$("[data-action='back']");if(back){back.disabled=state.navigationDepth<=0&&state.tab==="overview";back.setAttribute("aria-label",state.navigationDepth>0?"Volver a la sección anterior":"Volver al inicio");}
+ const quickGuide=$(".header-guide");if(quickGuide)quickGuide.classList.toggle("active",state.tab==="guide");
+}
+function persistWorkspaceTab(tab,{replace=false}={}){
+ const currentDepth=Number(window.history.state?.nodaltraDepth??state.navigationDepth??0);
+ const depth=replace?Math.max(0,currentDepth):currentDepth+1;
+ const url=workspaceTabUrl(window.location.href,tab);
+ const nextState=workspaceHistoryState(tab,depth,window.history.state);
+ if(replace)window.history.replaceState(nextState,"",url);else window.history.pushState(nextState,"",url);
+ state.navigationDepth=depth;
+}
+async function navigateWorkspaceTab(tab,{replaceHistory=false}={}){
+ const allowedTabs=$$(".nav-entry").map(button=>button.dataset.tab);
+ if(!allowedTabs.includes(tab))return;
+ if(tab===state.tab){updateWorkspaceChrome();return;}
+ state.tab=tab;
+ persistWorkspaceTab(tab,{replace:replaceHistory});
+ updateWorkspaceChrome();
+ await loadTab();
+}
+window.addEventListener("popstate",event=>{
+ if(!event.state?.nodaltraWorkspace)return;
+ const allowedTabs=$$(".nav-entry").map(button=>button.dataset.tab);
+ const next=resolveWorkspaceTab({requestedTab:event.state.nodaltraTab,currentTab:"overview",allowedTabs});
+ state.tab=next;
+ state.navigationDepth=Number(event.state.nodaltraDepth||0);
+ if(next!==event.state.nodaltraTab)persistWorkspaceTab(next,{replace:true});
+ updateWorkspaceChrome();
+ void loadTab();
+});
 const AGRO_QUALITY_ATTRIBUTE_OPTIONS=Object.freeze({
  crop:[["moisture_pct","Humedad","%"],["foreign_matter_pct","Materia extraña","%"],["defective_grain_pct","Grano defectuoso","%"],["grain_test_weight_kg_hl","Peso hectolítrico","kg/hL"],["diameter_mm","Diámetro","mm"],["soluble_solids_brix","Sólidos solubles","°Bx"],["surface_defect_pct","Defectos superficiales","%"]],
  livestock:[["live_weight_kg","Peso vivo","kg"],["age_months","Edad","months"],["body_condition_score_1_5","Condición corporal","score_1_5"]],
@@ -130,45 +166,47 @@ const canReadAgroCosts=()=>state.enabledModules.includes("agro_production")&&sta
 const canReadAgroInputs=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.inventory.read")===true;
 const canReadAgroEconomics=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.economics.read")===true;
 
+
 function renderShell(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
-  {label:"AGRO / OPERACIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia SIAP"],["agro-market","◇","Inteligencia económica"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad y precio"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
-  {label:"ATENCIÓN A PRODUCTORES",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Solicitudes y reportes"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
-  {label:"CADENA DE VALOR",items:[
+  {label:"ESPACIO DE TRABAJO",items:[["overview","⌂","Inicio"],["guide","◇","Cómo funciona NODALTRA"]]},
+  {label:"AGRO / PRODUCCIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia productiva"],["agro-market","◇","Mercado"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
+  {label:"ATENCIÓN",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Atención a productores"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
+  {label:"COMERCIALIZACIÓN",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Proveedores y compras"]]:[]),
    ...((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&(state.scope?.permissions?.includes("logistics.read")||state.scope?.permissions?.includes("logistics.assigned.read"))?[["logistics","⇄","Logística y entregas"]]:[]),
    ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
   ]},
-  {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
-  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[]),["security-mfa","◉","Mi seguridad"]]}
+  {label:"ORGANIZACIÓN",items:[...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),["security-mfa","◉","Mi seguridad"]]}
  ];
- if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
- const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
- const tabs=[["overview","Inicio"]];
- if(state.scope?.permissions?.includes("operations.read")){tabs.push(["agro","SIAP"]);tabs.push(["agro-market","Mercado"]);}
- if(canReadAgroNetwork())tabs.push(["agro-network","Red B2B"]);
- if(canReadAgroCosts())tabs.push(["agro-costs","Costos"]);
- if(canReadAgroEconomics())tabs.push(["agro-netback","Rentabilidad"]);
- if(canReadAgroInputs())tabs.push(["agro-inputs","Insumos"]);
- if(state.scope?.permissions?.includes("operations.read"))tabs.push(["flows","Flujos"]);
- if(state.scope?.permissions?.includes("team.manage"))tabs.push(["requests","Atención"]);
- if(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read")))tabs.push(["procurement","Compras"]);
- if((state.enabledModules.includes("carrier_network")||state.enabledModules.includes("logistics_dispatch"))&&(state.scope?.permissions?.includes("logistics.read")||state.scope?.permissions?.includes("logistics.assigned.read")))tabs.push(["logistics","Logística"]);
- if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
- if(state.scope?.permissions?.includes("field.assigned.read"))tabs.push(["field-cases","Casos asignados"]);
- if(state.scope?.permissions?.includes("security.audit.read"))tabs.push(["security-audit","Auditoría"]);
- tabs.push(["security-mfa","Mi seguridad"]);
- const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
+ const advancedItems=[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Trazabilidad"]]:[]),...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Registro de actividad"]]:[])];
+ const allowedTabs=[...groups.flatMap(group=>group.items.map(item=>item[0])),...advancedItems.map(item=>item[0])];
+ if(!state.navigationReady){
+  const requestedTab=new URL(window.location.href).searchParams.get("tab");
+  state.tab=resolveWorkspaceTab({requestedTab,currentTab:state.tab,allowedTabs});
+  const currentState=window.history.state;
+  if(currentState?.nodaltraWorkspace&&currentState.nodaltraTab===state.tab)state.navigationDepth=Number(currentState.nodaltraDepth||0);
+  else{window.history.replaceState(workspaceHistoryState(state.tab,0,currentState),"",workspaceTabUrl(window.location.href,state.tab));state.navigationDepth=0;}
+  state.navigationReady=true;
+ }else if(!allowedTabs.includes(state.tab)){
+  state.tab=resolveWorkspaceTab({currentTab:"overview",allowedTabs});
+  window.history.replaceState(workspaceHistoryState(state.tab,0,window.history.state),"",workspaceTabUrl(window.location.href,state.tab));
+  state.navigationDepth=0;
+ }
+ const renderItems=items=>items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("");
+ const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+renderItems(group.items)+'</div></section>').join("");
+ const advancedMarkup=advancedItems.length?'<details class="nav-advanced" '+(advancedItems.some(item=>item[0]===state.tab)?"open":"")+'><summary>Herramientas avanzadas</summary><div class="side-nav">'+renderItems(advancedItems)+'</div></details>':"";
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
   '<a class="brand" href="/" aria-label="NODALTRA inicio"><span class="brand-mark">N.</span><span><strong>NODALTRA</strong><small>AGRO OPERATIONS</small></span></a>'+
-  '<div class="workspace-switch"><span class="eyebrow">UNIDAD / ORGANIZACIÓN</span><strong>'+esc(state.scope?.tenantName||"Organización")+'</strong><small><i></i>'+esc(state.scope?.locationName||"Sucursal")+'</small></div>'+
-  '<nav class="nav-groups" aria-label="Navegación Agro">'+navMarkup+'</nav>'+
-  '<div class="sidebar-bottom"><div class="runtime-state"><i></i><span><strong>Edge runtime</strong><small>POSTGRESQL · LIVE</small></span></div><div class="sidebar-profile"><span class="avatar">'+esc(initials)+'</span><span><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></span><button data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div>'+
-  '</aside><section class="workspace"><header class="topbar"><div class="topbar-left"><div class="breadcrumbs"><span>NODALTRA</span><b>›</b><span>Agro</span><b>›</b><strong id="breadcrumb-current">'+(state.tab==="overview"?"Inicio":state.tab)+'</strong></div><nav class="top-tabs" aria-label="Vistas">'+tabMarkup+'</nav></div>'+
-  '<div class="topbar-actions"><label class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Buscar módulo…" aria-label="Buscar módulos"><kbd>⌘ K</kbd></label><label class="scope-control"><span>UNIDAD / SUCURSAL</span><select id="scope-select" aria-label="Organización y sucursal">'+options+'</select></label><button class="utility-button" data-action="refresh" type="button" title="Actualizar datos" aria-label="Actualizar datos">↻</button><div class="user"><div class="avatar">'+esc(initials)+'</div><div><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></div><button data-action="logout" class="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div></header><main id="page" class="page"><div class="loading"><span class="spinner"></span> Cargando espacio Agro…</div></main><footer class="footer"><span>NODALTRA / AGRO OPERATIONS</span><span id="updated-at">Sincronizando</span></footer></section></div>';
+  '<div class="workspace-switch"><span class="eyebrow">TU ORGANIZACIÓN</span><strong>'+esc(state.scope?.tenantName||"Organización")+'</strong><small><i></i>'+esc(state.scope?.locationName||"Sucursal")+'</small></div>'+
+  '<nav class="nav-groups" aria-label="Navegación Agro">'+navMarkup+advancedMarkup+'</nav>'+
+  '<div class="sidebar-bottom"><div class="sidebar-profile"><span class="avatar">'+esc(initials)+'</span><span><strong>'+esc(state.user.displayName||"Usuario")+'</strong><small>'+esc(state.user.email||"")+'</small></span><button data-action="logout" title="Cerrar sesión" aria-label="Cerrar sesión">↗</button></div></div>'+
+  '</aside><section class="workspace"><header class="topbar"><div class="topbar-left"><div class="workspace-topbar-heading"><button class="workspace-back" data-action="back" type="button" disabled><span>←</span> Atrás</button><div class="breadcrumbs"><span>NODALTRA</span><b>›</b><span>Agro</span><b>›</b><strong id="breadcrumb-current">'+esc(WORKSPACE_TAB_LABELS[state.tab]||"Inicio")+'</strong></div></div><p class="workspace-subtitle">Tu espacio de trabajo agrícola</p></div>'+
+  '<div class="topbar-actions"><label class="global-search"><span>⌕</span><input id="global-search" type="search" placeholder="Buscar sección…" aria-label="Buscar secciones"><kbd>⌘ K</kbd></label><label class="scope-control"><span>ORGANIZACIÓN / SUCURSAL</span><select id="scope-select" aria-label="Organización y sucursal">'+options+'</select></label><button class="header-guide" data-tab="guide" type="button">◇ Guía visual</button><button class="utility-button" data-action="refresh" type="button" title="Actualizar datos" aria-label="Actualizar datos">↻</button></div></header><main id="page" class="page"><div class="loading"><span class="spinner"></span> Preparando tu espacio de trabajo…</div></main><footer class="footer"><span>NODALTRA · ESPACIO DE TRABAJO</span><span id="updated-at">Sincronizando</span></footer></section></div>';
+ updateWorkspaceChrome();
 }
 function businessModelModuleMarkup(model){
  if(!model)return '<p class="empty">Selecciona un giro para revisar sus módulos.</p>';
