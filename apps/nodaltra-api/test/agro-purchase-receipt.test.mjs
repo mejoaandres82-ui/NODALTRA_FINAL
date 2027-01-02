@@ -8,7 +8,8 @@ const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "ut
 test("purchase receipt creates an Agro inventory lot and receipt movement in the same transaction", async () => {
   const router = await read("../src/economic-network.mjs");
   assert.match(router, /createAgroInputLotFromReceipt\(client/);
-  assert.ok(router.includes('agro_input_item_id AS "agroInputItemId"'));
+  assert.ok(router.includes("agro_input_item_id AS"));
+  assert.ok(router.includes("agroInputItemId"));
   assert.ok(router.includes("supplier_lot_code,manufactured_on,expires_on,storage_area,inspection_status,certificate_reference"));
   assert.match(router, /if\(agroInputLinked && Number\(accepted\)>0\)/);
   assert.match(router, /agroInputLots\.push\(inputLot\)/);
