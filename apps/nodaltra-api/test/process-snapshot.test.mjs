@@ -46,8 +46,8 @@ test("inventory snapshot counts available stock and cost-linked movements", () =
     inputLots: available([{ availableQuantity: "5" }, { availableQuantity: "0" }]),
     movements: available([{ costEntryId: "c1" }, { costEntryId: null }])
   });
-  assert.equal(snapshot.steps[2].label, "1 lotes con existencia disponible");
-  assert.equal(snapshot.steps[4].label, "1 movimientos vinculados a costos");
+  assert.equal(snapshot.steps[2].label, "1 registro");
+  assert.equal(snapshot.steps[4].label, "1 registro");
 });
 
 test("manual decisions never appear as automatically completed", () => {
@@ -58,7 +58,7 @@ test("manual decisions never appear as automatically completed", () => {
 
 test("restricted and failed data sources are not misreported as empty", () => {
   const snapshot = buildProcessSnapshot("sales", {
-    offers: { state: "restricted" },
+    lots: { state: "restricted" },
     demands: { state: "error" },
     orders: { state: "unavailable" }
   });
@@ -66,4 +66,15 @@ test("restricted and failed data sources are not misreported as empty", () => {
   assert.equal(snapshot.steps[1].state, "error");
   assert.equal(snapshot.steps[2].state, "unavailable");
   assert.equal(snapshot.hasErrors, true);
+});
+
+test("sales readiness is based on the organization's own available lots, not public offers", () => {
+  const snapshot = buildProcessSnapshot("sales", {
+    lots: available([{ quantityAvailable: "12" }]),
+    demands: available([]),
+    orders: available([])
+  });
+  assert.equal(snapshot.steps[0].state, "recorded");
+  assert.equal(snapshot.steps[0].label, "1 registro");
+  assert.equal(snapshot.steps[1].state, "empty");
 });
