@@ -51,6 +51,7 @@ The workflow re-runs the API tests/build/bundle budget and migration package che
 
 - validates the staging-only endpoints and the pinned Supabase root CA;
 - runs the read-only preflight and accepts only pending migrations 061–063;
+- verifies the configured age recipient with a small encryption smoke test before opening the backup connection;
 - creates a PostgreSQL 17 custom-format backup, encrypts it with the configured age recipient, and verifies its SHA-256 manifest;
 - revalidates PR identity/SHA immediately before mutation;
 - applies the repository's checksummed migration chain through the existing migration runner;
