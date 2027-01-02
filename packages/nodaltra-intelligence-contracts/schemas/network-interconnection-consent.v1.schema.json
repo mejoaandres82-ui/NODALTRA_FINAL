@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nodaltra.invalid/schemas/network-interconnection-consent.v1.schema.json",
+  "title": "NODALTRA Network Interconnection Consent v1",
+  "description": "Bilateral, purpose-bound, expiring consent for a minimal tenant-to-tenant projection after both parties validate their individual operation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion","consentId","version","status","initiatorTenantId","counterpartyTenantId","serviceId","serviceVersion","purposeCode","direction","resourceTypes","dataClasses","fieldAllowlist","initiatorApproval","counterpartyApproval","validFrom","expiresAt","maxRecordsPerExchange","createdAt","revokedAt","revocationReason"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "consentId": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"},
+    "version": {"type": "integer","minimum": 1},
+    "status": {"enum": ["pending","active","suspended","revoked"]},
+    "initiatorTenantId": {"type": "string","format": "uuid"},
+    "counterpartyTenantId": {"type": "string","format": "uuid"},
+    "serviceId": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"},
+    "serviceVersion": {"type": "integer","minimum": 1},
+    "purposeCode": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"},
+    "direction": {"enum": ["initiator_to_counterparty","counterparty_to_initiator","bidirectional"]},
+    "resourceTypes": {"type": "array","minItems": 1,"maxItems": 40,"uniqueItems": true,"items": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"}},
+    "dataClasses": {
+      "type": "array","minItems": 1,"maxItems": 20,"uniqueItems": true,
+      "items": {"enum": ["product_catalog","inventory_availability","product_specification","quality_summary","commercial_quote","buyer_demand_aggregate","logistics_capacity","delivery_status"]}
+    },
+    "fieldAllowlist": {"type": "array","minItems": 1,"maxItems": 100,"uniqueItems": true,"items": {"type": "string","pattern": "^[a-z][a-z0-9_.-]{1,63}$"}},
+    "initiatorApproval": {"$ref": "#/$defs/approval"},
+    "counterpartyApproval": {"$ref": "#/$defs/approval"},
+    "validFrom": {"type": "string","format": "date-time"},
+    "expiresAt": {"type": "string","format": "date-time"},
+    "maxRecordsPerExchange": {"type": "integer","minimum": 1,"maximum": 1000},
+    "createdAt": {"type": "string","format": "date-time"},
+    "revokedAt": {"type": ["string","null"],"format": "date-time"},
+    "revocationReason": {"type": ["string","null"],"maxLength": 500}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "active"}},"required": ["status"]},
+      "then": {
+        "properties": {
+          "initiatorApproval": {"properties": {"decision": {"const": "approved"}}},
+          "counterpartyApproval": {"properties": {"decision": {"const": "approved"}}}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "approval": {
+      "type": "object","additionalProperties": false,"required": ["decision","approvedByActorId","approvedAt"],
+      "properties": {
+        "decision": {"enum": ["pending","approved","rejected"]},
+        "approvedByActorId": {"type": ["string","null"],"format": "uuid"},
+        "approvedAt": {"type": ["string","null"],"format": "date-time"}
+      }
+    }
+  }
+}

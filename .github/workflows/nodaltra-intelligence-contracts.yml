@@ -2,16 +2,18 @@ name: NODALTRA Intelligence Contracts
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/nodaltra-phase-ii-intelligence-engine-20261230]
     paths:
       - "packages/nodaltra-intelligence-contracts/**"
       - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
+      - "docs/NODALTRA_TRUST_FIRST_MONITORING_AND_AGENT_GOVERNANCE_V1.md"
       - ".github/workflows/nodaltra-intelligence-contracts.yml"
   push:
     branches: [main]
     paths:
       - "packages/nodaltra-intelligence-contracts/**"
       - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
+      - "docs/NODALTRA_TRUST_FIRST_MONITORING_AND_AGENT_GOVERNANCE_V1.md"
       - ".github/workflows/nodaltra-intelligence-contracts.yml"
   workflow_dispatch:
 
@@ -39,7 +41,11 @@ jobs:
           import { readFileSync } from "node:fs";
           for (const path of [
             "packages/nodaltra-intelligence-contracts/schemas/service-intelligence-profile.v1.schema.json",
-            "packages/nodaltra-intelligence-contracts/schemas/agent-decision-context.v1.schema.json"
+            "packages/nodaltra-intelligence-contracts/schemas/agent-decision-context.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/operating-system-baseline.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/operational-monitoring-observation.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/agent-authorization-grant.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/network-interconnection-consent.v1.schema.json"
           ]) {
             JSON.parse(readFileSync(path, "utf8"));
             console.log("Valid JSON:", path);

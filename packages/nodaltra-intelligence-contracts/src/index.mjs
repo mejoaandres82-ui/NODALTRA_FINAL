@@ -325,3 +325,870 @@ export function evaluateDecisionGate(input) {
   }
   return { status: "review_required", canRecommend: false, canPrepare, canExecute: false, reasons: reasons.length ? reasons : ["No existe una autorización verificable."], requiredHumanRoles: [] };
 }
+
+
+/**
+ * Trust-first operating baseline and monitoring contracts.
+ * These contracts describe what may be observed and measured. They do not
+ * connect to a customer system, fetch credentials, or execute business actions.
+ */
+const OPERATING_SYSTEM_TYPES = new Set([
+  "nodaltra_native","accounting","inventory","erp","spreadsheet","sensor",
+  "government_portal","transport","messaging","manual","other"
+]);
+const INTEGRATION_MODES = new Set([
+  "native_read","oauth_read","api_read","file_ingest","manual_attestation","event_observation"
+]);
+const SYSTEM_CONNECTION_STATES = new Set([
+  "discovered","owner_confirmed","connected","degraded","unavailable","retired"
+]);
+const CRITICALITY = new Set(["critical","high","medium","low"]);
+const OPERATING_DATA_CLASSES = new Set([
+  "operational_metric","product_catalog","inventory_availability","product_specification",
+  "quality_summary","commercial_quote","buyer_demand_aggregate","logistics_capacity",
+  "delivery_status","financial_summary","personal_data","identity_contact","tax_document",
+  "credential_reference","raw_source_document","employee_data","internal_cost_ledger",
+  "internal_margin","full_ledger_record"
+]);
+const SHAREABLE_DATA_CLASSES = new Set([
+  "product_catalog","inventory_availability","product_specification","quality_summary",
+  "commercial_quote","buyer_demand_aggregate","logistics_capacity","delivery_status"
+]);
+const NON_SHAREABLE_FIELD_PATTERN = /(?:tenant|actor|member|location|email|phone|mobile|address|rfc|curp|password|secret|token|credential|bank|clabe|account|contact|employee|salary|payroll|margin|cost|ledger|invoice|tax|identity|personal)/i;
+const OBSERVATION_HEALTH = new Set(["healthy","degraded","stale","unavailable"]);
+const OBSERVATION_CLASSIFICATIONS = new Set(["observed","declared","documented","derived"]);
+const AGENT_DELEGABLE_ACTION_LEVELS = new Set(["L0","L1","L2","L3"]);
+const INTERCONNECTION_DIRECTIONS = new Set([
+  "initiator_to_counterparty","counterparty_to_initiator","bidirectional"
+]);
+
+export const AGENT_ACTION_LEVEL_SEMANTICS = Object.freeze({
+  L0: "Descubrir metadatos, cobertura y estado; no leer registros de negocio.",
+  L1: "Leer y analizar datos autorizados dentro de la organización y sucursal.",
+  L2: "Preparar cálculos, recomendaciones y borradores; sin efectos externos.",
+  L3: "Crear una propuesta pendiente para revisión humana; no ejecutar la operación propuesta.",
+  L4: "Ejecución reversible limitada: no delegable mediante los grants v1; requeriría una capacidad específica y aprobación separada.",
+  L5: "Acción irreversible o legal/financieramente reservada: nunca delegable al agente; permanece en un flujo humano."
+});
+
+function boundedInteger(value, field, minimum, maximum) {
+  if (!Number.isInteger(value) || value < minimum || value > maximum) {
+    fail("INVALID_INTEGER", field + " debe ser un entero entre " + minimum + " y " + maximum + ".");
+  }
+  return value;
+}
+function finiteNumber(value, field) {
+  if (typeof value !== "number" || !Number.isFinite(value)) fail("INVALID_NUMBER", field + " debe ser un número finito.");
+  return value;
+}
+function boundedPercent(value, field) {
+  const result = finiteNumber(value, field);
+  if (result < 0 || result > 100) fail("INVALID_PERCENTAGE", field + " debe estar entre 0 y 100.");
+  return result;
+}
+function uniqueCodes(value, field, choices = null, minimum = 0, maximum = 100) {
+  const result = array(value, field, minimum, maximum).map((item, index) => {
+    const normalized = code(item, field + "[" + index + "]");
+    return choices ? oneOf(normalized, choices, field + "[" + index + "]") : normalized;
+  });
+  if (new Set(result).size !== result.length) fail("DUPLICATE_VALUE", field + " no admite elementos duplicados.");
+  return result;
+}
+function uniqueTexts(value, field, minimum = 0, maximum = 100, maxLength = 120) {
+  const result = stringArray(value, field, null, minimum, maximum).map(item => text(item, field + "[]", maxLength));
+  if (new Set(result).size !== result.length) fail("DUPLICATE_VALUE", field + " no admite elementos duplicados.");
+  return result;
+}
+function requireUuid(value, field) {
+  if (typeof value !== "string" || !UUID.test(value)) fail("INVALID_IDENTIFIER", field + " debe ser un identificador UUID de contexto.");
+  return value;
+}
+function nullableDateTime(value, field) {
+  return value === undefined || value === null ? null : dateTime(value, field);
+}
+
+/**
+ * Validates the customer-owned operating baseline. Tenant/location UUIDs here
+ * are contract pseudonyms; API authorization must always use server-derived
+ * original identifiers and the existing authorizeScope/RLS boundary.
+ */
+export function validateOperatingSystemBaseline(input) {
+  object(input, "operatingBaseline");
+  exactKeys(input, [
+    "schemaVersion","baselineId","version","tenantId","locationId","ownerActorId","status",
+    "jurisdiction","businessProfile","systems","pathways","monitoringPolicy","monitoringConsent",
+    "dataPolicy","createdAt","approvedAt","approvedByActorId"
+  ], "operatingBaseline");
+  if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operating System Baseline v1.");
+  const baselineId = code(input.baselineId, "baselineId");
+  const version = positiveInteger(input.version, "baseline.version");
+  const tenantId = requireUuid(input.tenantId, "baseline.tenantId");
+  const locationId = requireUuid(input.locationId, "baseline.locationId");
+  const ownerActorId = requireUuid(input.ownerActorId, "baseline.ownerActorId");
+  const status = oneOf(input.status, new Set([
+    "draft","owner_review_pending","approved","monitoring","suspended","retired"
+  ]), "baseline.status");
+
+  object(input.jurisdiction, "baseline.jurisdiction");
+  exactKeys(input.jurisdiction, ["countryCode","stateCode","municipalityCode"], "baseline.jurisdiction");
+  const jurisdiction = {
+    countryCode: text(input.jurisdiction.countryCode, "jurisdiction.countryCode", 2),
+    stateCode: input.jurisdiction.stateCode == null ? null : text(input.jurisdiction.stateCode, "jurisdiction.stateCode", 24),
+    municipalityCode: input.jurisdiction.municipalityCode == null ? null : text(input.jurisdiction.municipalityCode, "jurisdiction.municipalityCode", 40)
+  };
+  if (!/^[A-Z]{2}$/.test(jurisdiction.countryCode)) fail("INVALID_COUNTRY_CODE", "jurisdiction.countryCode debe ser ISO alpha-2.");
+
+  object(input.businessProfile, "baseline.businessProfile");
+  exactKeys(input.businessProfile, ["industryCode","organizationType","activityCodes"], "baseline.businessProfile");
+  const businessProfile = {
+    industryCode: code(input.businessProfile.industryCode, "businessProfile.industryCode"),
+    organizationType: code(input.businessProfile.organizationType, "businessProfile.organizationType"),
+    activityCodes: uniqueCodes(input.businessProfile.activityCodes, "businessProfile.activityCodes", null, 1, 50)
+  };
+
+  const systems = array(input.systems, "baseline.systems", 1, 40).map((system, index) => {
+    const field = "systems[" + index + "]";
+    object(system, field);
+    exactKeys(system, [
+      "systemId","systemType","displayName","ownerRole","integrationMode","accessMode",
+      "credentialReference","sourceRefs","dataClasses","criticality","expectedIntervalMinutes","connectionStatus"
+    ], field);
+    const systemId = code(system.systemId, field + ".systemId");
+    const integrationMode = oneOf(system.integrationMode, INTEGRATION_MODES, field + ".integrationMode");
+    if (system.accessMode !== "read_only") fail("READ_ONLY_BASELINE_REQUIRED", field + " solo admite acceso read_only en v1.");
+    const credentialReference = system.credentialReference == null ? null : text(system.credentialReference, field + ".credentialReference", 180);
+    if (credentialReference && !/^(vault|secret-ref|credential-ref):\/\/[a-zA-Z0-9._/-]{1,150}$/.test(credentialReference)) {
+      fail("CREDENTIAL_REFERENCE_ONLY", field + ".credentialReference debe ser una referencia opaca a un secreto; nunca una credencial.");
+    }
+    if (["oauth_read","api_read","event_observation"].includes(integrationMode) && !credentialReference) {
+      fail("CREDENTIAL_REFERENCE_REQUIRED", field + " requiere una referencia segura para el conector.");
+    }
+    return {
+      systemId,
+      systemType: oneOf(system.systemType, OPERATING_SYSTEM_TYPES, field + ".systemType"),
+      displayName: text(system.displayName, field + ".displayName", 120),
+      ownerRole: code(system.ownerRole, field + ".ownerRole"),
+      integrationMode,
+      accessMode: "read_only",
+      credentialReference,
+      sourceRefs: uniqueCodes(system.sourceRefs, field + ".sourceRefs", null, 0, 30),
+      dataClasses: uniqueCodes(system.dataClasses, field + ".dataClasses", OPERATING_DATA_CLASSES, 1, 30),
+      criticality: oneOf(system.criticality, CRITICALITY, field + ".criticality"),
+      expectedIntervalMinutes: boundedInteger(system.expectedIntervalMinutes, field + ".expectedIntervalMinutes", 1, 10080),
+      connectionStatus: oneOf(system.connectionStatus, SYSTEM_CONNECTION_STATES, field + ".connectionStatus")
+    };
+  });
+  if (new Set(systems.map(system => system.systemId)).size !== systems.length) fail("DUPLICATE_SYSTEM", "systemId debe ser único dentro del baseline.");
+
+  const systemById = new Map(systems.map(system => [system.systemId, system]));
+  const metricById = new Map();
+  const pathways = array(input.pathways, "baseline.pathways", 1, 100).map((pathway, index) => {
+    const field = "pathways[" + index + "]";
+    object(pathway, field);
+    exactKeys(pathway, [
+      "pathwayId","activityCode","displayName","systemRefs","participantRoles","dataClasses",
+      "criticality","expectedIntervalMinutes","metrics","controlPoints"
+    ], field);
+    const pathwayId = code(pathway.pathwayId, field + ".pathwayId");
+    const systemRefs = uniqueCodes(pathway.systemRefs, field + ".systemRefs", null, 1, 40);
+    for (const systemId of systemRefs) if (!systemById.has(systemId)) fail("UNKNOWN_PATHWAY_SYSTEM", field + " referencia un sistema inexistente: " + systemId);
+    const dataClasses = uniqueCodes(pathway.dataClasses, field + ".dataClasses", OPERATING_DATA_CLASSES, 1, 30);
+    const metrics = array(pathway.metrics, field + ".metrics", 1, 50).map((metric, metricIndex) => {
+      const metricField = field + ".metrics[" + metricIndex + "]";
+      object(metric, metricField);
+      exactKeys(metric, [
+        "metricId","description","unit","direction","baselineValue","targetValue",
+        "minimumValue","maximumValue","criticality","measurementMethod"
+      ], metricField);
+      const metricId = code(metric.metricId, metricField + ".metricId");
+      if (metricById.has(metricId)) fail("DUPLICATE_METRIC", "metricId debe ser único en todos los pathways.");
+      const direction = oneOf(metric.direction, new Set(["higher_is_better","lower_is_better","within_range"]), metricField + ".direction");
+      const baselineValue = finiteNumber(metric.baselineValue, metricField + ".baselineValue");
+      const targetValue = metric.targetValue == null ? null : finiteNumber(metric.targetValue, metricField + ".targetValue");
+      const minimumValue = metric.minimumValue == null ? null : finiteNumber(metric.minimumValue, metricField + ".minimumValue");
+      const maximumValue = metric.maximumValue == null ? null : finiteNumber(metric.maximumValue, metricField + ".maximumValue");
+      if (direction === "within_range") {
+        if (minimumValue === null || maximumValue === null || minimumValue > maximumValue) fail("METRIC_RANGE_REQUIRED", metricField + " requiere minimumValue y maximumValue válidos.");
+      } else if (targetValue === null) fail("METRIC_TARGET_REQUIRED", metricField + " requiere targetValue para evaluar el resultado.");
+      const normalized = {
+        metricId, description: text(metric.description, metricField + ".description", 400),
+        unit: text(metric.unit, metricField + ".unit", 40), direction, baselineValue,
+        targetValue, minimumValue, maximumValue,
+        criticality: oneOf(metric.criticality, CRITICALITY, metricField + ".criticality"),
+        measurementMethod: text(metric.measurementMethod, metricField + ".measurementMethod", 180)
+      };
+      metricById.set(metricId, normalized);
+      return normalized;
+    });
+    const controlPoints = array(pathway.controlPoints, field + ".controlPoints", 1, 50).map((control, controlIndex) => {
+      const controlField = field + ".controlPoints[" + controlIndex + "]";
+      object(control, controlField);
+      exactKeys(control, ["controlId","ownerRole","requirement","criticality"], controlField);
+      return {
+        controlId: code(control.controlId, controlField + ".controlId"),
+        ownerRole: code(control.ownerRole, controlField + ".ownerRole"),
+        requirement: text(control.requirement, controlField + ".requirement", 500),
+        criticality: oneOf(control.criticality, CRITICALITY, controlField + ".criticality")
+      };
+    });
+    if (new Set(controlPoints.map(control => control.controlId)).size !== controlPoints.length) fail("DUPLICATE_CONTROL", field + " contiene controlId repetidos.");
+    return {
+      pathwayId,
+      activityCode: code(pathway.activityCode, field + ".activityCode"),
+      displayName: text(pathway.displayName, field + ".displayName", 120),
+      systemRefs,
+      participantRoles: uniqueCodes(pathway.participantRoles, field + ".participantRoles", null, 1, 30),
+      dataClasses,
+      criticality: oneOf(pathway.criticality, CRITICALITY, field + ".criticality"),
+      expectedIntervalMinutes: boundedInteger(pathway.expectedIntervalMinutes, field + ".expectedIntervalMinutes", 1, 10080),
+      metrics,
+      controlPoints
+    };
+  });
+  if (new Set(pathways.map(pathway => pathway.pathwayId)).size !== pathways.length) fail("DUPLICATE_PATHWAY", "pathwayId debe ser único.");
+  if (!pathways.some(pathway => pathway.criticality === "critical" || pathway.criticality === "high")) {
+    fail("CRITICAL_PATHWAY_REQUIRED", "El baseline requiere al menos un pathway crítico o alto.");
+  }
+
+  object(input.monitoringPolicy, "baseline.monitoringPolicy");
+  exactKeys(input.monitoringPolicy, [
+    "minimumObservationWindowDays","minimumObservationsPerCriticalPathway","freshnessSloMinutes",
+    "minimumDataCompletenessPercent","minimumSourceAvailabilityPercent","requireOwnerOutcomeReview"
+  ], "baseline.monitoringPolicy");
+  const monitoringPolicy = {
+    minimumObservationWindowDays: boundedInteger(input.monitoringPolicy.minimumObservationWindowDays, "monitoringPolicy.minimumObservationWindowDays", 1, 365),
+    minimumObservationsPerCriticalPathway: boundedInteger(input.monitoringPolicy.minimumObservationsPerCriticalPathway, "monitoringPolicy.minimumObservationsPerCriticalPathway", 2, 200),
+    freshnessSloMinutes: boundedInteger(input.monitoringPolicy.freshnessSloMinutes, "monitoringPolicy.freshnessSloMinutes", 1, 10080),
+    minimumDataCompletenessPercent: boundedPercent(input.monitoringPolicy.minimumDataCompletenessPercent, "monitoringPolicy.minimumDataCompletenessPercent"),
+    minimumSourceAvailabilityPercent: boundedPercent(input.monitoringPolicy.minimumSourceAvailabilityPercent, "monitoringPolicy.minimumSourceAvailabilityPercent"),
+    requireOwnerOutcomeReview: booleanValue(input.monitoringPolicy.requireOwnerOutcomeReview, "monitoringPolicy.requireOwnerOutcomeReview")
+  };
+
+  object(input.monitoringConsent, "baseline.monitoringConsent");
+  exactKeys(input.monitoringConsent, ["status","grantedByActorId","grantedAt","purposeCodes","revokedAt","revocationReason"], "baseline.monitoringConsent");
+  const consentStatus = oneOf(input.monitoringConsent.status, new Set(["not_granted","granted","revoked"]), "monitoringConsent.status");
+  const grantedByActorId = input.monitoringConsent.grantedByActorId == null ? null : requireUuid(input.monitoringConsent.grantedByActorId, "monitoringConsent.grantedByActorId");
+  const grantedAt = nullableDateTime(input.monitoringConsent.grantedAt, "monitoringConsent.grantedAt");
+  const revokedAt = nullableDateTime(input.monitoringConsent.revokedAt, "monitoringConsent.revokedAt");
+  const revocationReason = input.monitoringConsent.revocationReason == null ? null : text(input.monitoringConsent.revocationReason, "monitoringConsent.revocationReason", 500);
+  const purposeCodes = uniqueCodes(input.monitoringConsent.purposeCodes, "monitoringConsent.purposeCodes", null, 0, 30);
+  if (consentStatus === "granted" && (!grantedByActorId || grantedByActorId !== ownerActorId || !grantedAt || revokedAt)) {
+    fail("MONITORING_CONSENT_INVALID", "El monitoreo requiere consentimiento explícito del propietario y no revocado.");
+  }
+  if (consentStatus === "revoked" && (!revokedAt || !revocationReason)) fail("MONITORING_REVOCATION_REQUIRED", "La revocación requiere fecha y motivo.");
+  const monitoringConsent = { status: consentStatus, grantedByActorId, grantedAt, purposeCodes, revokedAt, revocationReason };
+
+  object(input.dataPolicy, "baseline.dataPolicy");
+  exactKeys(input.dataPolicy, [
+    "permittedPurposes","permittedDataClasses","retentionPolicyRef","modelTrainingAllowed","crossTenantSharingAllowed"
+  ], "baseline.dataPolicy");
+  const modelTrainingAllowed = booleanValue(input.dataPolicy.modelTrainingAllowed, "dataPolicy.modelTrainingAllowed");
+  const crossTenantSharingAllowed = booleanValue(input.dataPolicy.crossTenantSharingAllowed, "dataPolicy.crossTenantSharingAllowed");
+  if (modelTrainingAllowed) fail("MODEL_TRAINING_NOT_AUTHORIZED", "El baseline v1 no autoriza reutilizar datos del cliente para entrenamiento.");
+  if (crossTenantSharingAllowed) fail("CROSS_TENANT_SHARING_REQUIRES_BILATERAL_CONSENT", "El baseline individual nunca concede intercambio entre organizaciones.");
+  const permittedPurposes = uniqueCodes(input.dataPolicy.permittedPurposes, "dataPolicy.permittedPurposes", null, 1, 30);
+  if (purposeCodes.some(purpose => !permittedPurposes.includes(purpose))) {
+    fail("CONSENT_PURPOSE_OUTSIDE_DATA_POLICY", "El consentimiento del propietario incluye una finalidad no permitida por la política de datos.");
+  }
+  const permittedDataClasses = uniqueCodes(input.dataPolicy.permittedDataClasses, "dataPolicy.permittedDataClasses", OPERATING_DATA_CLASSES, 1, 50);
+  for (const system of systems) {
+    for (const dataClass of system.dataClasses) {
+      if (!permittedDataClasses.includes(dataClass)) fail("SYSTEM_DATA_CLASS_OUT_OF_SCOPE", system.systemId + " declara una categoría de datos no permitida por dataPolicy: " + dataClass);
+    }
+  }
+  for (const pathway of pathways) {
+    for (const dataClass of pathway.dataClasses) {
+      if (!permittedDataClasses.includes(dataClass)) fail("PATHWAY_DATA_CLASS_OUT_OF_SCOPE", pathway.pathwayId + " declara una categoría de datos no permitida por dataPolicy: " + dataClass);
+    }
+  }
+  const dataPolicy = {
+    permittedPurposes, permittedDataClasses,
+    retentionPolicyRef: code(input.dataPolicy.retentionPolicyRef, "dataPolicy.retentionPolicyRef"),
+    modelTrainingAllowed: false, crossTenantSharingAllowed: false
+  };
+
+  const createdAt = dateTime(input.createdAt, "baseline.createdAt");
+  const approvedAt = nullableDateTime(input.approvedAt, "baseline.approvedAt");
+  const approvedByActorId = input.approvedByActorId == null ? null : requireUuid(input.approvedByActorId, "baseline.approvedByActorId");
+  if (["approved","monitoring"].includes(status)) {
+    if (!approvedAt || !approvedByActorId || monitoringConsent.status !== "granted") {
+      fail("BASELINE_APPROVAL_AND_CONSENT_REQUIRED", "Un baseline aprobado requiere aprobación humana y consentimiento de monitoreo vigentes.");
+    }
+  }
+  if (["suspended","retired"].includes(status) && monitoringConsent.status === "granted") {
+    fail("MONITORING_MUST_BE_REVOKED_OR_PAUSED", "Un baseline suspendido o retirado no puede conservar consentimiento activo de monitoreo.");
+  }
+
+  return {
+    schemaVersion: 1, baselineId, version, tenantId, locationId, ownerActorId, status,
+    jurisdiction, businessProfile, systems, pathways, monitoringPolicy, monitoringConsent,
+    dataPolicy, createdAt, approvedAt, approvedByActorId
+  };
+}
+
+export function validateOperationalMonitoringObservation(input, baselineInput) {
+  const baseline = validateOperatingSystemBaseline(baselineInput);
+  object(input, "monitoringObservation");
+  exactKeys(input, [
+    "schemaVersion","observationId","baselineId","baselineVersion","tenantId","systemId","pathwayId",
+    "sourceRef","observedAt","recordedAt","healthStatus","dataCompletenessPercent",
+    "sourceAvailabilityPercent","metrics","anomalies","evidenceRefs"
+  ], "monitoringObservation");
+  if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operational Monitoring Observation v1.");
+  const observationId = code(input.observationId, "observationId");
+  if (input.baselineId !== baseline.baselineId || input.baselineVersion !== baseline.version) {
+    fail("OBSERVATION_BASELINE_MISMATCH", "La observación debe pertenecer a la versión exacta del baseline.");
+  }
+  if (input.tenantId !== baseline.tenantId) fail("OBSERVATION_TENANT_MISMATCH", "La observación pertenece a otra organización.");
+  if (!["approved","monitoring"].includes(baseline.status) || baseline.monitoringConsent.status !== "granted") {
+    fail("MONITORING_NOT_AUTHORIZED", "No se puede registrar una observación sin baseline aprobado y consentimiento vigente.");
+  }
+  const system = baseline.systems.find(item => item.systemId === input.systemId);
+  if (!system || !["connected","owner_confirmed","degraded"].includes(system.connectionStatus)) {
+    fail("OBSERVATION_SYSTEM_NOT_CONNECTED", "El sistema no está conectado ni confirmado para observación.");
+  }
+  const pathway = baseline.pathways.find(item => item.pathwayId === input.pathwayId);
+  if (!pathway || !pathway.systemRefs.includes(system.systemId)) {
+    fail("OBSERVATION_PATHWAY_MISMATCH", "El pathway no pertenece al sistema observado.");
+  }
+  const sourceRef = code(input.sourceRef, "observation.sourceRef");
+  if (sourceRef !== system.systemId && !system.sourceRefs.includes(sourceRef)) {
+    fail("OBSERVATION_SOURCE_NOT_REGISTERED", "La fuente de observación no está registrada en el sistema.");
+  }
+  const observedAt = dateTime(input.observedAt, "observation.observedAt");
+  const recordedAt = dateTime(input.recordedAt, "observation.recordedAt");
+  if (Date.parse(observedAt) > Date.parse(recordedAt)) fail("OBSERVATION_TIME_ORDER_INVALID", "observedAt no puede ser posterior a recordedAt.");
+  const healthStatus = oneOf(input.healthStatus, OBSERVATION_HEALTH, "observation.healthStatus");
+  const dataCompletenessPercent = boundedPercent(input.dataCompletenessPercent, "observation.dataCompletenessPercent");
+  const sourceAvailabilityPercent = boundedPercent(input.sourceAvailabilityPercent, "observation.sourceAvailabilityPercent");
+  if (healthStatus === "healthy" && (
+    dataCompletenessPercent < baseline.monitoringPolicy.minimumDataCompletenessPercent
+    || sourceAvailabilityPercent < baseline.monitoringPolicy.minimumSourceAvailabilityPercent
+  )) fail("HEALTH_STATUS_MISMATCH", "Una observación healthy debe satisfacer los SLO de cobertura y disponibilidad.");
+
+  const metrics = array(input.metrics, "observation.metrics", 0, 50).map((metric, index) => {
+    const field = "observation.metrics[" + index + "]";
+    object(metric, field);
+    exactKeys(metric, ["metricId","value","unit","classification","observedAt","evidenceRefs"], field);
+    const metricId = code(metric.metricId, field + ".metricId");
+    const definition = pathway.metrics.find(item => item.metricId === metricId);
+    if (!definition) fail("OBSERVATION_METRIC_NOT_REGISTERED", field + " no está definido en el baseline.");
+    const value = finiteNumber(metric.value, field + ".value");
+    const unit = text(metric.unit, field + ".unit", 40);
+    if (unit !== definition.unit) fail("OBSERVATION_METRIC_UNIT_MISMATCH", field + " utiliza una unidad distinta a la del baseline.");
+    const metricObservedAt = dateTime(metric.observedAt, field + ".observedAt");
+    if (Date.parse(metricObservedAt) > Date.parse(recordedAt)) fail("OBSERVATION_TIME_ORDER_INVALID", field + ".observedAt no puede ser posterior a recordedAt.");
+    return {
+      metricId, value, unit,
+      classification: oneOf(metric.classification, OBSERVATION_CLASSIFICATIONS, field + ".classification"),
+      observedAt: metricObservedAt,
+      evidenceRefs: uniqueTexts(metric.evidenceRefs, field + ".evidenceRefs", 1, 20, 240)
+    };
+  });
+  if (new Set(metrics.map(metric => metric.metricId)).size !== metrics.length) fail("DUPLICATE_OBSERVATION_METRIC", "Una métrica solo puede aparecer una vez por observación.");
+  const anomalies = array(input.anomalies, "observation.anomalies", 0, 100).map((anomaly, index) => {
+    const field = "observation.anomalies[" + index + "]";
+    object(anomaly, field);
+    exactKeys(anomaly, ["code","severity","status","summary","evidenceRefs"], field);
+    return {
+      code: code(anomaly.code, field + ".code"),
+      severity: oneOf(anomaly.severity, CRITICALITY, field + ".severity"),
+      status: oneOf(anomaly.status, new Set(["open","acknowledged","resolved"]), field + ".status"),
+      summary: text(anomaly.summary, field + ".summary", 500),
+      evidenceRefs: uniqueTexts(anomaly.evidenceRefs, field + ".evidenceRefs", 1, 20, 240)
+    };
+  });
+  return {
+    schemaVersion: 1, observationId, baselineId: baseline.baselineId, baselineVersion: baseline.version,
+    tenantId: baseline.tenantId, systemId: system.systemId, pathwayId: pathway.pathwayId, sourceRef,
+    observedAt, recordedAt, healthStatus, dataCompletenessPercent, sourceAvailabilityPercent,
+    metrics, anomalies, evidenceRefs: uniqueTexts(input.evidenceRefs, "observation.evidenceRefs", 1, 50, 240)
+  };
+}
+
+/**
+ * Readiness is evidence-based, not a trust score. The result is tenant-local;
+ * interconnection requires the separate bilateral consent gate below.
+ */
+export function evaluateOperatingTrustReadiness(input) {
+  object(input, "trustReadinessInput");
+  exactKeys(input, ["baseline","observations","outcomeEvidence","ownerOutcomeReview","now"], "trustReadinessInput");
+  const baseline = validateOperatingSystemBaseline(input.baseline);
+  const now = dateTime(input.now, "trustReadiness.now");
+  const nowMs = Date.parse(now);
+  const result = (status, reasons, extras = {}) => ({
+    schemaVersion: 1, tenantId: baseline.tenantId, locationId: baseline.locationId,
+    baselineId: baseline.baselineId, baselineVersion: baseline.version, status,
+    individualValueValidated: status === "individual_value_validated",
+    mayStartInterconnectionReview: status === "individual_value_validated",
+    crossTenantAccessGranted: false,
+    reasons, ...extras
+  });
+  if (["suspended","retired"].includes(baseline.status) || baseline.monitoringConsent.status === "revoked") {
+    return result("suspended", ["El baseline o el consentimiento de monitoreo está suspendido o revocado."]);
+  }
+  if (!["approved","monitoring"].includes(baseline.status) || baseline.monitoringConsent.status !== "granted") {
+    return result("baseline_pending", ["Se requiere baseline aprobado y consentimiento explícito de monitoreo de solo lectura."]);
+  }
+
+  const observations = array(input.observations, "trustReadiness.observations", 0, 10000)
+    .map(item => validateOperationalMonitoringObservation(item, baseline));
+  if (new Set(observations.map(item => item.observationId)).size !== observations.length) {
+    fail("DUPLICATE_OBSERVATION", "observationId debe ser único en la ventana evaluada.");
+  }
+  for (const observation of observations) {
+    if (Date.parse(observation.observedAt) > nowMs || Date.parse(observation.recordedAt) > nowMs) {
+      fail("FUTURE_MONITORING_OBSERVATION", "Una observación futura no puede demostrar cobertura.");
+    }
+  }
+  const criticalPathways = baseline.pathways.filter(pathway => pathway.criticality === "critical" || pathway.criticality === "high");
+  const pathwayCoverage = [];
+  const missingPathways = [];
+  const missingMetrics = [];
+  const staleMetrics = [];
+  const degradedPathways = [];
+  const openCriticalAnomalies = [];
+  for (const pathway of criticalPathways) {
+    const rows = observations.filter(item => item.pathwayId === pathway.pathwayId)
+      .sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+    const latest = rows[rows.length - 1] || null;
+    const spanDays = rows.length < 2 ? 0 : (Date.parse(latest.observedAt) - Date.parse(rows[0].observedAt)) / 86400000;
+    const freshnessWindowMs = baseline.monitoringPolicy.freshnessSloMinutes * 60000;
+    const stale = !latest
+      || (nowMs - Date.parse(latest.observedAt)) > freshnessWindowMs
+      || (nowMs - Date.parse(latest.recordedAt)) > freshnessWindowMs;
+    const enough = rows.length >= baseline.monitoringPolicy.minimumObservationsPerCriticalPathway
+      && spanDays >= baseline.monitoringPolicy.minimumObservationWindowDays;
+    if (!enough) missingPathways.push(pathway.pathwayId);
+    if (stale || rows.some(item =>
+      item.healthStatus !== "healthy"
+      || item.dataCompletenessPercent < baseline.monitoringPolicy.minimumDataCompletenessPercent
+      || item.sourceAvailabilityPercent < baseline.monitoringPolicy.minimumSourceAvailabilityPercent
+    )) degradedPathways.push(pathway.pathwayId);
+
+    const metricCoverage = [];
+    for (const metricDefinition of pathway.metrics.filter(metric => metric.criticality === "critical" || metric.criticality === "high")) {
+      const samples = rows.flatMap(row => row.metrics
+        .filter(metric => metric.metricId === metricDefinition.metricId)
+        .map(metric => ({ metric, recordedAt: row.recordedAt })))
+        .sort((a, b) => Date.parse(a.metric.observedAt) - Date.parse(b.metric.observedAt));
+      const firstSample = samples[0] || null;
+      const latestSample = samples[samples.length - 1] || null;
+      const metricSpanDays = samples.length < 2 ? 0
+        : (Date.parse(latestSample.metric.observedAt) - Date.parse(firstSample.metric.observedAt)) / 86400000;
+      const metricEnough = samples.length >= baseline.monitoringPolicy.minimumObservationsPerCriticalPathway
+        && metricSpanDays >= baseline.monitoringPolicy.minimumObservationWindowDays;
+      const metricStale = !latestSample
+        || (nowMs - Date.parse(latestSample.metric.observedAt)) > freshnessWindowMs
+        || (nowMs - Date.parse(latestSample.recordedAt)) > freshnessWindowMs;
+      if (!metricEnough) missingMetrics.push(pathway.pathwayId + "." + metricDefinition.metricId);
+      if (metricStale) staleMetrics.push(pathway.pathwayId + "." + metricDefinition.metricId);
+      metricCoverage.push({
+        metricId: metricDefinition.metricId,
+        observationCount: samples.length,
+        observationWindowDays: Math.round(metricSpanDays * 100) / 100,
+        latestObservedAt: latestSample?.metric.observedAt || null,
+        sufficient: metricEnough,
+        stale: metricStale
+      });
+    }
+
+    const latestAnomalyStates = new Map();
+    for (const row of rows) {
+      for (const anomaly of row.anomalies) {
+        latestAnomalyStates.set(anomaly.code, { anomaly, observationId: row.observationId });
+      }
+    }
+    for (const [anomalyCode, state] of latestAnomalyStates) {
+      if (state.anomaly.severity === "critical" && state.anomaly.status !== "resolved") {
+        openCriticalAnomalies.push({ pathwayId: pathway.pathwayId, observationId: state.observationId, anomalyCode });
+      }
+    }
+    pathwayCoverage.push({
+      pathwayId: pathway.pathwayId, observationCount: rows.length,
+      observationWindowDays: Math.round(spanDays * 100) / 100,
+      latestRecordedAt: latest?.recordedAt || null,
+      sufficient: enough,
+      stale,
+      metricCoverage,
+      healthy: !degradedPathways.includes(pathway.pathwayId) && metricCoverage.every(item => !item.stale)
+    });
+  }
+  if (!observations.length || missingPathways.length || missingMetrics.length) {
+    return result("read_only_monitoring", ["La ventana de observación todavía no cubre todos los pathways y métricas críticas con el periodo y la muestra mínimos."], {
+      observationCount: observations.length, missingPathways, missingMetrics, pathwayCoverage,
+      improvedMetricIds: [], openCriticalAnomalies
+    });
+  }
+  if (degradedPathways.length || staleMetrics.length || openCriticalAnomalies.length) {
+    return result("monitoring_degraded", ["Hay fuentes o métricas degradadas/obsoletas, datos incompletos o anomalías críticas abiertas."], {
+      observationCount: observations.length, degradedPathways, staleMetrics, pathwayCoverage,
+      improvedMetricIds: [], openCriticalAnomalies
+    });
+  }
+
+  const outcomeEvidence = array(input.outcomeEvidence ?? [], "trustReadiness.outcomeEvidence", 0, 100).map((item, index) => {
+    const field = "outcomeEvidence[" + index + "]";
+    object(item, field);
+    exactKeys(item, [
+      "metricId","baselineValue","observedValue","unit","observationId",
+      "evidenceRefs","assessedByActorId","assessedAt"
+    ], field);
+    const metricId = code(item.metricId, field + ".metricId");
+    const definition = criticalPathways.flatMap(pathway => pathway.metrics)
+      .find(metric => metric.metricId === metricId);
+    if (!definition) fail("OUTCOME_METRIC_NOT_REGISTERED", field + " no está definido en un pathway crítico.");
+    const baselineValue = finiteNumber(item.baselineValue, field + ".baselineValue");
+    const observedValue = finiteNumber(item.observedValue, field + ".observedValue");
+    if (baselineValue !== definition.baselineValue) fail("OUTCOME_BASELINE_MISMATCH", field + " no coincide con la línea base aprobada.");
+    if (text(item.unit, field + ".unit", 40) !== definition.unit) fail("OUTCOME_UNIT_MISMATCH", field + " utiliza una unidad distinta.");
+    const observation = observations.find(row => row.observationId === item.observationId);
+    if (!observation) fail("OUTCOME_OBSERVATION_NOT_FOUND", field + " debe citar una observación del mismo baseline.");
+    const measured = observation.metrics.find(metric => metric.metricId === metricId);
+    if (!measured || measured.value !== observedValue || measured.unit !== definition.unit) {
+      fail("OUTCOME_VALUE_NOT_SUPPORTED", field + " debe coincidir exactamente con la medición observada y su unidad.");
+    }
+    const evidenceRefs = uniqueTexts(item.evidenceRefs, field + ".evidenceRefs", 1, 20, 240);
+    const permittedEvidence = new Set([...observation.evidenceRefs, ...measured.evidenceRefs]);
+    if (evidenceRefs.some(ref => !permittedEvidence.has(ref))) fail("OUTCOME_EVIDENCE_NOT_LINKED", field + " contiene evidencia ajena a la observación.");
+    return {
+      metricId, baselineValue, observedValue, unit: definition.unit,
+      observationId: observation.observationId, evidenceRefs,
+      assessedByActorId: requireUuid(item.assessedByActorId, field + ".assessedByActorId"),
+      assessedAt: dateTime(item.assessedAt, field + ".assessedAt"),
+      meetsTarget: definition.direction === "higher_is_better"
+        ? observedValue >= definition.targetValue
+        : definition.direction === "lower_is_better"
+          ? observedValue <= definition.targetValue
+          : observedValue >= definition.minimumValue && observedValue <= definition.maximumValue
+    };
+  });
+  if (outcomeEvidence.some(item => Date.parse(item.assessedAt) > nowMs)) {
+    fail("FUTURE_OUTCOME_ASSESSMENT", "La evaluación de resultado no puede tener fecha posterior a now.");
+  }
+  if (new Set(outcomeEvidence.map(item => item.metricId)).size !== outcomeEvidence.length) {
+    fail("DUPLICATE_OUTCOME_METRIC", "Cada métrica solo puede evaluarse una vez por revisión.");
+  }
+  if (!outcomeEvidence.length) {
+    return result("outcome_review_pending", ["El monitoreo es estable, pero todavía no hay evidencia de resultado comparada contra la línea base."], {
+      observationCount: observations.length, pathwayCoverage, improvedMetricIds: [], openCriticalAnomalies
+    });
+  }
+
+  if (baseline.monitoringPolicy.requireOwnerOutcomeReview && !input.ownerOutcomeReview) {
+    return result("owner_review_pending", ["Falta la validación explícita del propietario sobre el resultado medido."], {
+      observationCount: observations.length, pathwayCoverage,
+      improvedMetricIds: outcomeEvidence.filter(item => item.meetsTarget).map(item => item.metricId)
+    });
+  }
+  let ownerOutcomeReview = null;
+  if (input.ownerOutcomeReview) {
+    object(input.ownerOutcomeReview, "ownerOutcomeReview");
+    exactKeys(input.ownerOutcomeReview, ["actorId","decision","reviewedAt","evidenceRefs"], "ownerOutcomeReview");
+    const actorId = requireUuid(input.ownerOutcomeReview.actorId, "ownerOutcomeReview.actorId");
+    if (actorId !== baseline.ownerActorId) fail("OWNER_ATTESTATION_MISMATCH", "La validación del resultado debe venir del propietario registrado.");
+    ownerOutcomeReview = {
+      actorId,
+      decision: oneOf(input.ownerOutcomeReview.decision, new Set(["confirmed","contested"]), "ownerOutcomeReview.decision"),
+      reviewedAt: dateTime(input.ownerOutcomeReview.reviewedAt, "ownerOutcomeReview.reviewedAt"),
+      evidenceRefs: uniqueTexts(input.ownerOutcomeReview.evidenceRefs, "ownerOutcomeReview.evidenceRefs", 1, 20, 240)
+    };
+    if (Date.parse(ownerOutcomeReview.reviewedAt) > nowMs) fail("FUTURE_OWNER_REVIEW", "La validación del propietario no puede estar fechada en el futuro.");
+  }
+  const improvedMetricIds = outcomeEvidence.filter(item => item.meetsTarget).map(item => item.metricId);
+  if (ownerOutcomeReview?.decision === "contested") {
+    return result("human_review_required", ["El propietario no confirma la interpretación del resultado; requiere revisión humana."], {
+      observationCount: observations.length, pathwayCoverage, improvedMetricIds, ownerOutcomeReview
+    });
+  }
+  if (!improvedMetricIds.length) {
+    return result("value_not_proven", ["Las mediciones están sustentadas, pero no demuestran que se alcanzó al menos un objetivo del baseline."], {
+      observationCount: observations.length, pathwayCoverage, improvedMetricIds, ownerOutcomeReview
+    });
+  }
+  return result("individual_value_validated", [], {
+    observationCount: observations.length, pathwayCoverage, improvedMetricIds, ownerOutcomeReview, openCriticalAnomalies
+  });
+}
+
+export function validateAgentAuthorizationGrant(input) {
+  object(input, "agentAuthorizationGrant");
+  exactKeys(input, [
+    "schemaVersion","grantId","version","tenantId","agentId","serviceId","serviceVersion","status",
+    "issuedByActorId","approvedByActorId","approvedAt","validFrom","expiresAt","scope","purposeCodes",
+    "toolCodes","allowedActionLevels","actionGrants","requiredHumanRoles","limits","sharingPolicy",
+    "revokedAt","revocationReason"
+  ], "agentAuthorizationGrant");
+  if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Agent Authorization Grant v1.");
+  const status = oneOf(input.status, new Set(["pending","active","suspended","revoked"]), "grant.status");
+  const issuedByActorId = requireUuid(input.issuedByActorId, "grant.issuedByActorId");
+  const approvedByActorId = input.approvedByActorId == null ? null : requireUuid(input.approvedByActorId, "grant.approvedByActorId");
+  const approvedAt = nullableDateTime(input.approvedAt, "grant.approvedAt");
+  const validFrom = dateTime(input.validFrom, "grant.validFrom");
+  const expiresAt = dateTime(input.expiresAt, "grant.expiresAt");
+  if (Date.parse(validFrom) >= Date.parse(expiresAt)) fail("INVALID_GRANT_VALIDITY", "expiresAt debe ser posterior a validFrom.");
+  if (status === "active" && (!approvedByActorId || !approvedAt || approvedByActorId === issuedByActorId)) {
+    fail("GRANT_APPROVAL_SEPARATION_REQUIRED", "Un grant activo requiere aprobación humana de una identidad distinta a quien lo emitió.");
+  }
+  if (status !== "active" && status !== "pending" && !approvedByActorId) {
+    fail("GRANT_APPROVER_REQUIRED", "La suspensión o revocación debe conservar la identidad del aprobador original.");
+  }
+  const revokedAt = nullableDateTime(input.revokedAt, "grant.revokedAt");
+  const revocationReason = input.revocationReason == null ? null : text(input.revocationReason, "grant.revocationReason", 500);
+  if (status === "revoked" && (!revokedAt || !revocationReason)) fail("GRANT_REVOCATION_REQUIRED", "La revocación requiere fecha y motivo.");
+  if (status !== "revoked" && (revokedAt || revocationReason)) fail("UNEXPECTED_GRANT_REVOCATION", "Solo un grant revocado puede incluir datos de revocación.");
+
+  object(input.scope, "grant.scope");
+  exactKeys(input.scope, ["systemIds","pathwayIds","resourceTypes","dataClasses"], "grant.scope");
+  const scope = {
+    systemIds: uniqueCodes(input.scope.systemIds, "grant.scope.systemIds", null, 1, 40),
+    pathwayIds: uniqueCodes(input.scope.pathwayIds, "grant.scope.pathwayIds", null, 1, 100),
+    resourceTypes: uniqueCodes(input.scope.resourceTypes, "grant.scope.resourceTypes", null, 1, 50),
+    dataClasses: uniqueCodes(input.scope.dataClasses, "grant.scope.dataClasses", OPERATING_DATA_CLASSES, 1, 50)
+  };
+  const purposeCodes = uniqueCodes(input.purposeCodes, "grant.purposeCodes", null, 1, 30);
+  const toolCodes = uniqueCodes(input.toolCodes, "grant.toolCodes", null, 1, 30);
+  const allowedActionLevels = array(input.allowedActionLevels, "grant.allowedActionLevels", 1, 6)
+    .map((level, index) => oneOf(level, ACTION_LEVELS, "grant.allowedActionLevels[" + index + "]"));
+  if (new Set(allowedActionLevels).size !== allowedActionLevels.length) fail("DUPLICATE_VALUE", "grant.allowedActionLevels no admite duplicados.");
+  if (allowedActionLevels.some(level => !AGENT_DELEGABLE_ACTION_LEVELS.has(level))) fail("NON_DELEGABLE_ACTION_LEVEL", "L4 y L5 no se delegan a agentes en el grant v1.");
+  const requiredHumanRoles = uniqueCodes(input.requiredHumanRoles, "grant.requiredHumanRoles", null, 0, 20);
+  const actionGrants = array(input.actionGrants, "grant.actionGrants", 1, 50).map((item, index) => {
+    const field = "grant.actionGrants[" + index + "]";
+    object(item, field);
+    exactKeys(item, ["actionCode","toolCode","actionLevel","purposeCode","resourceTypes"], field);
+    const actionCode = code(item.actionCode, field + ".actionCode");
+    const toolCode = code(item.toolCode, field + ".toolCode");
+    const actionLevel = oneOf(item.actionLevel, ACTION_LEVELS, field + ".actionLevel");
+    if (!AGENT_DELEGABLE_ACTION_LEVELS.has(actionLevel)) fail("NON_DELEGABLE_ACTION_LEVEL", field + " no puede delegar L4 ni L5.");
+    const purposeCode = code(item.purposeCode, field + ".purposeCode");
+    const resourceTypes = uniqueCodes(item.resourceTypes, field + ".resourceTypes", null, 1, 30);
+    if (!toolCodes.includes(toolCode) || !allowedActionLevels.includes(actionLevel)
+      || !purposeCodes.includes(purposeCode) || resourceTypes.some(type => !scope.resourceTypes.includes(type))) {
+      fail("ACTION_GRANT_OUTSIDE_SCOPE", field + " excede el alcance explícito del grant.");
+    }
+    return { actionCode, toolCode, actionLevel, purposeCode, resourceTypes };
+  });
+  const actionKeys = actionGrants.map(item => [item.actionCode,item.toolCode,item.actionLevel,item.purposeCode].join("|"));
+  if (new Set(actionKeys).size !== actionKeys.length) fail("DUPLICATE_ACTION_GRANT", "Un action grant no puede repetirse.");
+  if (actionGrants.some(item => item.actionLevel === "L3") && requiredHumanRoles.length === 0) {
+    fail("L3_APPROVAL_ROLE_REQUIRED", "L3 solo puede crear propuestas pendientes y requiere roles humanos de aprobación.");
+  }
+  if (actionGrants.some(item => ["L4","L5"].includes(item.actionLevel))) fail("NON_DELEGABLE_ACTION_LEVEL", "L4 y L5 no se delegan a agentes en el grant v1.");
+
+  object(input.limits, "grant.limits");
+  exactKeys(input.limits, ["maxToolCallsPerRun","maxCallsPerHour","maxRecordsPerRead","maxResultBytes"], "grant.limits");
+  const limits = {
+    maxToolCallsPerRun: boundedInteger(input.limits.maxToolCallsPerRun, "grant.limits.maxToolCallsPerRun", 1, 4),
+    maxCallsPerHour: boundedInteger(input.limits.maxCallsPerHour, "grant.limits.maxCallsPerHour", 1, 120),
+    maxRecordsPerRead: boundedInteger(input.limits.maxRecordsPerRead, "grant.limits.maxRecordsPerRead", 1, 250),
+    maxResultBytes: boundedInteger(input.limits.maxResultBytes, "grant.limits.maxResultBytes", 1024, 16384)
+  };
+  object(input.sharingPolicy, "grant.sharingPolicy");
+  exactKeys(input.sharingPolicy, ["crossTenantAccess","externalDisclosure","modelTraining"], "grant.sharingPolicy");
+  if (booleanValue(input.sharingPolicy.crossTenantAccess, "grant.sharingPolicy.crossTenantAccess")
+    || booleanValue(input.sharingPolicy.externalDisclosure, "grant.sharingPolicy.externalDisclosure")
+    || booleanValue(input.sharingPolicy.modelTraining, "grant.sharingPolicy.modelTraining")) {
+    fail("AGENT_GRANT_CANNOT_EXPAND_DATA_BOUNDARY", "Un grant de agente no concede acceso entre tenants, divulgación externa ni entrenamiento.");
+  }
+  return {
+    schemaVersion: 1, grantId: code(input.grantId, "grant.grantId"), version: positiveInteger(input.version, "grant.version"),
+    tenantId: requireUuid(input.tenantId, "grant.tenantId"), agentId: code(input.agentId, "grant.agentId"),
+    serviceId: code(input.serviceId, "grant.serviceId"), serviceVersion: positiveInteger(input.serviceVersion, "grant.serviceVersion"),
+    status, issuedByActorId, approvedByActorId, approvedAt, validFrom, expiresAt, scope, purposeCodes,
+    toolCodes, allowedActionLevels, actionGrants, requiredHumanRoles, limits,
+    sharingPolicy: { crossTenantAccess: false, externalDisclosure: false, modelTraining: false },
+    revokedAt, revocationReason
+  };
+}
+
+/**
+ * Server-side preflight. authenticatedTenantId must come from authorizeScope,
+ * never from an agent prompt, tool arguments or browser-provided tenant field.
+ */
+export function authorizeAgentOperation(input) {
+  object(input, "agentAuthorizationRequest");
+  exactKeys(input, [
+    "grant","authenticatedTenantId","agentId","serviceId","serviceVersion","systemId","pathwayId",
+    "resourceType","dataClass","purposeCode","toolCode","actionCode","actionLevel","now"
+  ], "agentAuthorizationRequest");
+  const grant = validateAgentAuthorizationGrant(input.grant);
+  const now = dateTime(input.now, "authorization.now");
+  const deny = (reasonCode, reason) => ({
+    decision: "deny", reasonCode, reason, preflightOnly: true, runtimeEnforcementRequired: true,
+    toolCallPermitted: false, businessSideEffectPermitted: false,
+    requiresHumanApproval: false, canExecute: false
+  });
+  if (grant.status !== "active") return deny("GRANT_NOT_ACTIVE", "El grant no está activo.");
+  if (Date.parse(now) < Date.parse(grant.validFrom)) return deny("GRANT_NOT_YET_VALID", "El grant todavía no entra en vigor.");
+  if (!grant.approvedAt || Date.parse(now) < Date.parse(grant.approvedAt)) return deny("GRANT_NOT_APPROVED_YET", "La aprobación humana del grant todavía no es efectiva.");
+  if (Date.parse(now) >= Date.parse(grant.expiresAt)) return deny("GRANT_EXPIRED", "El grant expiró.");
+  if (input.authenticatedTenantId !== grant.tenantId) return deny("TENANT_SCOPE_MISMATCH", "La organización autenticada no coincide con el grant.");
+  if (input.agentId !== grant.agentId || input.serviceId !== grant.serviceId || input.serviceVersion !== grant.serviceVersion) {
+    return deny("AGENT_OR_SERVICE_MISMATCH", "El agente o la versión del servicio no coinciden con el grant.");
+  }
+  const request = {
+    systemId: code(input.systemId, "request.systemId"),
+    pathwayId: code(input.pathwayId, "request.pathwayId"),
+    resourceType: code(input.resourceType, "request.resourceType"),
+    dataClass: oneOf(input.dataClass, OPERATING_DATA_CLASSES, "request.dataClass"),
+    purposeCode: code(input.purposeCode, "request.purposeCode"),
+    toolCode: code(input.toolCode, "request.toolCode"),
+    actionCode: code(input.actionCode, "request.actionCode"),
+    actionLevel: oneOf(input.actionLevel, ACTION_LEVELS, "request.actionLevel")
+  };
+  if (!AGENT_DELEGABLE_ACTION_LEVELS.has(request.actionLevel)) return deny("NON_DELEGABLE_ACTION_LEVEL", "L4 y L5 no pueden ejecutarse mediante un agente.");
+  if (!grant.scope.systemIds.includes(request.systemId) || !grant.scope.pathwayIds.includes(request.pathwayId)
+    || !grant.scope.resourceTypes.includes(request.resourceType) || !grant.scope.dataClasses.includes(request.dataClass)
+    || !grant.purposeCodes.includes(request.purposeCode) || !grant.toolCodes.includes(request.toolCode)
+    || !grant.allowedActionLevels.includes(request.actionLevel)) {
+    return deny("REQUEST_OUTSIDE_GRANT_SCOPE", "La solicitud excede el alcance de sistemas, datos, finalidad, herramienta o nivel autorizado.");
+  }
+  const approvedAction = grant.actionGrants.some(item =>
+    item.actionCode === request.actionCode && item.toolCode === request.toolCode
+    && item.actionLevel === request.actionLevel && item.purposeCode === request.purposeCode
+    && item.resourceTypes.includes(request.resourceType)
+  );
+  if (!approvedAction) return deny("ACTION_NOT_ALLOWLISTED", "La acción exacta no aparece en el allowlist aprobado.");
+  return {
+    decision: "allow",
+    preflightOnly: true,
+    runtimeEnforcementRequired: true,
+    reasonCode: "EXACT_GRANT_MATCH",
+    reason: "Coinciden el tenant autenticado, el servicio versionado, el recurso, la finalidad, la herramienta y la acción.",
+    toolCallPermitted: true,
+    businessSideEffectPermitted: false,
+    requiresHumanApproval: request.actionLevel === "L3",
+    executionMode: request.actionLevel === "L3" ? "stage_pending_human_review" : request.actionLevel === "L2" ? "draft_only" : request.actionLevel === "L1" ? "read_and_analyze" : "metadata_only",
+    canExecute: false,
+    limits: grant.limits
+  };
+}
+
+export function validateNetworkInterconnectionConsent(input) {
+  object(input, "networkInterconnectionConsent");
+  exactKeys(input, [
+    "schemaVersion","consentId","version","status","initiatorTenantId","counterpartyTenantId",
+    "serviceId","serviceVersion","purposeCode","direction","resourceTypes","dataClasses","fieldAllowlist",
+    "initiatorApproval","counterpartyApproval","validFrom","expiresAt","maxRecordsPerExchange",
+    "createdAt","revokedAt","revocationReason"
+  ], "networkInterconnectionConsent");
+  if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Network Interconnection Consent v1.");
+  const initiatorTenantId = requireUuid(input.initiatorTenantId, "consent.initiatorTenantId");
+  const counterpartyTenantId = requireUuid(input.counterpartyTenantId, "consent.counterpartyTenantId");
+  if (initiatorTenantId === counterpartyTenantId) fail("INTERCONNECTION_PARTICIPANTS_MUST_DIFFER", "La interconexión requiere dos organizaciones distintas.");
+  const status = oneOf(input.status, new Set(["pending","active","suspended","revoked"]), "consent.status");
+  const approval = (value, field) => {
+    object(value, field);
+    exactKeys(value, ["decision","approvedByActorId","approvedAt"], field);
+    const decision = oneOf(value.decision, new Set(["pending","approved","rejected"]), field + ".decision");
+    const approvedByActorId = value.approvedByActorId == null ? null : requireUuid(value.approvedByActorId, field + ".approvedByActorId");
+    const approvedAt = nullableDateTime(value.approvedAt, field + ".approvedAt");
+    if (decision === "approved" && (!approvedByActorId || !approvedAt)) fail("BILATERAL_APPROVAL_EVIDENCE_REQUIRED", field + " requiere identidad y fecha de aprobación.");
+    if (decision !== "approved" && (approvedByActorId || approvedAt)) fail("UNEXPECTED_PARTICIPANT_APPROVAL", field + " no puede contener aprobación si la decisión no es approved.");
+    return { decision, approvedByActorId, approvedAt };
+  };
+  const initiatorApproval = approval(input.initiatorApproval, "consent.initiatorApproval");
+  const counterpartyApproval = approval(input.counterpartyApproval, "consent.counterpartyApproval");
+  if (status === "active" && (initiatorApproval.decision !== "approved" || counterpartyApproval.decision !== "approved")) {
+    fail("BILATERAL_CONSENT_REQUIRED", "Una interconexión activa requiere aprobación explícita de ambas organizaciones.");
+  }
+  if (initiatorApproval.decision === "approved" && counterpartyApproval.decision === "approved"
+    && initiatorApproval.approvedByActorId === counterpartyApproval.approvedByActorId) {
+    fail("BILATERAL_APPROVERS_MUST_DIFFER", "La aprobación de cada organización debe provenir de identidades distintas.");
+  }
+  if (initiatorApproval.decision === "rejected" || counterpartyApproval.decision === "rejected") {
+    if (status === "active") fail("REJECTED_CONSENT_CANNOT_ACTIVATE", "Una aprobación rechazada bloquea la interconexión.");
+  }
+  const validFrom = dateTime(input.validFrom, "consent.validFrom");
+  const expiresAt = dateTime(input.expiresAt, "consent.expiresAt");
+  if (Date.parse(validFrom) >= Date.parse(expiresAt)) fail("INVALID_CONSENT_VALIDITY", "expiresAt debe ser posterior a validFrom.");
+  const dataClasses = uniqueCodes(input.dataClasses, "consent.dataClasses", SHAREABLE_DATA_CLASSES, 1, 20);
+  const revokedAt = nullableDateTime(input.revokedAt, "consent.revokedAt");
+  const revocationReason = input.revocationReason == null ? null : text(input.revocationReason, "consent.revocationReason", 500);
+  if (status === "revoked" && (!revokedAt || !revocationReason)) fail("CONSENT_REVOCATION_REQUIRED", "La revocación requiere fecha y motivo.");
+  if (status !== "revoked" && (revokedAt || revocationReason)) fail("UNEXPECTED_CONSENT_REVOCATION", "Solo un consentimiento revocado puede incluir datos de revocación.");
+  return {
+    schemaVersion: 1,
+    consentId: code(input.consentId, "consent.consentId"),
+    version: positiveInteger(input.version, "consent.version"),
+    status, initiatorTenantId, counterpartyTenantId,
+    serviceId: code(input.serviceId, "consent.serviceId"),
+    serviceVersion: positiveInteger(input.serviceVersion, "consent.serviceVersion"),
+    purposeCode: code(input.purposeCode, "consent.purposeCode"),
+    direction: oneOf(input.direction, INTERCONNECTION_DIRECTIONS, "consent.direction"),
+    resourceTypes: uniqueCodes(input.resourceTypes, "consent.resourceTypes", null, 1, 40),
+    dataClasses,
+    fieldAllowlist: uniqueCodes(input.fieldAllowlist, "consent.fieldAllowlist", null, 1, 100),
+    initiatorApproval, counterpartyApproval, validFrom, expiresAt,
+    maxRecordsPerExchange: boundedInteger(input.maxRecordsPerExchange, "consent.maxRecordsPerExchange", 1, 1000),
+    createdAt: dateTime(input.createdAt, "consent.createdAt"), revokedAt, revocationReason
+  };
+}
+
+/**
+ * Bilateral gate for a narrowly scoped projection. It never grants an agent
+ * read access; each participating agent still needs its own tenant-local grant.
+ */
+export function evaluateNetworkInterconnectionGate(input) {
+  object(input, "interconnectionRequest");
+  exactKeys(input, ["consent","initiatorTrust","counterpartyTrust","request","now"], "interconnectionRequest");
+  const consent = validateNetworkInterconnectionConsent(input.consent);
+  const now = dateTime(input.now, "interconnection.now");
+  const request = object(input.request, "interconnection.request");
+  exactKeys(request, [
+    "fromTenantId","toTenantId","serviceId","serviceVersion","purposeCode",
+    "resourceType","dataClasses","fields"
+  ], "interconnection.request");
+  const deny = (reasonCode, reason) => ({
+    decision: "deny", reasonCode, reason, transferPermitted: false,
+    agentReadAccessGranted: false, requiresSeparateAgentGrant: true
+  });
+  if (input.initiatorTrust?.status !== "individual_value_validated"
+    || input.initiatorTrust?.tenantId !== consent.initiatorTenantId) {
+    return deny("INITIATOR_TRUST_NOT_VALIDATED", "La organización iniciadora todavía no ha validado el valor individual en su propia operación.");
+  }
+  if (input.counterpartyTrust?.status !== "individual_value_validated"
+    || input.counterpartyTrust?.tenantId !== consent.counterpartyTenantId) {
+    return deny("COUNTERPARTY_TRUST_NOT_VALIDATED", "La contraparte todavía no ha validado el valor individual en su propia operación.");
+  }
+  if (consent.status !== "active") return deny("CONSENT_NOT_ACTIVE", "El consentimiento bilateral no está activo.");
+  if (Date.parse(now) < Date.parse(consent.validFrom) || Date.parse(now) >= Date.parse(consent.expiresAt)) {
+    return deny("CONSENT_OUTSIDE_VALIDITY", "El consentimiento no está vigente en la fecha de intercambio.");
+  }
+  const fromTenantId = requireUuid(request.fromTenantId, "request.fromTenantId");
+  const toTenantId = requireUuid(request.toTenantId, "request.toTenantId");
+  const participantsMatch = (
+    fromTenantId === consent.initiatorTenantId && toTenantId === consent.counterpartyTenantId
+  ) || (
+    fromTenantId === consent.counterpartyTenantId && toTenantId === consent.initiatorTenantId
+  );
+  const directionAllowed = participantsMatch && (
+    consent.direction === "bidirectional"
+    || (consent.direction === "initiator_to_counterparty" && fromTenantId === consent.initiatorTenantId)
+    || (consent.direction === "counterparty_to_initiator" && fromTenantId === consent.counterpartyTenantId)
+  );
+  if (!directionAllowed) return deny("INTERCONNECTION_DIRECTION_DENIED", "El intercambio debe usar exactamente las dos organizaciones y la dirección autorizada.");
+  if (request.serviceId !== consent.serviceId || request.serviceVersion !== consent.serviceVersion
+    || request.purposeCode !== consent.purposeCode) {
+    return deny("INTERCONNECTION_PURPOSE_MISMATCH", "El servicio versionado o la finalidad no coinciden con el consentimiento.");
+  }
+  const resourceType = code(request.resourceType, "request.resourceType");
+  const dataClasses = uniqueCodes(request.dataClasses, "request.dataClasses", SHAREABLE_DATA_CLASSES, 1, 20);
+  const fields = uniqueCodes(request.fields, "request.fields", null, 1, 100);
+  const sensitiveFields = fields.filter(field => NON_SHAREABLE_FIELD_PATTERN.test(field));
+  if (sensitiveFields.length) return deny("SENSITIVE_FIELD_NOT_SHAREABLE", "La proyección contiene campos privados o sensibles no admitidos: " + sensitiveFields.join(", "));
+  if (!consent.resourceTypes.includes(resourceType)
+    || dataClasses.some(item => !consent.dataClasses.includes(item))
+    || fields.some(item => !consent.fieldAllowlist.includes(item))) {
+    return deny("INTERCONNECTION_SCOPE_EXCEEDED", "El recurso, clase de datos o campo no está en la allowlist bilateral.");
+  }
+  return {
+    decision: "allow", reasonCode: "BILATERAL_CONSENT_AND_TRUST_VALIDATED",
+    reason: "Ambas organizaciones validaron su operación individual y el intercambio coincide con el consentimiento limitado.",
+    transferPermitted: true, agentReadAccessGranted: false, requiresSeparateAgentGrant: true,
+    consentId: consent.consentId, consentVersion: consent.version,
+    maxRecordsPerExchange: consent.maxRecordsPerExchange,
+    allowedFields: fields, allowedDataClasses: dataClasses, resourceType
+  };
+}
