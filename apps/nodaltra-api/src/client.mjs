@@ -177,9 +177,12 @@ async function readProcessSource(allowed,path,key){
   return {state:error?.status===403?"restricted":"error"};
  }
 }
-async function readProcessNetback(lots,allowed){
+async function readProcessNetback(lotSource,allowed){
  if(!allowed)return {state:"restricted"};
- if(!lots?.length)return {state:"available",report:null};
+ if(lotSource?.state==="restricted")return {state:"restricted"};
+ if(lotSource?.state==="error")return {state:"error"};
+ const lots=Array.isArray(lotSource?.items)?lotSource.items:[];
+ if(!lots.length)return {state:"available",report:null};
  try{
   const report=await api("/api/agro/network/economics/netback/"+encodeURIComponent(lots[0].productionLotId));
   return {state:"available",report};
@@ -213,7 +216,7 @@ async function loadProcessSnapshot(guideId){
    read("movements",canInputs,"/api/agro/network/inputs/movements","movements"),
    read("lots",canProduce,"/api/agro/network/lots","lots")
   ]);
-  sources.netback=await readProcessNetback(sources.lots?.items||[],canEconomics);
+  sources.netback=await readProcessNetback(sources.lots,canEconomics);
  }
  if(guideId==="inventory"){
   await Promise.all([
