@@ -169,9 +169,9 @@ api.post("/:factorId/verify", async context => {
     const session = result?.access_token && result?.refresh_token ? result :
       result?.session?.access_token && result?.session?.refresh_token ? result.session : null;
     if (!session) throw new MfaError("MFA_SESSION_MISSING", "El proveedor confirmó el factor pero no devolvió una sesión de nivel AAL2.", 502);
-    setMfaSessionCookies(context, session, env);
     const elevated = await verifyAccessToken(session.access_token, env);
     if (elevated.assuranceLevel !== "aal2") throw new MfaError("MFA_AAL2_NOT_CONFIRMED", "El proveedor no elevó la sesión a AAL2.", 502);
+    setMfaSessionCookies(context, session, env);
     return context.json({ ok: true, assuranceLevel: elevated.assuranceLevel, factorId });
   } catch (error) {
     return context.json({ error: error.code || "MFA_VERIFY_FAILED", message: error.message || "No se pudo verificar el segundo factor." }, error.status || 400);
