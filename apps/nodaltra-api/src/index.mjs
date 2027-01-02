@@ -29,6 +29,8 @@ import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCata
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 import securityApi from "./resource-assignments.mjs";
+import mfaApi from "./mfa.mjs";
+import { resolveSecurityAuditPolicy } from "./security-audit-policy.mjs";
 import { appendSecurityAudit } from "./security-audit.mjs";
 
 const SECURITY_HEADERS = {
@@ -190,7 +192,33 @@ for (const path of [
 app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
+
+app.use("/api/*", async (context, next) => {
+  const policy = resolveSecurityAuditPolicy(context.req.method, context.req.path);
+  if (!policy || policy.auditOwner !== "middleware") return next();
+  const user = await requireUser(context, context.env || {});
+  const scope = scopeHeaders(context);
+  if (!scope.tenantId || !scope.locationId) {
+    throw new AuthError("SCOPE_REQUIRED", "Selecciona una organización y sucursal para registrar la acción de seguridad.", 400);
+  }
+  await withAuthorizedScope(context.env || {}, user, scope, null, async (client, authorization) => {
+    await appendSecurityAudit(client, context, user, authorization, {
+      action: policy.action,
+      resourceType: policy.resourceType,
+      decision: "allow",
+      metadata: {
+        stage: "request_attempt",
+        method: context.req.method.toUpperCase(),
+        endpoint: policy.path,
+        policyVersion: "nodaltra-access-v4"
+      }
+    });
+  });
+  await next();
+});
+
 app.route("/api/security", securityApi);
+app.route("/api/auth/mfa", mfaApi);
 app.route("/api/intelligence/agro", intelligenceApi);
 app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
 app.route("/api/agents/governance", agentGovernanceApi);

@@ -93,6 +93,19 @@ function appendCookie(context, name, value, maxAge) {
     "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + maxAge, { append: true });
 }
 
+export function setMfaSessionCookies(context, session, verifiedIdentity) {
+  if (!session?.access_token || !session?.refresh_token) {
+    throw new AuthError("MFA_SESSION_MISSING", "El proveedor no devolvió una sesión válida.", 502);
+  }
+  if (verifiedIdentity?.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_AAL2_NOT_CONFIRMED", "La sesión no alcanzó el nivel AAL2.", 403);
+  }
+  const age = Math.min(ACCESS_MAX_AGE, Math.max(60, Number(session.expires_in) || ACCESS_MAX_AGE));
+  appendCookie(context, ACCESS_COOKIE, session.access_token, age);
+  appendCookie(context, REFRESH_COOKIE, session.refresh_token, REFRESH_MAX_AGE);
+  return { expiresIn: age };
+}
+
 export function clearAuthCookies(context) {
   for (const name of [ACCESS_COOKIE, REFRESH_COOKIE]) {
     context.header("Set-Cookie", name + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT", { append: true });
@@ -317,3 +330,4 @@ export function assertHighRiskAal2(identity, env = {}) {
     throw new AuthError("MFA_STEP_UP_REQUIRED", "Confirma un segundo factor de autenticación para completar esta acción.", 403);
   }
 }
+

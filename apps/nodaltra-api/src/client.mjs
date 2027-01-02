@@ -9,7 +9,7 @@ if ((location.pathname === "/campo" || location.pathname.startsWith("/campo/")) 
 
 const root=document.querySelector("#app");
 const toastNode=document.querySelector("#toast");
-const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
+const state={user:null,recoverySession:null,scopes:[],scope:null,tab:"overview",producerQueueKind:"intakes",selectedPurchaseOrderId:"",selectedRouteId:"",selectedProblemCaseId:"",mfaPendingEnrollment:null,deviceId:"",inviteUrl:"",businessModels:[],businessProfile:null,enabledModules:[],municipalityCode:"",agroMatches:[],agroLots:[],agroHerds:[],toastTimer:null,pollTimer:null,flowUnmount:null};
 const $=s=>document.querySelector(s);
 const $$=s=>[...document.querySelectorAll(s)];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -105,7 +105,7 @@ function renderShell(){
    ...(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read")?[["finance","$","Pagos y conciliación"]]:[])
   ]},
   {label:"TRAZABILIDAD",items:[...(state.scope?.permissions?.includes("operations.read")?[["flows","⌘","Flujos de datos"]]:[])]},
-  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[])]}
+  {label:"ORGANIZACIÓN",items:[...(state.enabledModules.includes("identity_access")?[["devices","⌘","Terminales"]]:[]),...(state.scope?.permissions?.includes("team.manage")&&state.enabledModules.includes("identity_access")?[["team","♙","Personas"]]:[]),...(state.scope?.permissions?.includes("platform.organization.manage")?[["organization","⚙","Organización"]]:[]),...(state.scope?.permissions?.includes("security.audit.read")?[["security-audit","▤","Auditoría"]]:[]),["security-mfa","◉","Mi seguridad"]]}
  ];
  if(!groups.some(group=>group.items.some(item=>item[0]===state.tab)))state.tab="overview";
  const navMarkup=groups.filter(group=>group.items.length).map(group=>'<section class="nav-group"><span class="sidebar-label">'+group.label+'</span><div class="side-nav">'+group.items.map(item=>'<button class="nav-entry '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button"><span class="nav-icon">'+item[1]+'</span><span class="nav-copy">'+item[2]+'</span></button>').join("")+'</div></section>').join("");
@@ -119,6 +119,7 @@ function renderShell(){
  if(state.enabledModules.includes("finance_cash_payments")&&state.scope?.permissions?.includes("finance.read"))tabs.push(["finance","Finanzas"]);
  if(state.scope?.permissions?.includes("field.assigned.read"))tabs.push(["field-cases","Casos asignados"]);
  if(state.scope?.permissions?.includes("security.audit.read"))tabs.push(["security-audit","Auditoría"]);
+ tabs.push(["security-mfa","Mi seguridad"]);
  const tabMarkup=tabs.map(item=>'<button class="top-tab '+(state.tab===item[0]?"active":"")+'" data-tab="'+item[0]+'" type="button">'+item[1]+'</button>').join("");
  const initials=(state.user.displayName||state.user.email||"N").split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  root.innerHTML='<div class="app-shell"><aside class="sidebar">'+
@@ -549,6 +550,21 @@ async function loadAssignedCasesTab(page){
  $("#updated-at").textContent="Casos asignados · "+date(new Date().toISOString());
 }
 
+async function loadSecurityMfaTab(page){
+ const status=await api("/api/auth/mfa/status");
+ const factors=status.factors||[];
+ const pending=state.mfaPendingEnrollment;
+ const pendingPanel=pending?'<section class="panel"><header><div><span class="eyebrow">NUEVO AUTENTICADOR</span><h2>Escanea el código QR</h2></div><span class="pill">Pendiente</span></header><p>Escanea con tu aplicación autenticadora y después introduce el código de seis dígitos para confirmar el enrolamiento.</p>'+(pending.qrCode&&/^data:image\/(?:svg\+xml|png);/i.test(pending.qrCode)?'<div class="mfa-qr"><img alt="Código QR de enrolamiento TOTP" src="'+esc(pending.qrCode)+'"></div>':'<p class="muted">El proveedor no devolvió un QR compatible. Usa la clave manual.</p>')+'<div class="mfa-secret"><span class="eyebrow">CLAVE MANUAL</span><code>'+esc(pending.secret)+'</code></div>'+mfaVerifyForm(pending.factorId,"Confirmar nuevo autenticador")+'</section>':'';
+ const factorRows=factors.map(factor=>'<article class="mfa-factor"><div><strong>'+esc(factor.friendlyName||"Autenticador TOTP")+'</strong><small>'+esc(factor.status)+' · Alta '+esc(factor.createdAt?date(factor.createdAt):"fecha no disponible")+'</small></div><div class="mfa-actions">'+(factor.status==="verified"?mfaVerifyForm(factor.id,"Verificar sesión"):'<span class="pill">Pendiente de confirmación</span>')+'<button class="button secondary small" type="button" data-mfa-remove="'+esc(factor.id)+'">Retirar</button></div></article>').join("");
+ page.innerHTML=heading("SEGURIDAD PERSONAL","Autenticación multifactor","Protege tu cuenta con un autenticador TOTP. NODALTRA nunca guarda los códigos ni la clave secreta en la bitácora.")+
+ '<section class="panel"><header><div><span class="eyebrow">ESTADO DE SESIÓN</span><h2>Segundo factor</h2></div><span class="pill">'+esc(status.assuranceLevel||"aal1").toUpperCase()+'</span></header><p>'+ (status.assuranceLevel==="aal2"?"La sesión actual confirmó el segundo factor.":"La sesión actual está autenticada en AAL1.")+'</p><p class="muted">'+(status.requiredForHighRisk?"La política de la organización exige AAL2 para acciones de alto riesgo.":"El requisito global de AAL2 está desactivado. Puedes enrolar un segundo factor sin bloquear tu cuenta. Antes de exigirlo a toda la organización deberá aprobarse y probarse un procedimiento de recuperación.")+'</p><div class="table-wrap"><table><thead><tr><th>Autenticador</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>'+(factorRows||'<tr><td colspan="3" class="empty">Todavía no hay autenticadores TOTP.</td></tr>')+'</tbody></table></div></section>'+
+ pendingPanel+
+ '<section class="panel"><header><div><span class="eyebrow">ENROLAMIENTO</span><h2>Agregar autenticador</h2></div></header><p>Usa una aplicación TOTP compatible. Guarda la clave de recuperación en un lugar seguro; la clave secreta solo se muestra al iniciar el enrolamiento.</p><form id="mfa-enrollment-form" class="device-form"><label>Nombre del dispositivo<input name="friendlyName" maxlength="48" minlength="3" value="NODALTRA authenticator" required></label><button class="button primary" type="submit">Iniciar enrolamiento →</button></form></section>';
+ $("#updated-at").textContent="Seguridad de cuenta · "+date(new Date().toISOString());
+}
+function mfaVerifyForm(factorId,label){
+ return '<form class="mfa-verify-form" data-mfa-verify-form="'+esc(factorId)+'"><label>Código del autenticador<input name="code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="8" pattern="[0-9]{6,8}" required></label><button class="button primary small" type="submit">'+esc(label)+'</button></form>';
+}
 async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
@@ -561,6 +577,9 @@ async function loadTab(){
   if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
    return;
+  }
+  if(state.tab==="security-mfa"){
+   await loadSecurityMfaTab(page);return;
   }
   if(state.tab==="field-cases"){
    if(!state.scope?.permissions?.includes("field.assigned.read")){page.innerHTML=heading("ACCESO RESTRINGIDO","Casos no disponibles","Tu cuenta no tiene casos asignados.");return;}
@@ -1121,6 +1140,31 @@ root.addEventListener("submit",async event=>{
   try{await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});toast("Producto guardado.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
+ if(event.target.id==="mfa-enrollment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  try{
+   const result=await api("/api/auth/mfa/enroll",{method:"POST",body:JSON.stringify(values)});
+   state.mfaPendingEnrollment=result;
+   toast("Enrolamiento iniciado. Escanea el QR y confirma el código.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
+ const mfaVerifyFormElement=event.target.closest?.("[data-mfa-verify-form]");
+ if(mfaVerifyFormElement){
+  event.preventDefault();
+  const factorId=mfaVerifyFormElement.dataset.mfaVerifyForm;
+  const values=Object.fromEntries(new FormData(mfaVerifyFormElement).entries());
+  try{
+   const challenge=await api("/api/auth/mfa/"+encodeURIComponent(factorId)+"/challenge",{method:"POST",body:"{}"});
+   await api("/api/auth/mfa/"+encodeURIComponent(factorId)+"/verify",{method:"POST",body:JSON.stringify({challengeId:challenge.challengeId,code:values.code})});
+   state.mfaPendingEnrollment=null;
+   toast("Segundo factor verificado. La sesión se elevó a AAL2.");
+   await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  if(event.target.id==="resource-assignment-form"){
   event.preventDefault();
   const values=Object.fromEntries(new FormData(event.target).entries());
@@ -1297,6 +1341,16 @@ root.addEventListener("submit",async event=>{
 
 root.addEventListener("click",async event=>{
 
+ const mfaRemove=event.target.closest("[data-mfa-remove]");
+ if(mfaRemove){
+  if(!confirm("¿Retirar este autenticador de tu cuenta?"))return;
+  try{
+   await api("/api/auth/mfa/"+encodeURIComponent(mfaRemove.dataset.mfaRemove),{method:"DELETE",body:JSON.stringify({confirm:"REMOVE"})});
+   if(state.mfaPendingEnrollment?.factorId===mfaRemove.dataset.mfaRemove)state.mfaPendingEnrollment=null;
+   toast("Autenticador retirado.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  const assignmentRevoke=event.target.closest("[data-revoke-assignment]");
  if(assignmentRevoke){
   if(!confirm("¿Revocar el acceso asignado a este recurso? La persona perderá acceso en su siguiente solicitud."))return;
