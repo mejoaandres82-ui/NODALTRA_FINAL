@@ -1,0 +1,288 @@
+name: NODALTRA staging database migrations only (pinned reviewed source)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_migrations:
+        description: "Apply the reviewed migration manifest to nodaltra-staging only. This workflow never deploys a Worker."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-staging-database-migrations-only
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify migration code on PostgreSQL 17
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodaltra_ci_password
+          POSTGRES_DB: nodaltra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodaltra_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 570358a78095b863e883cd9e8a1c8e880780f136
+          path: nodaltra-source
+      - name: Verify pinned reviewed migration source
+        run: test "$(git -C nodaltra-source rev-parse HEAD)" = "570358a78095b863e883cd9e8a1c8e880780f136"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install pinned migration dependencies
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+      - name: Run migration, checksum, PostgreSQL 17 and RLS integration tests
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run check
+
+  migrate_staging:
+    name: Backup, preflight, migrate and verify staging (no Worker deploy)
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: staging
+    env:
+      SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+      NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+      NODALTRA_APP_DB_ROLE: nodaltra_app
+      NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 570358a78095b863e883cd9e8a1c8e880780f136
+          path: nodaltra-source
+      - name: Verify pinned reviewed migration source
+        run: test "$(git -C nodaltra-source rev-parse HEAD)" = "570358a78095b863e883cd9e8a1c8e880780f136"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Validate independent staging credentials and required backup recipient
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_STAGING_MIGRATION_DATABASE_URL SUPABASE_STAGING_BACKUP_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required staging setting: $name. Nothing was changed."
+              exit 1
+            fi
+          done
+          if [[ "$SUPABASE_STAGING_MIGRATION_DATABASE_URL" == "$SUPABASE_STAGING_BACKUP_DATABASE_URL" ]]; then
+            echo "::error::Use separate migration and backup connection secrets. Nothing was changed."
+            exit 1
+          fi
+      - name: Verify pinned Supabase root CA
+        shell: bash
+        run: |
+          set -euo pipefail
+          ca_file="$GITHUB_WORKSPACE/nodaltra-source/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
+          expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
+          actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test "$actual_fingerprint" = "$expected_fingerprint"
+          openssl x509 -in "$ca_file" -noout -checkend 86400 >/dev/null
+          openssl x509 -in "$ca_file" -noout -serial | grep -Fq "6CBC4CA1DEB63F692D0A2024C67289C2D13D54F6"
+      - name: Validate that both PostgreSQL URIs target nodaltra-staging and configure TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          const projectRef = "xsiwxnjrfnnlujgfctsn";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const values = [
+            ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "NODALTRA_MIGRATION_DATABASE_URL"],
+            ["SUPABASE_STAGING_BACKUP_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]
+          ];
+          const lines = ["NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH=" + caFile];
+          for (const [source, target] of values) {
+            const raw = process.env[source] || "";
+            let uri;
+            try { uri = new URL(raw); } catch {
+              throw new Error(source + " is not a valid PostgreSQL URI. Its value was not printed.");
+            }
+            const host = uri.hostname.toLowerCase();
+            const pooler = host.endsWith(".pooler.supabase.com");
+            const direct = host === "db." + projectRef + ".supabase.co";
+            const expectedUser = pooler
+              ? decodeURIComponent(uri.username) === "postgres." + projectRef
+              : direct && decodeURIComponent(uri.username) === "postgres";
+            const valid = ["postgres:", "postgresql:"].includes(uri.protocol) &&
+              (pooler || direct) && expectedUser && uri.port === "5432" &&
+              uri.pathname === "/postgres" && Boolean(uri.password) &&
+              !["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
+            if (!valid) throw new Error(source + " must target staging project " + projectRef + " on port 5432 and database postgres. Its value was not printed.");
+            if (target === "SUPABASE_STAGING_BACKUP_DATABASE_URL") {
+              uri.searchParams.set("sslmode", "verify-full");
+              uri.searchParams.set("sslrootcert", caFile);
+            }
+            const output = target + "=" + uri.toString();
+            process.stdout.write("::add-mask::" + uri.toString() + "\n");
+            lines.push(output);
+          }
+          appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+          NODE
+      - name: Install PostgreSQL 17 client and age
+        run: bash nodaltra-source/apps/nodaltra-api/scripts/install-postgresql-17-client.sh
+      - name: Install pinned NODALTRA migration dependencies
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+      - name: Run live read-only migration preflight
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run preflight
+      - name: Create and verify an encrypted staging-only database backup
+        id: backup
+        run: bash nodaltra-source/apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+      - name: Apply only the reconciled migrations using the NODALTRA runner
+        env:
+          NODALTRA_APP_DB_ROLE: nodaltra_app
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run migrate
+      - name: Require a clean post-migration preflight
+        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run preflight
+      - name: Verify 044-060 ledger, source controls, RLS and append-only grants
+        run: |
+          node --input-type=module <<'NODE'
+          import { createPostgresPool } from "./nodaltra-source/packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
+          const expected = [
+            "044_operating_system_monitoring_governance.sql",
+            "045_agent_grants_and_tool_call_quotas.sql",
+            "046_nodaltra_weather_ingestion.sql",
+            "047_siap_agricultural_municipal_reference.sql",
+            "048_sniim_reviewed_market_quotes.sql",
+            "049_inegi_bie_series_ingestion.sql",
+            "050_inegi_denue_establishments.sql",
+            "051_agro_lot_cost_ledger.sql",
+            "052_agro_economics_read_permission.sql",
+            "053_role_template_version_and_minimum_privilege.sql",
+            "054_resource_assignments_and_security_audit.sql",
+            "055_procurement_maker_checker_and_audit_expansion.sql",
+            "056_security_audit_operations_coverage.sql",
+            "057_agro_quality_public_evidence.sql",
+            "058_agro_cost_source_ledger_v2.sql",
+            "059_agro_input_inventory_ledger.sql",
+            "060_agro_cost_coverage_attestations.sql"
+          ];
+          const protectedTables = [
+            "nodaltra_operating_system_baselines",
+            "nodaltra_operational_monitoring_observations",
+            "nodaltra_operating_outcome_assessments",
+            "nodaltra_agent_authorization_grants",
+            "nodaltra_agent_tool_call_reservations",
+            "nodaltra_agro_ref_crop_production",
+            "nodaltra_agro_ref_establishments",
+            "nodaltra_agro_cost_entries",
+            "nodaltra_agro_cost_reviews",
+            "nodaltra_purchase_order_assignments",
+            "nodaltra_shipment_assignments",
+            "nodaltra_route_assignments",
+            "nodaltra_problem_case_assignments",
+            "nodaltra_security_audit_events",
+            "nodaltra_agro_cost_entries_v2",
+            "nodaltra_agro_cost_allocations_v2",
+            "nodaltra_agro_input_items",
+            "nodaltra_agro_input_lots",
+            "nodaltra_agro_input_movements",
+            "nodaltra_agro_input_lot_status_events",
+            "nodaltra_agro_cost_coverage_attestations"
+          ];
+          const pool = await createPostgresPool({
+            connectionString: process.env.NODALTRA_MIGRATION_DATABASE_URL,
+            sslRootCertPath: process.env.NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH,
+            max: 1
+          });
+          try {
+            const ledger = await pool.query(
+              "SELECT version, checksum FROM public.nodaltra_schema_migrations WHERE version = ANY($1::text[])",
+              [expected]
+            );
+            const recorded = new Map(ledger.rows.map(row => [row.version, row.checksum]));
+            const missing = expected.filter(version => !recorded.has(version) || !/^[a-f0-9]{64}$/i.test(String(recorded.get(version)).trim()));
+            if (missing.length) throw new Error("Migration ledger is incomplete or has invalid checksums: " + missing.join(", "));
+            const rls = await pool.query(
+              "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, " +
+              "(SELECT count(*)::integer FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=c.relname) AS policies " +
+              "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace " +
+              "WHERE n.nspname='public' AND c.relname = ANY($1::text[]) AND c.relkind IN ('r','p')",
+              [protectedTables]
+            );
+            const observed = new Map(rls.rows.map(row => [row.relname, row]));
+            const missingTables = protectedTables.filter(name => !observed.has(name));
+            const unsafe = rls.rows.filter(row => !row.relrowsecurity || !row.relforcerowsecurity || row.policies < 1);
+            if (missingTables.length || unsafe.length) {
+              throw new Error("RLS/FORCE RLS verification failed. Missing: " + missingTables.join(", ") + "; unsafe: " + unsafe.map(row => row.relname).join(", "));
+            }
+            const sniimColumns = await pool.query(
+              "SELECT count(*)::integer AS total FROM information_schema.columns " +
+              "WHERE table_schema='public' AND table_name='nodaltra_agro_ref_market_quotes' " +
+              "AND column_name = ANY($1::text[])",
+              [["source_sha256","source_record_id","reviewed_at","reviewed_by_hash","review_status"]]
+            );
+            if (sniimColumns.rows[0].total !== 5) throw new Error("SNIIM reviewed-quote columns are incomplete.");
+            const sources = await pool.query(
+              "SELECT count(*)::integer AS total FROM public.nodaltra_agro_ref_sources WHERE source_code = ANY($1::text[])",
+              [["SNIIM_REVIEWED_CAPTURE","INEGI_BIE_API","SIAP_AGRICOLA_MUNI","INEGI_DENUE_PUBLIC"]]
+            );
+            if (sources.rows[0].total !== 4) throw new Error("One or more official agro source registrations are missing.");
+            const policies = await pool.query(
+              "SELECT count(*)::integer AS total FROM pg_policies WHERE schemaname='public' AND policyname = ANY($1::text[])",
+              [["nodaltra_agro_bie_ingest_insert","nodaltra_agro_bie_ingest_update","nodaltra_agro_market_quote_ingest_insert","nodaltra_agro_market_quote_ingest_update"]]
+            );
+            if (policies.rows[0].total !== 4) throw new Error("BIE/SNIIM ingestion policies are incomplete.");
+            const ingestRole = await pool.query(
+              "SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname='nodaltra_agro_ingest'"
+            );
+            if (ingestRole.rows.length !== 1 || ingestRole.rows[0].rolcanlogin ||
+                ingestRole.rows[0].rolsuper || ingestRole.rows[0].rolbypassrls) {
+              throw new Error("nodaltra_agro_ingest must remain NOLOGIN, NOSUPERUSER and NOBYPASSRLS.");
+            }
+            const appendOnly = await pool.query(
+              "SELECT has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','SELECT') AS can_read, " +
+              "has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','INSERT') AS can_insert, " +
+              "has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','UPDATE') AS can_update, " +
+              "has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','DELETE') AS can_delete"
+            );
+            const grants = appendOnly.rows[0];
+            if (!grants.can_read || !grants.can_insert || grants.can_update || grants.can_delete) {
+              throw new Error("The V2 cost ledger must be SELECT/INSERT only for nodaltra_app.");
+            }
+            process.stdout.write(JSON.stringify({
+              ok: true,
+              project: "xsiwxnjrfnnlujgfctsn",
+              migrationsVerified: expected.length,
+              rlsForceTablesVerified: rls.rows.length,
+              sniimReviewColumns: sniimColumns.rows[0].total,
+              officialSourceRegistrations: sources.rows[0].total,
+              ingestionPolicies: policies.rows[0].total,
+              agroIngestRole: "NOLOGIN/NOSUPERUSER/NOBYPASSRLS",
+              v2CostLedgerPrivileges: grants
+            }, null, 2) + "\n");
+          } finally {
+            await pool.end();
+          }
+          NODE
+      - name: Upload encrypted staging backup and manifest
+        if: always() && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nodaltra-staging-postgres-pre-migration-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nodaltra-staging-backup/*.dump.age
+            ${{ runner.temp }}/nodaltra-staging-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 14
