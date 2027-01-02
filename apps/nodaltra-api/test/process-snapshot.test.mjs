@@ -78,3 +78,14 @@ test("sales readiness is based on the organization's own available lots, not pub
   assert.equal(snapshot.steps[0].label, "1 registro");
   assert.equal(snapshot.steps[1].state, "empty");
 });
+
+test("market comparability recognizes the snake-case fields returned by the intelligence API", () => {
+  const snapshot = buildProcessSnapshot("market", {
+    marketQuotes: available([
+      { quality_grade: "A", presentation: "caja", normalized_mode_per_kg: "22.5" },
+      { quality_grade: null, presentation: "granel", normalized_mode_per_kg: "18" }
+    ])
+  });
+  assert.equal(snapshot.steps[1].label, "2 referencias de mercado");
+  assert.equal(snapshot.steps[2].label, "1 registro");
+});
