@@ -33,8 +33,8 @@ test('empty database reports every migration as pending without modifying it', a
 test('the reconciled manifest has one canonical migration per numeric version',()=>{
   const versions=MIGRATION_FILES.map(filename=>Number(filename.slice(0,3)));
   assert.equal(new Set(versions).size,versions.length);
-  assert.deepEqual(versions,Array.from({length:61},(_,index)=>index+1));
-  assert.deepEqual(MIGRATION_FILES.slice(-9),[
+  assert.deepEqual(versions,Array.from({length:62},(_,index)=>index+1));
+  assert.deepEqual(MIGRATION_FILES.slice(-10),[
     "053_role_template_version_and_minimum_privilege.sql",
     "054_resource_assignments_and_security_audit.sql",
     "055_procurement_maker_checker_and_audit_expansion.sql",
@@ -43,7 +43,8 @@ test('the reconciled manifest has one canonical migration per numeric version',(
     "058_agro_cost_source_ledger_v2.sql",
     "059_agro_input_inventory_ledger.sql",
     "060_agro_cost_coverage_attestations.sql",
-    "061_pin_internal_trigger_function_search_path.sql"
+    "061_pin_internal_trigger_function_search_path.sql",
+    "062_remove_duplicate_outbox_pending_index.sql"
   ]);
 });
 
