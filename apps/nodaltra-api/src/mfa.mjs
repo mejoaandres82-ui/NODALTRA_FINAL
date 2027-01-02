@@ -27,7 +27,7 @@ function providerConfig(env) {
   return { base: url.toString().replace(/\/$/, ""), apiKey };
 }
 
-async function providerRequest(env, accessToken, path, method = "GET", body) {
+export async function mfaProviderRequest(env, accessToken, path, method = "GET", body) {
   const { base, apiKey } = providerConfig(env);
   const response = await fetch(base + "/auth/v1" + path, {
     method,
@@ -78,7 +78,7 @@ async function identity(context) {
 
 async function ownedFactor(env, token, factorId) {
   if (!FACTOR_ID.test(factorId || "")) throw new MfaError("MFA_FACTOR_NOT_FOUND", "El factor no existe.", 404);
-  const factors = normalizeMfaFactors(await providerRequest(env, token, "/factors"));
+  const factors = normalizeMfaFactors(await mfaProviderRequest(env, token, "/factors"));
   const factor = factors.find(item => item.id === factorId);
   if (!factor) throw new MfaError("MFA_FACTOR_NOT_FOUND", "El factor no existe en tu cuenta.", 404);
   return { factors, factor };
@@ -91,7 +91,7 @@ export function mfaRequiredForHighRisk(env) {
 api.get("/status", async context => {
   try {
     const { env, token, verified } = await identity(context);
-    const factors = normalizeFactors(await providerRequest(env, token, "/factors"));
+    const factors = normalizeFactors(await mfaProviderRequest(env, token, "/factors"));
     const totp = factors.filter(factor => factor.factorType === "totp");
     return context.json({
       assuranceLevel: verified.assuranceLevel || "aal1",
@@ -111,7 +111,7 @@ api.post("/enroll", async context => {
     const body = await context.req.json().catch(() => ({}));
     const friendlyName = typeof body.friendlyName === "string" ? body.friendlyName.trim() : "NODALTRA authenticator";
     if (friendlyName.length < 3 || friendlyName.length > 48) throw new MfaError("MFA_FRIENDLY_NAME_INVALID", "El nombre del autenticador debe contener entre 3 y 48 caracteres.");
-    const result = await providerRequest(env, token, "/factors", "POST", {
+    const result = await mfaProviderRequest(env, token, "/factors", "POST", {
       factor_type: "totp",
       friendly_name: friendlyName
     });
@@ -139,7 +139,7 @@ api.post("/:factorId/challenge", async context => {
     const { env, token } = await identity(context);
     const factorId = context.req.param("factorId");
     await ownedFactor(env, token, factorId);
-    const result = await providerRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/challenge", "POST", {});
+    const result = await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/challenge", "POST", {});
     if (!result?.id) throw new MfaError("MFA_CHALLENGE_INVALID", "El proveedor no devolvió un desafío válido.", 502);
     return context.json({ factorId, challengeId: result.id, expiresAt: result.expires_at || null });
   } catch (error) {
@@ -162,7 +162,7 @@ api.post("/:factorId/verify", async context => {
     if (factor.status === "verified" && !requiredForHighRisk(env)) {
       // Re-verifying a verified factor is still permitted to perform a step-up.
     }
-    const result = await providerRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/verify", "POST", {
+    const result = await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId) + "/verify", "POST", {
       challenge_id: challengeId,
       code
     });
@@ -188,7 +188,7 @@ api.delete("/:factorId", async context => {
     if (requiredForHighRisk(env) && factor.status === "verified" && verifiedTotp.length <= 1 && verified.assuranceLevel !== "aal2") {
       throw new MfaError("MFA_LAST_FACTOR_REQUIRES_AAL2", "Para retirar el último autenticador verificado necesitas una sesión AAL2.", 403);
     }
-    await providerRequest(env, token, "/factors/" + encodeURIComponent(factorId), "DELETE");
+    await mfaProviderRequest(env, token, "/factors/" + encodeURIComponent(factorId), "DELETE");
     return context.json({ ok: true, factorId, removed: true });
   } catch (error) {
     return context.json({ error: error.code || "MFA_UNENROLL_FAILED", message: error.message || "No se pudo retirar el autenticador." }, error.status || 400);
