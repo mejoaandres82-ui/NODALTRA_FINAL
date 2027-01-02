@@ -532,3 +532,5 @@ jobs:
 
 # This workflow deliberately has no Cloudflare deployment, Hyperdrive write,
 # production credential, or production job. The Worker release is a separate gate.
+
+# Authorized on 2027-01-02 after read-only validation of distinct Direct and Session pooler secrets.
