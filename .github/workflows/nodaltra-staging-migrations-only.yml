@@ -48,6 +48,9 @@ jobs:
       NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
     steps:
       - uses: actions/checkout@v4
+      - name: Configure staging backup output directory
+        shell: bash
+        run: echo "NODALTRA_STAGING_BACKUP_OUTPUT_DIR=$RUNNER_TEMP/nodaltra-staging-backup" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.0"
@@ -68,7 +71,6 @@ jobs:
       SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
       NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
       NODALTRA_APP_DB_ROLE: nodaltra_app
-      NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
