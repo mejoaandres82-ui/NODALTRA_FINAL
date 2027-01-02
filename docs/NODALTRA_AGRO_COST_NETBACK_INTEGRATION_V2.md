@@ -31,3 +31,10 @@ Migration 063 appends to the canonical manifest. Migrations 044-062 and their ch
 ## Validation
 
 CI must pass API syntax/build, deterministic unit tests, migration continuity and PostgreSQL RLS/append-only/role ACL tests. Hosted SQL migration and all deploy jobs remain disabled pending separate staging authorization.
+
+
+## Purchase receipt to Agro inventory bridge
+
+Accepted purchase-order lines linked to an Agro input item create an immutable Agro supplier lot and a receipt movement in the same database transaction as the goods receipt. Supplier lot code, manufacture/expiry dates, storage location, inspection outcome and certificate reference are preserved. Partial accepted/rejected lines are quarantined; full rejection creates no inventory. Lot/batch and expiry requirements are enforced by the existing input-item contract.
+
+The `agro_input_storekeeper` role receives only `procurement.assigned.read` and `agro.inventory.receive` in addition to inventory read/issue. The receiving endpoint rejects non-Agro lines under that permission and checks the active purchase-order assignment for the current membership. Procurement managers retain their existing broader permission path.
