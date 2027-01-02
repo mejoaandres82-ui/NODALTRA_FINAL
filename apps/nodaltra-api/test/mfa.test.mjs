@@ -8,6 +8,42 @@ import {
   MfaError
 } from "../src/mfa.mjs";
 
+test("MFA session cookies are issued only after AAL2 is verified", () => {
+  const headers = [];
+  const context = { header: (name, value, options) => headers.push({ name, value, options }) };
+  const session = {
+    access_token: "verified-access-token",
+    refresh_token: "verified-refresh-token",
+    expires_in: 3600
+  };
+
+  assert.throws(
+    () => setMfaSessionCookies(context, session, { assuranceLevel: "aal1" }),
+    error => error.code === "MFA_AAL2_NOT_CONFIRMED" && error.status === 403
+  );
+  assert.equal(headers.length, 0);
+
+  const result = setMfaSessionCookies(context, session, { assuranceLevel: "aal2" });
+  assert.deepEqual(result, { expiresIn: 900 });
+  assert.equal(headers.length, 2);
+  assert.match(headers[0].value, /^__Host-nodaltra_access=/);
+  assert.match(headers[1].value, /^__Host-nodaltra_refresh=/);
+  for (const header of headers) {
+    assert.match(header.value, /HttpOnly; Secure; SameSite=Strict/);
+    assert.equal(header.options.append, true);
+  }
+});
+
+test("MFA cookie rotation rejects a session without both provider tokens", () => {
+  const headers = [];
+  const context = { header: (name, value, options) => headers.push({ name, value, options }) };
+  assert.throws(
+    () => setMfaSessionCookies(context, { access_token: "only-access" }, { assuranceLevel: "aal2" }),
+    error => error.code === "MFA_SESSION_MISSING"
+  );
+  assert.equal(headers.length, 0);
+});
+
 test("factor normalization exposes only safe metadata and never returns the TOTP secret", () => {
   const factors = normalizeMfaFactors({
     all: [
