@@ -538,3 +538,28 @@ function appendCookie(context, name, value, maxAge) {
   context.header("Set-Cookie", name + "=" + encodeURIComponent(value) +
     "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + maxAge, { append: true });
 }
+
+/** Persist the verified Supabase session returned by a successful MFA verify call. */
+export function setMfaSessionCookies(context, session, env = {}) {
+  const accessToken = session?.access_token;
+  const refreshToken = session?.refresh_token;
+  if (typeof accessToken !== "string" || !accessToken || typeof refreshToken !== "string" || !refreshToken) {
+    throw new AuthError("MFA_SESSION_MISSING", "El proveedor no devolvió una sesión verificada.", 502);
+  }
+  const accessName = typeof ACCESS_COOKIE === "string" ? ACCESS_COOKIE : "nodaltra_access";
+  const refreshName = typeof REFRESH_COOKIE === "string" ? REFRESH_COOKIE : "nodaltra_refresh";
+  const accessAge = Number.isFinite(ACCESS_MAX_AGE) ? ACCESS_MAX_AGE : 900;
+  const refreshAge = Number.isFinite(REFRESH_MAX_AGE) ? REFRESH_MAX_AGE : 2592000;
+  const secure = env.COOKIE_SECURE === "false" ? "" : "; Secure";
+  const sameSite = env.AUTH_COOKIE_SAMESITE === "Strict" ? "Strict" : "Lax";
+  const appendCookie = (name, value, maxAge) => {
+    context.header(
+      "Set-Cookie",
+      name + "=" + encodeURIComponent(value) + "; Max-Age=" + maxAge +
+        "; Path=/; HttpOnly; SameSite=" + sameSite + secure,
+      { append: true }
+    );
+  };
+  appendCookie(accessName, accessToken, accessAge);
+  appendCookie(refreshName, refreshToken, refreshAge);
+}
