@@ -46,3 +46,12 @@ SELECT r.tenant_id,r.role_id,p.permission_code
   ) AS p(role_code,permission_code) ON p.role_code=r.code
  WHERE r.is_system=true
 ON CONFLICT DO NOTHING;
+
+
+-- Allow the least-privilege Agro input storekeeper to be assigned purchase orders.
+-- Receipt authorization still requires an active membership assignment and Agro-linked lines.
+ALTER TABLE public.nodaltra_purchase_order_assignments
+  DROP CONSTRAINT IF EXISTS nodaltra_purchase_order_assignments_work_role_check;
+ALTER TABLE public.nodaltra_purchase_order_assignments
+  ADD CONSTRAINT nodaltra_purchase_order_assignments_work_role_check
+  CHECK (work_role IN ('procurement_clerk','procurement_approver','agro_input_storekeeper','observer'));
