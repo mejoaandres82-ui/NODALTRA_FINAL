@@ -239,8 +239,33 @@ jobs:
         run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
       - name: Install pinned migration dependencies
         run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
-      - name: Run live read-only staging preflight
-        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Run live read-only preflight and require exactly migrations 061-063 to be pending
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm --prefix packages/nodaltra-postgres-command-ledger run --silent preflight > "$RUNNER_TEMP/nodaltra-staging-preflight.json"
+          cat "$RUNNER_TEMP/nodaltra-staging-preflight.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/nodaltra-staging-preflight.json", "utf8"));
+          const expected = [
+            "061_pin_internal_trigger_function_search_path.sql",
+            "062_remove_duplicate_outbox_pending_index.sql",
+            "063_agro_cost_inventory_role_permissions.sql"
+          ];
+          const pending = (report.migrations || [])
+            .filter(item => item.status === "A_NEW_MIGRATION")
+            .map(item => item.version)
+            .sort();
+          if (!report.ok || report.summary?.pending !== expected.length ||
+              JSON.stringify(pending) !== JSON.stringify([...expected].sort()) ||
+              report.summary?.checksum_mismatches !== 0 ||
+              report.summary?.unexpected_history !== 0 ||
+              report.summary?.manual_reconciliation !== 0) {
+            throw new Error("Staging preflight is not exactly the reviewed 061-063 promotion plan. No backup or migration was started.");
+          }
+          process.stdout.write("Preflight accepted: only 061, 062 and 063 are pending.\n");
+          NODE
       - name: Create and verify the encrypted pre-migration staging backup
         id: backup
         env:
@@ -270,8 +295,23 @@ jobs:
         env:
           NODALTRA_APP_DB_ROLE: nodaltra_app
         run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
-      - name: Require a clean read-only post-migration preflight
-        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Require a clean read-only post-migration preflight with zero pending migrations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          npm --prefix packages/nodaltra-postgres-command-ledger run --silent preflight > "$RUNNER_TEMP/nodaltra-staging-postflight.json"
+          cat "$RUNNER_TEMP/nodaltra-staging-postflight.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/nodaltra-staging-postflight.json", "utf8"));
+          if (!report.ok || report.summary?.pending !== 0 ||
+              report.summary?.checksum_mismatches !== 0 ||
+              report.summary?.unexpected_history !== 0 ||
+              report.summary?.manual_reconciliation !== 0) {
+            throw new Error("Staging migration postflight is not clean.");
+          }
+          process.stdout.write("Postflight accepted: migration plan has zero pending changes.\n");
+          NODE
       - name: Verify migrations 061-063, pinned functions, outbox index, RLS and Agro roles
         run: |
           node --input-type=module <<'NODE'
