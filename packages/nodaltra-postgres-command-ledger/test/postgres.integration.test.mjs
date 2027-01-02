@@ -63,6 +63,23 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(fn.trigger_count, expectedTriggerCounts[fn.proname],
         fn.proname + ' remains attached to the expected triggers');
     }
+    const outboxIndexState = await admin.query(`
+      SELECT
+        to_regclass('public.nodaltra_outbox_pending') IS NULL AS legacy_duplicate_absent,
+        to_regclass('public.nodaltra_outbox_claimable') IS NOT NULL AS canonical_index_present,
+        (
+          SELECT count(*)::integer
+          FROM pg_index i
+          WHERE i.indrelid='public.nodaltra_outbox'::regclass
+            AND pg_get_indexdef(i.indexrelid) LIKE
+              '%USING btree (available_at, created_at) WHERE (published_at IS NULL)'
+        ) AS equivalent_partial_indexes
+    `);
+    assert.deepEqual(outboxIndexState.rows[0], {
+      legacy_duplicate_absent: true,
+      canonical_index_present: true,
+      equivalent_partial_indexes: 1
+    }, 'the duplicate pending index is removed and the claimable index remains');
     await admin.query("ALTER ROLE nodaltra_app LOGIN PASSWORD 'nodaltra_app_test_password'");
     await runMigrations(admin,{appRole:'nodaltra_app'});
     assert.deepEqual(await assertRuntimeRoleSafe(app), { safe: true, role: 'nodaltra_app' });
