@@ -320,3 +320,39 @@ input::placeholder,textarea::placeholder{color:#6f8877}input:focus,select:focus,
 .mfa-secret{display:grid;gap:.5rem;padding:1rem;border:1px dashed var(--line,rgba(127,127,127,.3));border-radius:.75rem;overflow-wrap:anywhere}
 .mfa-secret code{user-select:all;letter-spacing:.08em}
 @media(max-width:700px){.mfa-factor{align-items:flex-start;flex-direction:column}.mfa-actions{width:100%;justify-content:flex-start}.mfa-verify-form{width:100%}}
+
+/* Producer-first navigation: one primary route, a real back stack and quieter admin tools. */
+.workspace-topbar-heading{display:flex;align-items:center;gap:13px;min-width:0}
+.workspace-back{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border:1px solid #3a302a;border-radius:7px;background:#15110f;color:#e2d8d0;font:inherit;font-size:10px;font-weight:750;white-space:nowrap;cursor:pointer}
+.workspace-back span{font-size:15px;line-height:1}
+.workspace-back:hover:not(:disabled){border-color:#b88b78;background:#211711;color:#fff}
+.workspace-back:disabled{opacity:.35;cursor:not-allowed}
+.workspace-subtitle{margin:3px 0 0 2px;color:#887d75;font-size:8px;letter-spacing:.04em}
+.header-guide{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 11px;border:1px solid #59463b;border-radius:7px;background:#211711;color:#dfbdab;font:inherit;font-size:9px;font-weight:800;white-space:nowrap;cursor:pointer}
+.header-guide:hover,.header-guide.active{border-color:#c59a84;background:#342219;color:#fff}
+.nav-advanced{padding:9px 10px;border:1px solid #39302b;border-radius:8px;background:#17120f}
+.nav-advanced summary{display:flex;align-items:center;gap:8px;min-height:24px;color:#a99b91;font-size:9px;font-weight:750;cursor:pointer;list-style:none}
+.nav-advanced summary::-webkit-details-marker{display:none}
+.nav-advanced summary:after{content:"＋";margin-left:auto;color:#b88b78;font-size:12px}
+.nav-advanced[open] summary:after{content:"−"}
+.nav-advanced .side-nav{margin-top:8px}
+.nav-advanced .nav-entry{font-size:9px;color:#a99e96}
+.nav-advanced .nav-entry.active{background:#594338;color:#fff}
+.nav-advanced[hidden]{display:none}
+@media(max-width:900px){
+ .topbar{gap:10px;padding-left:16px;padding-right:16px}
+ .workspace-topbar-heading{gap:8px}
+ .topbar-actions{gap:6px}
+ .global-search{width:min(180px,24vw)}
+ .scope-control{max-width:190px}
+}
+@media(max-width:680px){
+ .topbar{align-items:flex-start;flex-direction:column;height:auto;min-height:0;padding:13px 14px;gap:12px}
+ .topbar-left,.topbar-actions{width:100%}
+ .topbar-actions{display:flex;flex-wrap:wrap;justify-content:flex-start}
+ .global-search{width:min(100%,230px)}
+ .scope-control{max-width:210px}
+ .workspace-topbar-heading{flex-wrap:wrap}
+ .workspace-subtitle{display:none}
+ .header-guide{min-height:32px}
+}
