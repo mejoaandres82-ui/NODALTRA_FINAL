@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "packages/nodaltra-postgres-command-ledger/**"
+      - "scripts/ingestion/**"
       - "apps/nodaltra-api/src/agro-denue-reference.mjs"
       - "apps/nodaltra-api/src/index.mjs"
       - "apps/nodaltra-api/src/operating-system-governance.mjs"
@@ -51,6 +52,9 @@ jobs:
       - name: Validate migrations, SIAP, SNIIM, BIE and DENUE importers
         working-directory: packages/nodaltra-postgres-command-ledger
         run: npm run check
+
+      - name: Test staging-only ingestion target guard
+        run: node --test scripts/ingestion/assert-staging-database-target.test.mjs
       - name: Validate API tests and Worker build
         working-directory: apps/nodaltra-api
         run: |
@@ -75,12 +79,12 @@ jobs:
       - name: Check private credentials
         id: preflight
         env:
-          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_STAGING_AGRO_INGEST_DATABASE_URL }}
           INEGI_DENUE_TOKEN: ${{ secrets.INEGI_DENUE_TOKEN }}
         shell: bash
         run: |
           missing=()
-          [[ -n "$NODALTRA_AGRO_INGEST_DATABASE_URL" ]] || missing+=("NODALTRA_AGRO_INGEST_DATABASE_URL")
+          [[ -n "$NODALTRA_AGRO_INGEST_DATABASE_URL" ]] || missing+=("NODALTRA_STAGING_AGRO_INGEST_DATABASE_URL")
           [[ -n "$INEGI_DENUE_TOKEN" ]] || missing+=("INEGI_DENUE_TOKEN")
           if (( ${#missing[@]} > 0 )); then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -88,6 +92,11 @@ jobs:
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Enforce staging-only database target before ingestion
+        if: steps.preflight.outputs.enabled == 'true'
+        env:
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_STAGING_AGRO_INGEST_DATABASE_URL }}
+        run: node scripts/ingestion/assert-staging-database-target.mjs
       - name: Dry-run all municipality and SCIAN scopes before writes
         if: steps.preflight.outputs.enabled == 'true'
         working-directory: packages/nodaltra-postgres-command-ledger
@@ -99,7 +108,7 @@ jobs:
         if: steps.preflight.outputs.enabled == 'true'
         working-directory: packages/nodaltra-postgres-command-ledger
         env:
-          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_AGRO_INGEST_DATABASE_URL }}
+          NODALTRA_AGRO_INGEST_DATABASE_URL: ${{ secrets.NODALTRA_STAGING_AGRO_INGEST_DATABASE_URL }}
           INEGI_DENUE_TOKEN: ${{ secrets.INEGI_DENUE_TOKEN }}
           INEGI_DENUE_CAPTURE_SCOPE_JSON: ${{ secrets.INEGI_DENUE_CAPTURE_SCOPE_JSON }}
         run: node scripts/import-inegi-denue.mjs
