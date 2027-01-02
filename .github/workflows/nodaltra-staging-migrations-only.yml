@@ -68,7 +68,6 @@ jobs:
       SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL || secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
       NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
       NODALTRA_APP_DB_ROLE: nodaltra_app
-      NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,6 +146,8 @@ jobs:
         run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run preflight
       - name: Create and verify an encrypted staging-only database backup
         id: backup
+        env:
+          NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
         run: bash nodaltra-source/apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
       - name: Apply only the reconciled migrations using the NODALTRA runner
         env:
