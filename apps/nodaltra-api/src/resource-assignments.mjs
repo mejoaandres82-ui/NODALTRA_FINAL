@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
-import { requireOrigin, requireUser } from "./auth.mjs";
+import { assertHighRiskAal2, requireOrigin, requireUser } from "./auth.mjs";
+import { appendSecurityAudit } from "./security-audit.mjs";
 import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 
@@ -15,7 +16,7 @@ const RESOURCES = Object.freeze({
     table: "public.nodaltra_purchase_order_assignments",
     resourceTable: "public.nodaltra_purchase_orders",
     idColumn: "purchase_order_id",
-    roles: Object.freeze(["procurement_clerk", "observer"]),
+    roles: Object.freeze(["procurement_clerk", "procurement_approver", "observer"]),
     permission: "procurement.assigned.read"
   }),
   shipment: Object.freeze({
@@ -75,6 +76,7 @@ async function withPermission(context, permission, handler) {
       tenantId: scope.tenantId,
       locationId: scope.locationId
     }, permission);
+    if (context.req.method !== "GET") assertHighRiskAal2(user, env);
     return handler(client, authorization, user);
   });
 }
@@ -83,27 +85,10 @@ async function appendAudit(client, context, user, authorization, {
   action, resourceType, resourceId = null, assignmentId = null,
   targetMembershipId = null, metadata = {}
 }) {
-  await client.query(
-    "INSERT INTO public.nodaltra_security_audit_events(" +
-      "tenant_id,location_id,event_id,actor_user_id,actor_membership_id,action," +
-      "resource_type,resource_id,assignment_id,target_membership_id,decision," +
-      "policy_version,request_id,metadata) " +
-    "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'allow','nodaltra-access-v3',$11,$12::jsonb)",
-    [
-      authorization.tenantId,
-      authorization.locationId,
-      randomUUID(),
-      user.userId,
-      authorization.membershipId,
-      action,
-      resourceType,
-      resourceId,
-      assignmentId,
-      targetMembershipId,
-      context.get("requestId") || null,
-      JSON.stringify(metadata)
-    ]
-  );
+  await appendSecurityAudit(client, context, user, authorization, {
+    action, resourceType, resourceId, assignmentId, targetMembershipId,
+    decision: "allow", metadata
+  });
 }
 
 api.get("/assignments", async context => {
@@ -123,6 +108,11 @@ api.get("/assignments", async context => {
       "ORDER BY \"createdAt\" DESC LIMIT 500",
       [auth.tenantId, auth.locationId]
     );
+    await appendAudit(client, context, user, auth, {
+      action: "security.assignments.read",
+      resourceType: "assignment",
+      metadata: { resultCount: result.rowCount }
+    });
     return result.rows;
   });
   return context.json({ assignments });
@@ -281,7 +271,12 @@ api.get("/audit-events", async context => {
   if (!Number.isSafeInteger(limitValue) || limitValue < 1 || limitValue > 100) {
     fail("INVALID_LIMIT", "El límite debe estar entre 1 y 100.", 422);
   }
-  const events = await withPermission(context, "security.audit.read", async (client, auth) => {
+  const events = await withPermission(context, "security.audit.read", async (client, auth, user) => {
+    await appendAudit(client, context, user, auth, {
+      action: "security.audit.read",
+      resourceType: "audit-log",
+      metadata: { requestedLimit: limitValue }
+    });
     const result = await client.query(
       "SELECT event_id AS \"eventId\",actor_user_id AS \"actorUserId\",actor_membership_id AS \"actorMembershipId\"," +
         "action,resource_type AS \"resourceType\",resource_id AS \"resourceId\",assignment_id AS \"assignmentId\"," +
