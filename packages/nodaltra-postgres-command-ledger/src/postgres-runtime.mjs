@@ -299,7 +299,7 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_producer_signals','nodaltra_producer_signal_events',
     'nodaltra_operating_system_baselines','nodaltra_operational_monitoring_observations',
     'nodaltra_operating_outcome_assessments','nodaltra_agent_authorization_grants',
-    'nodaltra_agent_tool_call_reservations'
+    'nodaltra_agent_tool_call_reservations','nodaltra_security_audit_events'
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);
