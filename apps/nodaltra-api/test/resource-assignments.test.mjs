@@ -100,3 +100,16 @@ test("team workspace exposes assignment and audit controls only to their dedicat
   assert.match(client, /field-cases/);
   assert.match(client, /dispatchEvent\(new Event\("change"/);
 });
+
+
+test("purchase order assignment supports the scoped Agro storekeeper role", async () => {
+  const [api, client, migration] = await Promise.all([
+    read("../src/resource-assignments.mjs"),
+    read("../src/client.mjs"),
+    read("../../../packages/nodaltra-postgres-command-ledger/migrations/063_agro_cost_inventory_role_permissions.sql")
+  ]);
+  assert.match(api, /roles: Object\.freeze\(\["procurement_clerk", "procurement_approver", "agro_input_storekeeper", "observer"\]\)/);
+  assert.match(client, /\["agro_input_storekeeper","Almacenista de insumos Agro"\]/);
+  assert.match(migration, /nodaltra_purchase_order_assignments_work_role_check/);
+  assert.match(migration, /agro_input_storekeeper/);
+});
