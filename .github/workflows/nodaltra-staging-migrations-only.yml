@@ -1,6 +1,6 @@
 name: "NODALTRA staging database migrations only"
 
-"on":
+on:
   push:
     branches: [main]
     paths:
@@ -59,7 +59,7 @@ jobs:
   migrate_staging:
     name: Backup, preflight, migrate and verify staging (no Worker deploy)
     needs: verify
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.confirm_staging_migrations == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
