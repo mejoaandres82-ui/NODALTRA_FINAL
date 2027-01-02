@@ -1,4 +1,4 @@
-import React,{useCallback,useMemo,useState} from "react";
+import React,{useCallback,useEffect,useMemo,useState} from "react";
 import {ReactFlow,Background,Controls,Handle,Position,MarkerType} from "@xyflow/react";
 import * as dagre from "@dagrejs/dagre";
 import "@xyflow/react/dist/style.css";
@@ -71,21 +71,28 @@ const guides=[
   }
 ];
 
+
 function StepNode({data,selected}){
-  return <div className={"atlas-node"+((selected||data.selected)?" is-selected":"")}>
+  const state=data.status||"loading";
+  return <div className={"atlas-node status-"+state+((selected||data.selected)?" is-selected":"")}>
     <Handle type="target" position={Position.Left} isConnectable={false}/>
     <span className="atlas-node__index">{String(data.index+1).padStart(2,"0")}</span>
-    <div className="atlas-node__body"><small>{data.who}</small><strong>{data.title}</strong><span>{data.short}</span></div>
+    <div className="atlas-node__body">
+      <small>{data.who}</small>
+      <strong>{data.title}</strong>
+      <span>{data.short}</span>
+      <span className="atlas-node__status">{data.statusLabel||"Consultando…"}{data.label?" · "+data.label:""}</span>
+    </div>
     <Handle type="source" position={Position.Right} isConnectable={false}/>
   </div>;
 }
 const nodeTypes={step:StepNode};
 
-function buildGraph(guide,selectedStep){
+function buildGraph(guide,selectedStep,snapshot=null){
   const graph=new dagre.graphlib.Graph();
   graph.setDefaultEdgeLabel(()=>({}));
   graph.setGraph({rankdir:"LR",ranksep:58,nodesep:38,edgesep:18,marginx:24,marginy:24});
-  const nodes=guide.steps.map((step,index)=>({id:step.id,type:"step",width:218,height:112,position:{x:0,y:0},data:{...step,index,selected:index===selectedStep}}));
+  const nodes=guide.steps.map((step,index)=>({id:step.id,type:"step",width:218,height:112,position:{x:0,y:0},data:{...step,index,selected:index===selectedStep,...(snapshot?.steps?.[index]||{state:"loading",stateLabel:"Consultando datos",label:""})}}));
   const edges=guide.steps.slice(1).map((step,index)=>({id:"atlas-edge-"+index,source:guide.steps[index].id,target:step.id,type:"smoothstep",label:"siguiente",markerEnd:{type:MarkerType.ArrowClosed,color:"#b48a75"},style:{stroke:"#7c6558",strokeWidth:1.8},labelStyle:{fill:"#bca89b",fontSize:9},labelBgStyle:{fill:"#10100f",fillOpacity:.94}}));
   nodes.forEach(node=>graph.setNode(node.id,{width:node.width,height:node.height}));
   edges.forEach(edge=>graph.setEdge(edge.source,edge.target));
@@ -93,27 +100,73 @@ function buildGraph(guide,selectedStep){
   return {nodes:nodes.map(node=>{const point=graph.node(node.id);return {...node,position:{x:point.x-node.width/2,y:point.y-node.height/2},draggable:false,selectable:true,focusable:true};}),edges};
 }
 
-export default function ProcessAtlas({availableTabs=[],onNavigateTab=()=>{}}){
-  const [guideId,setGuideId]=useState("production");
-  const [selectedStep,setSelectedStep]=useState(0);
+
+export default function ProcessAtlas({availableTabs=[],onNavigateTab=()=>{},loadSnapshot=null,initialGuideId="production",initialStep=0}){
+  const firstGuide=guides.some(item=>item.id===initialGuideId)?initialGuideId:"production";
+  const [guideId,setGuideId]=useState(firstGuide);
+  const [selectedStep,setSelectedStep]=useState(()=>Math.max(0,Math.min((guides.find(item=>item.id===firstGuide)?.steps.length||1)-1,Number(initialStep)||0)));
+  const [snapshot,setSnapshot]=useState(null);
+  const [snapshotLoading,setSnapshotLoading]=useState(false);
+  const [snapshotError,setSnapshotError]=useState("");
   const guide=guides.find(item=>item.id===guideId)||guides[0];
-  const graph=useMemo(()=>buildGraph(guide,selectedStep),[guide,selectedStep]);
+  const liveSnapshot=snapshot?.guideId===guide.id?snapshot:null;
+  const graph=useMemo(()=>buildGraph(guide,selectedStep,liveSnapshot),[guide,selectedStep,liveSnapshot]);
   const currentStep=guide.steps[selectedStep]||guide.steps[0];
+  const currentMetric=liveSnapshot?.steps?.[selectedStep]||null;
   const selectedIndex=Math.max(0,selectedStep);
   const openModule=availableTabs.includes(guide.targetTab);
-  const chooseGuide=useCallback(id=>{setGuideId(id);setSelectedStep(0);},[]);
-  const chooseNode=useCallback((_,node)=>{const index=guide.steps.findIndex(step=>step.id===node.id);if(index>=0)setSelectedStep(index);},[guide]);
+
+  const refreshSnapshot=useCallback(async()=>{
+    if(typeof loadSnapshot!=="function"){setSnapshot(null);return;}
+    setSnapshotLoading(true);
+    setSnapshotError("");
+    try{
+      const result=await loadSnapshot(guide.id);
+      setSnapshot(result||null);
+    }catch{
+      setSnapshotError("No se pudieron consultar los datos de esta organización. Puedes reintentar sin perder el paso seleccionado.");
+    }finally{
+      setSnapshotLoading(false);
+    }
+  },[loadSnapshot,guide.id]);
+
+  useEffect(()=>{void refreshSnapshot();},[refreshSnapshot]);
+  useEffect(()=>{
+    if(typeof loadSnapshot!=="function")return undefined;
+    const interval=window.setInterval(()=>{void refreshSnapshot();},60000);
+    return ()=>window.clearInterval(interval);
+  },[refreshSnapshot,loadSnapshot]);
+
+  const chooseGuide=useCallback(id=>{
+    const next=guides.find(item=>item.id===id);
+    if(!next)return;
+    setGuideId(id);
+    setSelectedStep(0);
+  },[]);
+  const chooseNode=useCallback((_,node)=>{
+    const index=guide.steps.findIndex(step=>step.id===node.id);
+    if(index>=0)setSelectedStep(index);
+  },[guide]);
   const moveStep=direction=>setSelectedStep(index=>Math.min(guide.steps.length-1,Math.max(0,index+direction)));
+  const updatedLabel=liveSnapshot?.updatedAt?new Date(liveSnapshot.updatedAt).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}):"Sin lectura reciente";
 
   return <section className="process-atlas" aria-label="Guía visual de procesos NODALTRA">
     <header className="atlas-heading">
-      <div><span className="atlas-eyebrow">GUÍA VISUAL INTERACTIVA</span><h2>Así funciona NODALTRA</h2><p>Elige un proceso y recorre sus etapas. Selecciona cada bloque para ver qué haces tú, qué hace el sistema y qué resultado obtienes.</p></div>
+      <div><span className="atlas-eyebrow">GUÍA VISUAL INTERACTIVA</span><h2>Así funciona NODALTRA</h2><p>Elige un proceso y recorre sus etapas. El diagrama consulta conteos reales de tu organización y distingue actividad, pendientes y datos sin permiso.</p></div>
       <span className="atlas-guide-count">{guides.length} procesos explicados</span>
     </header>
     <nav className="atlas-guide-picker" aria-label="Procesos disponibles">
       {guides.map(item=><button key={item.id} type="button" className={item.id===guide.id?"is-active":""} aria-pressed={item.id===guide.id} onClick={()=>chooseGuide(item.id)}><span>{item.title}</span><small>{item.steps.length} etapas</small></button>)}
     </nav>
-    <div className="atlas-process-intro"><div><span className="atlas-eyebrow">PROCESO SELECCIONADO</span><strong>{guide.title}</strong><p>{guide.subtitle}</p></div><span className="atlas-progress">{selectedIndex+1} / {guide.steps.length}</span></div>
+    <div className="atlas-process-intro">
+      <div><span className="atlas-eyebrow">PROCESO SELECCIONADO</span><strong>{guide.title}</strong><p>{guide.subtitle}</p></div>
+      <span className="atlas-progress">{selectedIndex+1} / {guide.steps.length}</span>
+    </div>
+    <div className="atlas-live-summary">
+      <div><span className="atlas-eyebrow">ESTADO DE TU ORGANIZACIÓN</span><strong>{snapshotLoading&&!liveSnapshot?"Consultando actividad…":liveSnapshot?(liveSnapshot.activeSteps+" de "+liveSnapshot.totalSteps+" etapas con actividad"):"Esperando datos operativos"}</strong><p>{liveSnapshot?"Conteos resumidos · última actualización "+updatedLabel:"La guía no crea registros. La lectura respeta los permisos de tu cuenta."}</p></div>
+      <button type="button" onClick={()=>void refreshSnapshot()} disabled={snapshotLoading}>{snapshotLoading?"Actualizando…":"↻ Actualizar datos"}</button>
+    </div>
+    {snapshotError?<p className="atlas-snapshot-error" role="status">{snapshotError}</p>:null}
     <div className="atlas-workspace">
       <div className="atlas-canvas" aria-label="Diagrama interactivo del proceso">
         <ReactFlow key={guide.id} nodes={graph.nodes} edges={graph.edges} nodeTypes={nodeTypes} onNodeClick={chooseNode}
@@ -127,13 +180,14 @@ export default function ProcessAtlas({availableTabs=[],onNavigateTab=()=>{}}){
         <div className="atlas-inspector__top"><span className="atlas-eyebrow">ETAPA {String(selectedIndex+1).padStart(2,"0")}</span><span className="atlas-who">{currentStep.who}</span></div>
         <h3>{currentStep.title}</h3>
         <p className="atlas-step-short">{currentStep.short}</p>
+        <div className={"atlas-live-state state-"+(currentMetric?.state||"loading")}><strong>{currentMetric?.stateLabel||"Consultando datos"}</strong><span>{currentMetric?.label||"El estado aparecerá al terminar la consulta."}</span><p>{currentMetric?.detail||"Los datos se muestran como conteos resumidos, no como archivos o información personal."}</p></div>
         <div className="atlas-explanation"><span>QUÉ HACES</span><p>{currentStep.you}</p></div>
         <div className="atlas-explanation"><span>QUÉ HACE NODALTRA</span><p>{currentStep.system}</p></div>
-        <div className="atlas-result"><span>RESULTADO</span><p>{currentStep.result}</p></div>
+        <div className="atlas-result"><span>RESULTADO ESPERADO</span><p>{currentStep.result}</p></div>
         <div className="atlas-step-controls"><button type="button" onClick={()=>moveStep(-1)} disabled={selectedIndex===0}>← Anterior</button><button type="button" onClick={()=>moveStep(1)} disabled={selectedIndex===guide.steps.length-1}>Siguiente →</button></div>
         {openModule?<button type="button" className="atlas-open-module" onClick={()=>onNavigateTab(guide.targetTab)}>Abrir módulo relacionado →</button>:<p className="atlas-module-note">El módulo relacionado no aparece entre tus accesos actuales. Puedes consultar esta guía aunque no tengas ese permiso.</p>}
       </aside>
     </div>
-    <p className="atlas-disclaimer">Este diagrama explica el proceso; no crea registros ni ejecuta operaciones. Los datos y resultados reales dependen de lo que tu organización registre y tenga habilitado.</p>
+    <p className="atlas-disclaimer">Los estados se consultan desde los servicios de NODALTRA, dentro de la organización y sucursal activas. “Sin actividad” significa que la consulta no encontró registros; “sin permiso” no se interpreta como cero. La decisión comercial y las verificaciones humanas no se automatizan.</p>
   </section>;
 }
