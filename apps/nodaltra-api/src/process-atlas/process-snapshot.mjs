@@ -68,7 +68,7 @@ export function buildProcessSnapshot(guideId, sources = {}, updatedAt = new Date
     market: [
       metric(sources.lots, "lotes propios", "Registra producción para comparar tu contexto económico."),
       metric(sources.marketQuotes, "referencias de mercado", "No hay cotizaciones de mercado en la consulta actual."),
-      metric(sources.marketQuotes, "referencias con calidad, presentación y unidad", "Faltan referencias con atributos suficientes para comparar.", item => Boolean(item.qualityGrade && item.presentation && Number(item.normalizedModePerKg) > 0)),
+      metric(sources.marketQuotes, "referencias con calidad, presentación y unidad", "Faltan referencias con atributos suficientes para comparar.", item => Boolean((item.qualityGrade || item.quality_grade) && item.presentation && Number(item.normalizedModePerKg ?? item.normalized_mode_per_kg) > 0)),
       reportMetric(sources.netback, sources.netback?.report?.costBasis?.costEntryCount > 0, "Costo de referencia con registros asignados", "Costo todavía no respaldado", "El reporte económico del lote muestra los costos asignados disponibles."),
       manual("Negociación humana", "Las referencias ayudan a comparar; no son ofertas ni sustituyen el acuerdo con el comprador.")
     ],
