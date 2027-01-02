@@ -377,18 +377,6 @@ const agroCoverageCostCodes=Object.freeze([
  ["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],
  ["administration","Administración"],["other","Otros"]
 ]);
-const agroCoverageCostCodes=Object.freeze([
- ["seed","Semillas"],["fertilizer","Fertilizantes"],["crop_protection","Protección fitosanitaria"],
- ["feed","Alimento animal"],["veterinary","Servicios veterinarios"],["medicine","Medicamentos"],
- ["breeding","Reproducción"],["labor","Mano de obra"],["family_labor","Trabajo familiar imputado"],
- ["water","Agua"],["energy","Energía"],["fuel","Combustible"],["machinery_rental","Renta de maquinaria"],
- ["machinery_depreciation","Depreciación de maquinaria"],["land_rent","Renta de tierra"],
- ["land_opportunity","Costo de oportunidad de tierra"],["harvesting","Cosecha"],
- ["packaging","Empaque"],["sorting","Selección y clasificación"],["storage","Almacenamiento"],
- ["cold_storage","Cadena fría"],["transport","Transporte"],["commission","Comisiones"],
- ["insurance","Seguro"],["maintenance","Mantenimiento"],["financing","Financiamiento"],
- ["administration","Administración"],["other","Otros"]
-]);
 function agroNetbackUnit(value,currency,unit){
  if(value==null)return "No disponible";
  return esc(currency)+" "+esc(value)+" / "+esc(unit);
