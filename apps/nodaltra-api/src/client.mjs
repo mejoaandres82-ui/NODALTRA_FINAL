@@ -793,12 +793,21 @@ async function loadTab(){
  if(state.flowUnmount){state.flowUnmount();state.flowUnmount=null;}
  const page=$("#page");if(!page)return;page.innerHTML='<div class="loading"><span class="spinner"></span> Actualizando datos…</div>';
  try{
+  if(state.tab==="guide"){
+   page.innerHTML=heading("GUÍA / PROCESOS","Cómo funciona NODALTRA","Diagramas interactivos para entender tus operaciones paso a paso.")+'<div id="process-atlas-root"></div>';
+   const {mountProcessAtlas}=await import("./process-atlas/mount.jsx");
+   const mountPoint=$("#process-atlas-root");
+   if(!mountPoint)return;
+   state.flowUnmount=mountProcessAtlas(mountPoint,{availableTabs:$$(".nav-entry").map(button=>button.dataset.tab),onNavigateTab:tab=>{void navigateWorkspaceTab(tab);}});
+   $("#updated-at").textContent="Guía visual de procesos";
+   return;
+  }
   if(state.tab==="agro-network"&&!canReadAgroNetwork()){
    state.tab="overview";
    page.innerHTML=heading("ACCESO RESTRINGIDO","Red B2B no disponible","Tu cuenta no tiene permiso para consultar la red B2B de esta organización.");
    return;
   }
-  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"){
+  if(!state.businessProfile&&state.tab!=="organization"&&state.tab!=="guide"&&state.tab!=="flows"&&state.tab!=="security-audit"&&state.tab!=="field-cases"){
    page.innerHTML=heading("CONFIGURACIÓN PENDIENTE","Tu espacio necesita un perfil","El propietario de la organización debe seleccionar el giro y la estructura operativa.")+'<section class="panel"><p class="muted">Hasta que exista un modelo de negocio configurado, NODALTRA mantendrá bloqueadas las funciones operativas.</p>'+(state.scope?.permissions?.includes("platform.organization.manage")?'<button class="button primary" data-tab="organization">Configurar organización →</button>':'<p class="empty">Solicita al propietario que complete la configuración de Organización.</p>')+'</section>';
    return;
   }
@@ -1976,10 +1985,14 @@ root.addEventListener("click",async event=>{
   return;
  }
  const tab=event.target.closest("[data-tab]");
- if(tab){state.tab=tab.dataset.tab;$("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===state.tab));const crumb=$("#breadcrumb-current");if(crumb)crumb.textContent=tab.textContent.trim();await loadTab();return;}
+ if(tab){await navigateWorkspaceTab(tab.dataset.tab);return;}
  const action=event.target.closest("[data-action]");
  if(action){
   if(action.dataset.action==="logout")await logout();
+  else if(action.dataset.action==="back"){
+   if(state.navigationDepth>0&&window.history.state?.nodaltraWorkspace)window.history.back();
+   else if(state.tab!=="overview")await navigateWorkspaceTab("overview",{replaceHistory:true});
+  }
   else if(action.dataset.action==="refresh")await loadTab();
   else if(action.dataset.action==="copy-invitation"){
    try{await navigator.clipboard.writeText(state.inviteUrl);toast("Enlace copiado.");}
@@ -2046,6 +2059,7 @@ root.addEventListener("input",event=>{
  const query=event.target.value.trim().toLocaleLowerCase("es-MX");
  $(".nav-entry").forEach(item=>{item.hidden=Boolean(query)&&!item.textContent.toLocaleLowerCase("es-MX").includes(query);});
  $(".nav-group").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
+ $(".nav-advanced").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
 });
 document.addEventListener("keydown",event=>{
  if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();$("#global-search")?.focus();}
