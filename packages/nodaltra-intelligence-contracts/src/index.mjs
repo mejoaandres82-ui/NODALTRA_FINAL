@@ -183,7 +183,8 @@ export function validateAgentDecisionContext(input) {
   exactKeys(input, ["schemaVersion","contextId","tenantId","actorId","service","objective","facts","sources","legalAssessment","economicAssessment","requiredApprovals","allowedActionLevels"], "decisionContext");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite schemaVersion 1.");
   if (typeof input.contextId !== "string" || !(UUID.test(input.contextId) || CODE.test(input.contextId))) fail("INVALID_IDENTIFIER", "contextId debe ser UUID o código estable.");
-  for (const field of ["tenantId","actorId"]) if (typeof input[field] !== "string" || !UUID.test(input[field])) fail("INVALID_IDENTIFIER", field + " debe ser UUID.");
+  const tenantId = requireTenantRef(input.tenantId, "decisionContext.tenantId");
+  const actorId = requireUuid(input.actorId, "decisionContext.actorId");
   object(input.service, "service");
   exactKeys(input.service, ["serviceId","serviceVersion","jurisdictionCode","operationDate"], "service");
   const service = {
@@ -264,7 +265,7 @@ export function validateAgentDecisionContext(input) {
     return { role: text(approval.role, "approval.role", 80), reason: text(approval.reason, "approval.reason", 500), status: oneOf(approval.status, new Set(["pending","approved","rejected","not_required"]), "approval.status") };
   });
   return {
-    schemaVersion: 1, contextId: input.contextId, tenantId: input.tenantId, actorId: input.actorId,
+    schemaVersion: 1, contextId: input.contextId, tenantId, actorId,
     service, objective, facts, sources, legalAssessment, economicAssessment, requiredApprovals,
     allowedActionLevels: stringArray(input.allowedActionLevels, "allowedActionLevels", ACTION_LEVELS, 0, 6)
   };
@@ -403,14 +404,21 @@ function requireUuid(value, field) {
   if (typeof value !== "string" || !UUID.test(value)) fail("INVALID_IDENTIFIER", field + " debe ser un identificador UUID de contexto.");
   return value;
 }
+function requireTenantRef(value, field) {
+  if (typeof value !== "string" || value.length > 128 || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(value)) {
+    fail("INVALID_IDENTIFIER", field + " debe ser un identificador NODALTRA válido de organización.");
+  }
+  return value;
+}
 function nullableDateTime(value, field) {
   return value === undefined || value === null ? null : dateTime(value, field);
 }
 
 /**
- * Validates the customer-owned operating baseline. Tenant/location UUIDs here
- * are contract pseudonyms; API authorization must always use server-derived
- * original identifiers and the existing authorizeScope/RLS boundary.
+ * Validates the customer-owned operating baseline. NODALTRA tenant/location
+ * references are stable text IDs (for example tenant-<uuid> and location-<uuid>).
+ * Actor identities remain UUIDs. API scope must always be derived from the
+ * authenticated session and existing authorizeScope/RLS boundary.
  */
 export function validateOperatingSystemBaseline(input) {
   object(input, "operatingBaseline");
@@ -422,8 +430,8 @@ export function validateOperatingSystemBaseline(input) {
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operating System Baseline v1.");
   const baselineId = code(input.baselineId, "baselineId");
   const version = positiveInteger(input.version, "baseline.version");
-  const tenantId = requireUuid(input.tenantId, "baseline.tenantId");
-  const locationId = requireUuid(input.locationId, "baseline.locationId");
+  const tenantId = requireTenantRef(input.tenantId, "baseline.tenantId");
+  const locationId = requireTenantRef(input.locationId, "baseline.locationId");
   const ownerActorId = requireUuid(input.ownerActorId, "baseline.ownerActorId");
   const status = oneOf(input.status, new Set([
     "draft","owner_review_pending","approved","monitoring","suspended","retired"
@@ -993,7 +1001,7 @@ export function validateAgentAuthorizationGrant(input) {
   }
   return {
     schemaVersion: 1, grantId: code(input.grantId, "grant.grantId"), version: positiveInteger(input.version, "grant.version"),
-    tenantId: requireUuid(input.tenantId, "grant.tenantId"), agentId: code(input.agentId, "grant.agentId"),
+    tenantId: requireTenantRef(input.tenantId, "grant.tenantId"), agentId: code(input.agentId, "grant.agentId"),
     serviceId: code(input.serviceId, "grant.serviceId"), serviceVersion: positiveInteger(input.serviceVersion, "grant.serviceVersion"),
     status, issuedByActorId, approvedByActorId, approvedAt, validFrom, expiresAt, scope, purposeCodes,
     toolCodes, allowedActionLevels, actionGrants, requiredHumanRoles, limits,
@@ -1074,8 +1082,8 @@ export function validateNetworkInterconnectionConsent(input) {
     "createdAt","revokedAt","revocationReason"
   ], "networkInterconnectionConsent");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Network Interconnection Consent v1.");
-  const initiatorTenantId = requireUuid(input.initiatorTenantId, "consent.initiatorTenantId");
-  const counterpartyTenantId = requireUuid(input.counterpartyTenantId, "consent.counterpartyTenantId");
+  const initiatorTenantId = requireTenantRef(input.initiatorTenantId, "consent.initiatorTenantId");
+  const counterpartyTenantId = requireTenantRef(input.counterpartyTenantId, "consent.counterpartyTenantId");
   if (initiatorTenantId === counterpartyTenantId) fail("INTERCONNECTION_PARTICIPANTS_MUST_DIFFER", "La interconexión requiere dos organizaciones distintas.");
   const status = oneOf(input.status, new Set(["pending","active","suspended","revoked"]), "consent.status");
   const approval = (value, field) => {
@@ -1156,8 +1164,8 @@ export function evaluateNetworkInterconnectionGate(input) {
   if (Date.parse(now) < Date.parse(consent.validFrom) || Date.parse(now) >= Date.parse(consent.expiresAt)) {
     return deny("CONSENT_OUTSIDE_VALIDITY", "El consentimiento no está vigente en la fecha de intercambio.");
   }
-  const fromTenantId = requireUuid(request.fromTenantId, "request.fromTenantId");
-  const toTenantId = requireUuid(request.toTenantId, "request.toTenantId");
+  const fromTenantId = requireTenantRef(request.fromTenantId, "request.fromTenantId");
+  const toTenantId = requireTenantRef(request.toTenantId, "request.toTenantId");
   const participantsMatch = (
     fromTenantId === consent.initiatorTenantId && toTenantId === consent.counterpartyTenantId
   ) || (

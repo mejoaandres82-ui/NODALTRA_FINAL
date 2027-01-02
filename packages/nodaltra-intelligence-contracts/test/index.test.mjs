@@ -200,11 +200,19 @@ test("facts and legal rules cannot reference sources outside the evidence snapsh
 
 test("rejects malformed tenant identifiers and implicit non-date operation dates", () => {
   const input = context();
-  input.tenantId = "tenant-from-client";
+  input.tenantId = "tenant id with spaces";
   assert.throws(() => validateAgentDecisionContext(input), { code: "INVALID_IDENTIFIER" });
   const badDate = context();
   badDate.service.operationDate = "2026-02-31";
   assert.throws(() => validateAgentDecisionContext(badDate), { code: "INVALID_DATE" });
+});
+
+
+test("agent decision context accepts the live NODALTRA tenant reference while keeping actor IDs as UUIDs", () => {
+  const input = context({ tenantId: "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+  const normalized = validateAgentDecisionContext(input);
+  assert.equal(normalized.tenantId, "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  assert.equal(normalized.actorId, input.actorId);
 });
 
 test("rejects non-boolean governance switches", () => {
@@ -839,4 +847,48 @@ test("bilateral consent rejects the same person approving for both organizations
     }
   });
   assert.throws(() => validateNetworkInterconnectionConsent(consent), { code: "BILATERAL_APPROVERS_MUST_DIFFER" });
+});
+
+test("operating-system and network contracts accept NODALTRA prefixed tenant and location identifiers", () => {
+  const tenantA = "tenant-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const locationA = "location-11111111-1111-4111-8111-111111111111";
+  const tenantB = "tenant-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const locationB = "location-22222222-2222-4222-8222-222222222222";
+  const baseline = trustBaseline({ tenantId: tenantA, locationId: locationA });
+  assert.equal(validateOperatingSystemBaseline(baseline).tenantId, tenantA);
+  const observations = trustObservationSet(baseline);
+  assert.equal(validateOperationalMonitoringObservation(observations[0], baseline).tenantId, tenantA);
+  const readiness = evaluateOperatingTrustReadiness({
+    baseline, observations, outcomeEvidence: [trustOutcomeEvidence()],
+    ownerOutcomeReview: trustOwnerReview(baseline), now: trustNow
+  });
+  assert.equal(readiness.status, "individual_value_validated");
+  assert.throws(
+    () => validateOperatingSystemBaseline(trustBaseline({ tenantId: "tenant id with spaces" })),
+    { code: "INVALID_IDENTIFIER" }
+  );
+  const grant = validateAgentAuthorizationGrant(trustAgentGrant({ tenantId: tenantA }));
+  assert.equal(grant.tenantId, tenantA);
+  const consent = networkConsent({ initiatorTenantId: tenantA, counterpartyTenantId: tenantB });
+  assert.equal(validateNetworkInterconnectionConsent(consent).initiatorTenantId, tenantA);
+  const counterpartyBaseline = trustBaseline({
+    tenantId: tenantB, locationId: locationB, ownerActorId: trustManagerId,
+    baselineId: "buyer_operations_baseline"
+  });
+  const counterpartyTrust = evaluateOperatingTrustReadiness({
+    baseline: counterpartyBaseline, observations: trustObservationSet(counterpartyBaseline),
+    outcomeEvidence: [trustOutcomeEvidence()], ownerOutcomeReview: trustOwnerReview(counterpartyBaseline),
+    now: trustNow
+  });
+  const network = evaluateNetworkInterconnectionGate({
+    consent, initiatorTrust: readiness, counterpartyTrust,
+    request: {
+      fromTenantId: tenantA, toTenantId: tenantB, serviceId: "agro_inventory_monitoring",
+      serviceVersion: 1, purposeCode: "buyer_supply_validation", resourceType: "product_availability",
+      dataClasses: ["inventory_availability"], fields: ["available_quantity"]
+    },
+    now: trustNow
+  });
+  assert.equal(network.decision, "allow");
+  assert.equal(network.agentReadAccessGranted, false);
 });
