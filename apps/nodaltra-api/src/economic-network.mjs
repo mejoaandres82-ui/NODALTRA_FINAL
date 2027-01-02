@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { randomUUID, createHash } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
-import { requireOrigin, requireUser } from "./auth.mjs";
+import { assertHighRiskAal2, requireOrigin, requireUser } from "./auth.mjs";
+import { isDistinctPurchaseOrderApprover } from "./security-policy.mjs";
+import { appendSecurityAudit } from "./security-audit.mjs";
 import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
@@ -68,6 +70,51 @@ function minorForQuantity(quantity, unitPriceMinor) {
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) inputError("AMOUNT_TOO_LARGE", "El importe supera el límite seguro.");
   return Number(result);
 }
+async function appendDeniedActionAudit(context, resourceType, resourceId, action, reasonCode) {
+  try {
+    const env = context.env || {};
+    const user = await requireUser(context, env);
+    const scope = scopeHeaders(context);
+    if (!scope.tenantId || !scope.locationId) return;
+    await withTransaction(poolFor(env), async client => {
+      const auth = await authorizeScope(client, {
+        userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
+      }, null);
+      await appendSecurityAudit(client, context, user, auth, {
+        action, resourceType, resourceId,
+        decision: "deny", reasonCode,
+        metadata: { method: context.req.method, endpoint: safeAuditEndpoint(context.req.path) }
+      });
+    });
+  } catch {
+    // A failed audit write must never replace the original denial.
+  }
+}
+function auditResourceForPath(path, moduleCode) {
+  if (path.includes("/purchase-orders")) return "purchase-order";
+  if (path.includes("/suppliers")) return "supplier";
+  if (path.includes("/shipments")) return "shipment";
+  if (path.includes("/routes")) return "route";
+  if (path.includes("/payments")) return "payment";
+  if (path.includes("/marketplace/orders")) return "b2b-order";
+  if (moduleCode === "procurement") return "purchase-order";
+  if (moduleCode === "logistics_dispatch" || moduleCode === "carrier_network") return "shipment";
+  if (moduleCode === "finance_cash_payments") return "payment";
+  if (moduleCode === "agro_marketplace") return "b2b-order";
+  return null;
+}
+function auditActionForRequest(method, path) {
+  if (method === "GET") return /\/[0-9a-f-]{36}(?:\/|$)/i.test(path) ? "resource.read" : "resource.list";
+  const transition = path.match(/\/purchase-orders\/[0-9a-f-]{36}\/(submit|approve|order|cancel|receive)$/i);
+  if (transition) return "purchase_order." + transition[1].toLowerCase();
+  if (method === "POST" && path.endsWith("/purchase-orders")) return "purchase_order.created";
+  if (method === "POST" && /\/routes\/[0-9a-f-]{36}\/dispatch$/i.test(path)) return "route.dispatched";
+  if (method === "POST" && /\/shipments\/[0-9a-f-]{36}\/status$/i.test(path)) return "shipment.status_changed";
+  return "resource.mutated";
+}
+function safeAuditEndpoint(path) {
+  return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ":id");
+}
 async function authorized(context, permission, moduleCode, handler) {
   const env = context.env || {};
   const user = await requireUser(context, env);
@@ -75,22 +122,41 @@ async function authorized(context, permission, moduleCode, handler) {
   if (!scope.tenantId || !scope.locationId) {
     throw new AuthorizationError("SCOPE_REQUIRED", "Selecciona una organización y sucursal antes de continuar.", 400);
   }
-  return withTransaction(poolFor(env), async client => {
-    const alternatives = Array.isArray(permission) ? permission : [permission];
-    const auth = await authorizeScope(client, {
-      userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
-    }, Array.isArray(permission) ? null : permission);
-    const grantedPermission = alternatives.find(code => auth.permissions.includes(code));
-    if (!grantedPermission) {
-      throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para consultar este recurso.", 403);
+  try {
+    return await withTransaction(poolFor(env), async client => {
+      const alternatives = Array.isArray(permission) ? permission : [permission];
+      const auth = await authorizeScope(client, {
+        userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
+      }, null);
+      const grantedPermission = alternatives.find(code => auth.permissions.includes(code));
+      if (!grantedPermission) {
+        throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para consultar este recurso.", 403);
+      }
+      const profile = await client.query(
+        "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
+        [auth.tenantId]
+      );
+      assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
+      const result = await handler(client, { ...auth, grantedPermission }, user);
+      const resourceType = auditResourceForPath(context.req.path, moduleCode);
+      if (resourceType) {
+        const resourceId = context.req.path.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i)?.[0] || null;
+        await appendSecurityAudit(client, context, user, auth, {
+          action: auditActionForRequest(context.req.method, context.req.path),
+          resourceType, resourceId,
+          metadata: { method: context.req.method, endpoint: safeAuditEndpoint(context.req.path), grantedPermission }
+        });
+      }
+      return result;
+    });
+  } catch (error) {
+    if (error?.code === "PERMISSION_DENIED") {
+      const resourceType = auditResourceForPath(context.req.path, moduleCode);
+      const resourceId = context.req.path.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i)?.[0] || null;
+      if (resourceType) await appendDeniedActionAudit(context, resourceType, resourceId, "authorization.denied", "PERMISSION_DENIED");
     }
-    const profile = await client.query(
-      "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
-      [auth.tenantId]
-    );
-    assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
-    return handler(client, { ...auth, grantedPermission }, user);
-  });
+    throw error;
+  }
 }
 function requireArray(value, name, min = 1, max = 100) {
   if (!Array.isArray(value) || value.length < min || value.length > max) inputError("INVALID_" + name.toUpperCase(), name + " debe contener de " + min + " a " + max + " elementos.");
@@ -194,7 +260,7 @@ api.get("/purchase-orders/:purchaseOrderId", async context => {
 api.post("/purchase-orders", async context => {
   requireOrigin(context, context.env || {});
   const body = record(await readJson(context, 64 * 1024));
-  const order = await authorized(context, "procurement.manage", "procurement", async (client, auth, user) => {
+  const order = await authorized(context, ["procurement.manage","procurement.order.create"], "procurement", async (client, auth, user) => {
     const supplierId = validUuid(body.supplierId,"supplier");
     const key = idempotency(body.idempotencyKey);
     const existing = await client.query(
@@ -264,7 +330,7 @@ api.post("/purchase-orders", async context => {
   return context.json({ ok: true, purchaseOrder: order }, order.replayed ? 200 : 201);
 });
 
-async function transitionPurchaseOrder(client, auth, user, purchaseOrderId, action) {
+async function transitionPurchaseOrder(client, auth, user, purchaseOrderId, action, context) {
   validUuid(purchaseOrderId,"purchaseOrder");
   const transitions = {
     submit: { from:"draft",to:"submitted" },
@@ -274,10 +340,32 @@ async function transitionPurchaseOrder(client, auth, user, purchaseOrderId, acti
   };
   const transition = transitions[action];
   const from = Array.isArray(transition.from) ? transition.from : [transition.from];
+  const locked = await client.query(
+    "SELECT status,created_by AS \"createdBy\" FROM nodaltra_purchase_orders WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 FOR UPDATE",
+    [auth.tenantId,auth.locationId,purchaseOrderId]
+  );
+  if (!locked.rowCount || !from.includes(locked.rows[0].status)) {
+    inputError("PURCHASE_ORDER_STATE_CONFLICT","La orden no existe o su estado ya cambió.",409);
+  }
+  if (action === "approve") {
+    if (!isDistinctPurchaseOrderApprover(locked.rows[0].createdBy, user.userId)) {
+      inputError("MAKER_CHECKER_VIOLATION","La persona que capturó la orden no puede aprobarla.",409);
+    }
+    if (auth.grantedPermission === "procurement.order.approve") {
+      const assignment = await client.query(
+        "SELECT 1 FROM public.nodaltra_purchase_order_assignments WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 AND membership_id=$4 AND work_role='procurement_approver' AND status='active' AND starts_at<=now() AND (expires_at IS NULL OR expires_at>now()) LIMIT 1",
+        [auth.tenantId,auth.locationId,purchaseOrderId,auth.membershipId]
+      );
+      if (!assignment.rowCount) {
+        throw new AuthorizationError("APPROVER_ASSIGNMENT_REQUIRED","La orden no está asignada a tu membresía como aprobador vigente.",403);
+      }
+    }
+    assertHighRiskAal2(user, context?.env || {});
+  }
   const result = await client.query(
     "UPDATE nodaltra_purchase_orders SET status=$4,submitted_at=CASE WHEN $4='submitted' THEN now() ELSE submitted_at END,approved_by=CASE WHEN $4='approved' THEN $5 ELSE approved_by END,approved_at=CASE WHEN $4='approved' THEN now() ELSE approved_at END,ordered_at=CASE WHEN $4='ordered' THEN now() ELSE ordered_at END,cancelled_at=CASE WHEN $4='cancelled' THEN now() ELSE cancelled_at END,updated_at=now() " +
     "WHERE tenant_id=$1 AND location_id=$2 AND purchase_order_id=$3 AND status=ANY($6::text[]) RETURNING purchase_order_id AS \"purchaseOrderId\",status",
-    [auth.tenantId,auth.locationId,purchaseOrderId,transition.to, user.userId,from]
+    [auth.tenantId,auth.locationId,purchaseOrderId,transition.to,user.userId,from]
   );
   if (!result.rowCount) inputError("PURCHASE_ORDER_STATE_CONFLICT","La orden no existe o su estado ya cambió.",409);
   return result.rows[0];
@@ -285,8 +373,22 @@ async function transitionPurchaseOrder(client, auth, user, purchaseOrderId, acti
 for (const action of ["submit","approve","order","cancel"]) {
   api.post("/purchase-orders/:purchaseOrderId/" + action, async context => {
     requireOrigin(context, context.env || {});
-    const result = await authorized(context,"procurement.manage","procurement",async (client,auth,user) => transitionPurchaseOrder(client,auth,user,context.req.param("purchaseOrderId"),action));
-    return context.json({ ok:true,purchaseOrder:result });
+    const permission = action === "submit"
+      ? ["procurement.manage","procurement.order.submit"]
+      : action === "approve"
+        ? ["procurement.manage","procurement.order.approve"]
+        : "procurement.manage";
+    try {
+      const result = await authorized(context,permission,"procurement",async (client,auth,user) =>
+        transitionPurchaseOrder(client,auth,user,context.req.param("purchaseOrderId"),action,context));
+      return context.json({ ok:true,purchaseOrder:result });
+    } catch (error) {
+      if (action === "approve" && ["MAKER_CHECKER_VIOLATION","APPROVER_ASSIGNMENT_REQUIRED","MFA_STEP_UP_REQUIRED","PURCHASE_ORDER_STATE_CONFLICT"].includes(error?.code)) {
+        const id = context.req.param("purchaseOrderId");
+        await appendDeniedActionAudit(context,"purchase-order",UUID.test(id) ? id : null,"purchase_order.approval_denied",String(error.code).replace(/[^A-Z0-9_]/g,"_"));
+      }
+      throw error;
+    }
   });
 }
 

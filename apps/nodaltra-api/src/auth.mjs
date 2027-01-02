@@ -69,7 +69,8 @@ export async function verifyAccessToken(token, env) {
     displayName: typeof verified.payload.user_metadata?.full_name === "string"
       ? verified.payload.user_metadata.full_name
       : (typeof verified.payload.email === "string" ? verified.payload.email : "Usuario"),
-    authMethods: Array.isArray(verified.payload.amr) ? verified.payload.amr : []
+    authMethods: Array.isArray(verified.payload.amr) ? verified.payload.amr : [],
+    assuranceLevel: verified.payload.aal === "aal2" ? "aal2" : "aal1"
   };
 }
 
@@ -307,5 +308,12 @@ export function requireOrigin(context, env) {
   if (!expected) throw new AuthError("ORIGIN_NOT_CONFIGURED", "APP_ORIGIN no está configurado.", 503);
   if ((context.req.header("origin") || "") !== expected) {
     throw new AuthError("ORIGIN_REJECTED", "El origen de la solicitud no está permitido.", 403);
+  }
+}
+/** Optionally require a verified Supabase MFA session for high-risk mutations. */
+export function assertHighRiskAal2(identity, env = {}) {
+  if (env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK !== "true") return;
+  if (identity?.assuranceLevel !== "aal2") {
+    throw new AuthError("MFA_STEP_UP_REQUIRED", "Confirma un segundo factor de autenticación para completar esta acción.", 403);
   }
 }
