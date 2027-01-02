@@ -170,3 +170,38 @@ test("finance links payment records to purchase orders and B2B orders with parti
   assert.match(html, /id="payment-direction"/);
   assert.match(html, /determina automáticamente/);
 });
+
+
+test("Agro storekeeper can receive only all-Agro purchase orders and must capture traceability", () => {
+  const order = {
+    purchaseOrderId: "po-agro", orderNumber: "PO-AGRO", supplierName: "Proveedor", status: "ordered",
+    currency: "MXN", totalMinor: 10000,
+    lines: [{
+      lineId: "line-1", name: "Fertilizante", quantityOrdered: "10", quantityReceived: "0",
+      purchaseUnit: "saco", agroInputItemId: "input-1", agroInputItemName: "NPK 18-46-00",
+      requiresSupplierBatch: true, expiryRequired: true
+    }]
+  };
+  const storekeeper = renderProcurementView({
+    suppliers: [], orders: [order], selectedOrder: order,
+    canCreateOrder: false, canSubmitOrder: false, canApproveOrder: false,
+    canIssueOrder: false, canCancelOrder: false, canReceiveOrder: false,
+    canReceiveAgroInputs: true, canManageSuppliers: false
+  });
+  assert.match(storekeeper, /id="purchase-order-receive-form"/);
+  assert.match(storekeeper, /name="supplierLotCode" maxlength="120" required/);
+  assert.match(storekeeper, /name="expiresOn" type="date" required/);
+  assert.match(storekeeper, /name="inspectionStatus"/);
+  assert.match(storekeeper, /name="certificateReference"/);
+
+  const mixedOrder = { ...order, lines: [...order.lines, {
+    lineId: "line-2", name: "Empaque genérico", quantityOrdered: "2", quantityReceived: "0",
+    purchaseUnit: "caja", agroInputItemId: null, inventoryIngredientId: "ingredient-1"
+  }] };
+  const mixed = renderProcurementView({
+    suppliers: [], orders: [mixedOrder], selectedOrder: mixedOrder,
+    canReceiveOrder: false, canReceiveAgroInputs: true,
+    canManageSuppliers: false
+  });
+  assert.doesNotMatch(mixed, /id="purchase-order-receive-form"/);
+});
