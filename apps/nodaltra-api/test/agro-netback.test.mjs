@@ -242,3 +242,19 @@ test("legacy actual lot costs block V2 price-floor decisions until explicitly re
  assert.equal(report.legacyCostContext.actualEntryCount,1);
  assert.ok(report.blockers.some(item=>item.code==="LEGACY_ACTUAL_COSTS_REQUIRE_V2_RECONCILIATION"));
 });
+
+test("direct V2 and legacy lot costs are filtered to the attested coverage period",async()=>{
+ const client=makeClient({sales:false});
+ const result=await readAgroLotNetback(client,{
+  tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId,
+  now:new Date("2026-12-30T18:00:00.000Z")
+ });
+ assert.equal(result.costCoverage.periodStart,"2026-01-01");
+ assert.equal(result.costCoverage.periodEnd,"2026-12-31");
+ const legacyCall=client.calls.find(call=>call.sql.includes("FROM public.nodaltra_agro_cost_entries WHERE"));
+ const lotCostCall=client.calls.find(call=>call.sql.includes("GROUP BY e.currency"));
+ assert.deepEqual(legacyCall.params,["tenant-a","location-a",lotId,"2026-01-01","2026-12-31"]);
+ assert.deepEqual(lotCostCall.params,["tenant-a","location-a",lotId,"2026-01-01","2026-12-31"]);
+ assert.match(legacyCall.sql,/occurred_on >= \$4::date/);
+ assert.match(lotCostCall.sql,/e\.incurred_at::date >= \$4::date/);
+});
