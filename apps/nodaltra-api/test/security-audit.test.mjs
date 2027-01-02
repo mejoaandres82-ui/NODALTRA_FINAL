@@ -27,7 +27,8 @@ test("security audit writer appends versioned, scoped, sanitized events", async 
   assert.equal(calls[0][1][10], "deny");
   assert.equal(calls[0][1][11], "MAKER_CHECKER_VIOLATION");
   assert.equal(calls[0][1][12], "request-123");
-  assert.match(calls[0][1][13], /maker-checker/);
+  assert.match(calls[0][1][13], /purchase-orders\\/:id\\/approve/);
+  assert.equal(calls[0][1][11], "MAKER_CHECKER_VIOLATION");
 });
 
 test("security audit writer rejects unbounded metadata and unknown resource types", async () => {
