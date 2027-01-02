@@ -218,6 +218,21 @@ jobs:
           openssl x509 -in "$ca_file" -noout -serial | grep -Fq "6CBC4CA1DEB63F692D0A2024C67289C2D13D54F6"
       - name: Install PostgreSQL 17 client and pinned age v1.4.0
         run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
+      - name: Verify the configured age recipient before any database backup
+        env:
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${NODALTRA_STAGING_BACKUP_AGE_RECIPIENT:-}" ]]; then
+            echo "::error::The staging backup age recipient is missing."
+            exit 1
+          fi
+          smoke_file="$RUNNER_TEMP/nodaltra-age-recipient-smoke.age"
+          printf 'NODALTRA staging age recipient compatibility check' |
+            age --recipient "$NODALTRA_STAGING_BACKUP_AGE_RECIPIENT" --output "$smoke_file"
+          test -s "$smoke_file"
+          rm -f "$smoke_file"
       - name: Install pinned migration dependencies
         run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
       - name: Run live read-only preflight and require exactly migrations 061-063 to be pending
