@@ -7,14 +7,19 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 test("new system role templates are versioned and least-privilege by default", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 3);
+  assert.equal(ROLE_TEMPLATE_VERSION, 4);
   const roles = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...roles.keys()].sort(), [
     "auditor_readonly", "carrier_driver", "case_owner", "field_advisor",
-    "logistics_dispatcher", "manager", "operator", "owner", "procurement_clerk",
-    "quality_inspector", "viewer"
+    "logistics_dispatcher", "manager", "operator", "owner", "procurement_approver",
+    "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"
   ]);
   assert.deepEqual([...roles.get("procurement_clerk").permissions], ["procurement.assigned.read"]);
+  assert.deepEqual([...roles.get("procurement_preparer").permissions], ["procurement.read", "procurement.order.create", "procurement.order.submit"]);
+  assert.deepEqual([...roles.get("procurement_approver").permissions], ["procurement.assigned.read", "procurement.order.approve"]);
+  assert.equal(roles.get("procurement_preparer").permissions.includes("procurement.order.approve"), false);
+  assert.equal(roles.get("procurement_approver").permissions.includes("procurement.order.create"), false);
+
   assert.deepEqual([...roles.get("carrier_driver").permissions], ["logistics.assigned.read"]);
   assert.deepEqual([...roles.get("logistics_dispatcher").permissions], ["logistics.assigned.read"]);
   assert.deepEqual([...roles.get("case_owner").permissions], ["field.assigned.read"]);
