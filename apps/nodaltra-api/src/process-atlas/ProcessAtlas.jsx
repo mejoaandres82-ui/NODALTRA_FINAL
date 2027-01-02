@@ -73,7 +73,7 @@ const guides=[
 
 
 function StepNode({data,selected}){
-  const state=data.status||"loading";
+  const state=data.state||"loading";
   return <div className={"atlas-node status-"+state+((selected||data.selected)?" is-selected":"")}>
     <Handle type="target" position={Position.Left} isConnectable={false}/>
     <span className="atlas-node__index">{String(data.index+1).padStart(2,"0")}</span>
