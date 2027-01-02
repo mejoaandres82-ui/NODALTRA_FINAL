@@ -17,7 +17,7 @@ export const MIGRATION_FILES=Object.freeze([
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
  '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_operating_system_monitoring_governance.sql',
- '045_agent_grants_and_tool_call_quotas.sql'
+ '045_agent_grants_and_tool_call_quotas.sql','046_nodaltra_weather_ingestion.sql'
 ]);
 
 export async function createPostgresPool({
@@ -273,6 +273,7 @@ export async function runMigrations(pool, { appRole = null } = {}) {
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_list_members(text,text,uuid,boolean,integer) TO ' + role);
    await client.query('GRANT EXECUTE ON FUNCTION public.nodaltra_suspend_member(text,text,uuid,uuid) TO ' + role);
    const tables = await client.query("SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,9)='nodaltra_' AND tablename<>'nodaltra_schema_migrations' AND left(tablename,18)<>'nodaltra_agro_ref_'");
+   const functionOnlyTables = new Set(['nodaltra_weather_ingestion_checkpoints']);
    const readOnlyFunctionTables = new Set(['nodaltra_agro_order_reservations']);
    const appendOnlyTables = new Set([
     'nodaltra_domain_events','nodaltra_kitchen_ticket_transitions',
@@ -294,7 +295,19 @@ export async function runMigrations(pool, { appRole = null } = {}) {
    ]);
    for (const row of tables.rows) {
     const table = 'public.' + quoteIdent(row.tablename);
-    if (readOnlyFunctionTables.has(row.tablename)) {
+    if (functionOnlyTables.has(row.tablename)) {
+     const columns = await client.query(
+      'SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum',
+      [table]
+     );
+     for (const column of columns.rows) {
+      const columnName = quoteIdent(column.attname);
+      for (const privilege of ['SELECT','INSERT','UPDATE','REFERENCES']) {
+       await client.query('REVOKE ' + privilege + ' (' + columnName + ') ON TABLE ' + table + ' FROM ' + role);
+      }
+     }
+     await client.query('REVOKE ALL ON TABLE ' + table + ' FROM ' + role);
+    } else if (readOnlyFunctionTables.has(row.tablename)) {
      await client.query('GRANT SELECT ON TABLE ' + table + ' TO ' + role);
      await client.query('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON TABLE ' + table + ' FROM ' + role);
     } else if (appendOnlyTables.has(row.tablename)) {

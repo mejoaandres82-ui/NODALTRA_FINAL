@@ -124,6 +124,43 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
     }
 
+    const weatherCheckpointAcl = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','UPDATE') AS app_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_weather_ingestion_checkpoints','DELETE') AS app_delete,
+        has_table_privilege('anon','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_weather_ingestion_checkpoints','SELECT') AS authenticated_read,
+        has_function_privilege('nodaltra_app','public.nodaltra_weather_ingestion_targets()','EXECUTE') AS app_targets,
+        has_function_privilege('nodaltra_app','public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)','EXECUTE') AS app_append,
+        has_function_privilege('nodaltra_app','public.nodaltra_claim_weather_source_slot(text,text,text,integer,text,text)','EXECUTE') AS app_claim,
+        has_function_privilege('nodaltra_app','public.nodaltra_finish_weather_source_slot(text,text,text,integer,text,text,boolean)','EXECUTE') AS app_finish,
+        has_function_privilege('anon','public.nodaltra_weather_ingestion_targets()','EXECUTE') AS anon_targets,
+        has_function_privilege('authenticated','public.nodaltra_append_weather_observation(text,text,text,integer,text,jsonb)','EXECUTE') AS authenticated_append
+    `);
+    assert.deepEqual(weatherCheckpointAcl.rows[0], {
+      app_read:false,app_insert:false,app_update:false,app_delete:false,
+      anon_read:false,authenticated_read:false,
+      app_targets:true,app_append:true,app_claim:true,app_finish:true,
+      anon_targets:false,authenticated_append:false
+    }, 'weather retry state is private and only four narrow SQL capabilities are executable by nodaltra_app');
+
+    await assert.rejects(
+      () => app.query("SELECT * FROM public.nodaltra_weather_ingestion_checkpoints"),
+      error => error.code === '42501'
+    );
+    const emptyWeatherTargets = await app.query("SELECT * FROM public.nodaltra_weather_ingestion_targets()");
+    assert.equal(emptyWeatherTargets.rowCount,0,'no weather site is exposed until a current owner-consented baseline exists');
+    const deniedWeatherClaim = await app.query(
+      "SELECT public.nodaltra_claim_weather_source_slot('tenant-a','location-a','unapproved_weather_baseline',1,'qro_field','nasa_power_daily') AS claimed"
+    );
+    assert.equal(deniedWeatherClaim.rows[0].claimed,false,'unapproved or nonexistent weather baseline cannot reserve a source slot');
+    const deniedWeatherFinish = await app.query(
+      "SELECT public.nodaltra_finish_weather_source_slot('tenant-a','location-a','unapproved_weather_baseline',1,'qro_field','nasa_power_daily',true) AS finished"
+    );
+    assert.equal(deniedWeatherFinish.rows[0].finished,false,'a collector cannot finish an unclaimed source slot');
+
     const publicViews = await admin.query(`
       SELECT c.relname, COALESCE(array_to_string(c.reloptions, ','), '') AS options
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -439,6 +476,40 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       assert.equal((await governanceApp.query("SELECT observation_id FROM nodaltra_operational_monitoring_observations")).rowCount,0,"another tenant cannot read observations");
       assert.equal((await governanceApp.query("SELECT assessment_id FROM nodaltra_operating_outcome_assessments")).rowCount,0,"another tenant cannot read outcome reviews");
       await governanceApp.query("COMMIT");
+
+      // A delayed completion from version 1 must not overwrite a version-2 slot.
+      await admin.query(
+        "INSERT INTO public.nodaltra_weather_ingestion_checkpoints " +
+        "(tenant_id,location_id,baseline_id,baseline_version,site_id,provider_id,last_attempt_at,next_allowed_at,last_outcome) " +
+        "VALUES ('tenant-a','location-a','qro_producer_baseline',2,'qro_field','nasa_power_daily',clock_timestamp(),clock_timestamp()+interval '24 hours','started')"
+      );
+      const staleWeatherFinish = await app.query(
+        "SELECT public.nodaltra_finish_weather_source_slot('tenant-a','location-a','qro_producer_baseline',1,'qro_field','nasa_power_daily',true) AS finished"
+      );
+      assert.equal(staleWeatherFinish.rows[0].finished,false,'a version-1 completion cannot finish a version-2 weather slot');
+      const unmodifiedWeatherSlot = await admin.query(
+        "SELECT baseline_version,last_outcome,last_success_at FROM public.nodaltra_weather_ingestion_checkpoints " +
+        "WHERE tenant_id='tenant-a' AND location_id='location-a' AND baseline_id='qro_producer_baseline' " +
+        "AND site_id='qro_field' AND provider_id='nasa_power_daily'"
+      );
+      assert.equal(unmodifiedWeatherSlot.rows[0].baseline_version,2);
+      assert.equal(unmodifiedWeatherSlot.rows[0].last_outcome,'started');
+      assert.equal(unmodifiedWeatherSlot.rows[0].last_success_at,null);
+
+      const currentWeatherFinish = await app.query(
+        "SELECT public.nodaltra_finish_weather_source_slot('tenant-a','location-a','qro_producer_baseline',2,'qro_field','nasa_power_daily',true) AS finished"
+      );
+      assert.equal(currentWeatherFinish.rows[0].finished,true,'the matching baseline version can finish its own weather slot');
+      const completedWeatherSlot = await admin.query(
+        "SELECT baseline_version,last_outcome,last_success_at FROM public.nodaltra_weather_ingestion_checkpoints " +
+        "WHERE tenant_id='tenant-a' AND location_id='location-a' AND baseline_id='qro_producer_baseline' " +
+        "AND site_id='qro_field' AND provider_id='nasa_power_daily'"
+      );
+      assert.equal(completedWeatherSlot.rows[0].baseline_version,2);
+      assert.equal(completedWeatherSlot.rows[0].last_outcome,'succeeded');
+      assert.ok(completedWeatherSlot.rows[0].last_success_at);
+
+
     } catch (error) {
       try { await governanceApp.query("ROLLBACK"); } catch {}
       throw error;

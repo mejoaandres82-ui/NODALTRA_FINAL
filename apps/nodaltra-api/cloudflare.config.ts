@@ -1,4 +1,4 @@
-import { bindings, defineConfig, defineWorker } from "cf/config";
+import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
 
 const productionHyperdriveId = process.env.CLOUDFLARE_HYPERDRIVE_ID;
 const stagingHyperdriveId = process.env.CLOUDFLARE_STAGING_HYPERDRIVE_ID;
@@ -42,6 +42,10 @@ export default defineConfig(({ mode, isPreview }) => {
     worker: defineWorker({
       name: target.workerName,
       entrypoint: "./src/index.mjs",
+      triggers: productionOnly ? [
+        // Non-hour-boundary execution respects MET Norway's global cadence and cache guidance.
+        triggers.scheduled({ schedule: "17 */6 * * *" })
+      ] : [],
       compatibilityDate: "2026-12-10",
       compatibilityFlags: ["nodejs_compat"],
       assets: {
@@ -75,6 +79,7 @@ export default defineConfig(({ mode, isPreview }) => {
             : {}),
           SUPABASE_URL: bindings.text(target.supabaseUrl),
           APP_ORIGIN: bindings.text(target.appOrigin),
+          MET_NORWAY_USER_AGENT: bindings.text("NODALTRA-Weather/1.0 (+" + target.appOrigin + "/)"),
           SUPABASE_PUBLISHABLE_KEY: bindings.secret(),
           AUTH_LOGIN_LIMITER: bindings.rateLimit({
             namespace: target.rateLimitNamespace.login,

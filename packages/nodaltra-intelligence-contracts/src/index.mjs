@@ -338,14 +338,14 @@ const OPERATING_SYSTEM_TYPES = new Set([
   "government_portal","transport","messaging","manual","other"
 ]);
 const INTEGRATION_MODES = new Set([
-  "native_read","oauth_read","api_read","file_ingest","manual_attestation","event_observation"
+  "native_read","oauth_read","api_read","public_api_read","file_ingest","manual_attestation","event_observation"
 ]);
 const SYSTEM_CONNECTION_STATES = new Set([
   "discovered","owner_confirmed","connected","degraded","unavailable","retired"
 ]);
 const CRITICALITY = new Set(["critical","high","medium","low"]);
 const OPERATING_DATA_CLASSES = new Set([
-  "operational_metric","product_catalog","inventory_availability","product_specification",
+  "operational_metric","geospatial_location","product_catalog","inventory_availability","product_specification",
   "quality_summary","commercial_quote","buyer_demand_aggregate","logistics_capacity",
   "delivery_status","financial_summary","personal_data","identity_contact","tax_document",
   "credential_reference","raw_source_document","employee_data","internal_cost_ledger",
@@ -357,7 +357,7 @@ const SHAREABLE_DATA_CLASSES = new Set([
 ]);
 const NON_SHAREABLE_FIELD_PATTERN = /(?:tenant|actor|member|location|email|phone|mobile|address|rfc|curp|password|secret|token|credential|bank|clabe|account|contact|employee|salary|payroll|margin|cost|ledger|invoice|tax|identity|personal)/i;
 const OBSERVATION_HEALTH = new Set(["healthy","degraded","stale","unavailable"]);
-const OBSERVATION_CLASSIFICATIONS = new Set(["observed","declared","documented","derived"]);
+const OBSERVATION_CLASSIFICATIONS = new Set(["observed","declared","documented","derived","modelled","forecast"]);
 const AGENT_DELEGABLE_ACTION_LEVELS = new Set(["L0","L1","L2","L3"]);
 const INTERCONNECTION_DIRECTIONS = new Set([
   "initiator_to_counterparty","counterparty_to_initiator","bidirectional"
@@ -424,7 +424,7 @@ export function validateOperatingSystemBaseline(input) {
   object(input, "operatingBaseline");
   exactKeys(input, [
     "schemaVersion","baselineId","version","tenantId","locationId","ownerActorId","status",
-    "jurisdiction","businessProfile","systems","pathways","monitoringPolicy","monitoringConsent",
+    "jurisdiction","businessProfile","systems","pathways","weatherSites","monitoringPolicy","monitoringConsent",
     "dataPolicy","createdAt","approvedAt","approvedByActorId"
   ], "operatingBaseline");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operating System Baseline v1.");
@@ -470,6 +470,12 @@ export function validateOperatingSystemBaseline(input) {
     }
     if (["oauth_read","api_read","event_observation"].includes(integrationMode) && !credentialReference) {
       fail("CREDENTIAL_REFERENCE_REQUIRED", field + " requiere una referencia segura para el conector.");
+    }
+    if (integrationMode === "public_api_read" && credentialReference !== null) {
+      fail("PUBLIC_API_MUST_NOT_STORE_CREDENTIALS", field + " usa una API pública y no admite secretos ni credenciales.");
+    }
+    if (integrationMode === "public_api_read" && (!Array.isArray(system.sourceRefs) || system.sourceRefs.length < 1)) {
+      fail("PUBLIC_API_SOURCE_REQUIRED", field + " debe registrar al menos una fuente pública autorizada.");
     }
     return {
       systemId,
@@ -627,6 +633,82 @@ export function validateOperatingSystemBaseline(input) {
     modelTrainingAllowed: false, crossTenantSharingAllowed: false
   };
 
+  const weatherSites = array(input.weatherSites ?? [], "weatherSites", 0, 20).map((site, index) => {
+    const field = "weatherSites[" + index + "]";
+    object(site, field);
+    exactKeys(site, [
+      "siteId","displayName","latitude","longitude","elevationMeters","providerIds",
+      "externalDisclosureAcknowledged","confirmedByActorId","confirmedAt"
+    ], field);
+    const siteId = code(site.siteId, field + ".siteId");
+    const providerIds = uniqueCodes(
+      site.providerIds, field + ".providerIds",
+      new Set(["nasa_power_daily","met_norway_locationforecast"]), 1, 2
+    );
+    const confirmedByActorId = requireUuid(site.confirmedByActorId, field + ".confirmedByActorId");
+    if (confirmedByActorId !== ownerActorId) {
+      fail("WEATHER_SITE_OWNER_CONFIRMATION_REQUIRED", field + " debe ser confirmado por el propietario del baseline.");
+    }
+    if (!booleanValue(site.externalDisclosureAcknowledged, field + ".externalDisclosureAcknowledged")) {
+      fail("WEATHER_SITE_EXTERNAL_DISCLOSURE_REQUIRED", field + " requiere autorización explícita para enviar coordenadas a proveedores meteorológicos externos.");
+    }
+    const publicApiSystems = systems.filter(system =>
+      system.integrationMode === "public_api_read" && ["owner_confirmed","connected","degraded"].includes(system.connectionStatus)
+    );
+    for (const providerId of providerIds) {
+      if (!publicApiSystems.some(system => system.sourceRefs.includes(providerId))) {
+        fail("WEATHER_PROVIDER_NOT_REGISTERED", field + " autoriza un proveedor que no está registrado en un sistema public_api_read: " + providerId);
+      }
+    }
+    const elevationMeters = finiteNumber(site.elevationMeters, field + ".elevationMeters");
+    if (!Number.isInteger(elevationMeters)) {
+      fail("WEATHER_SITE_ELEVATION_INTEGER_REQUIRED", field + ".elevationMeters debe ser entero en metros para el pronóstico MET Norway.");
+    }
+    return {
+      siteId,
+      displayName: text(site.displayName, field + ".displayName", 120),
+      latitude: finiteNumber(site.latitude, field + ".latitude"),
+      longitude: finiteNumber(site.longitude, field + ".longitude"),
+      elevationMeters,
+      providerIds,
+      externalDisclosureAcknowledged: true,
+      confirmedByActorId,
+      confirmedAt: dateTime(site.confirmedAt, field + ".confirmedAt")
+    };
+  });
+  if (new Set(weatherSites.map(site => site.siteId)).size !== weatherSites.length) {
+    fail("DUPLICATE_WEATHER_SITE", "siteId debe ser único dentro del baseline.");
+  }
+  for (const site of weatherSites) {
+    if (site.providerIds.includes("nasa_power_daily")
+      && !pathways.some(pathway => pathway.pathwayId === "crop_water_demand"
+        && pathway.systemRefs.includes("nodaltra_public_meteorology"))) {
+      fail("NASA_POWER_CROP_PATHWAY_REQUIRED", "NASA POWER requiere el pathway crop_water_demand vinculado al sistema meteorológico público.");
+    }
+    if (site.providerIds.includes("met_norway_locationforecast")
+      && !pathways.some(pathway => pathway.pathwayId === "meteorological_forecast_monitoring"
+        && pathway.systemRefs.includes("nodaltra_public_meteorology"))) {
+      fail("MET_NORWAY_FORECAST_PATHWAY_REQUIRED", "MET Norway requiere el pathway meteorological_forecast_monitoring vinculado al sistema meteorológico público.");
+    }
+  }
+  for (const site of weatherSites) {
+    if (site.latitude < -90 || site.latitude > 90 || site.longitude < -180 || site.longitude > 180
+      || site.elevationMeters < -500 || site.elevationMeters > 6000) {
+      fail("WEATHER_SITE_COORDINATES_INVALID", "La latitud, longitud o elevación del sitio está fuera de rango.");
+    }
+  }
+  if (weatherSites.length && !permittedDataClasses.includes("geospatial_location")) {
+    fail("WEATHER_SITE_GEOSPATIAL_POLICY_REQUIRED", "Los sitios meteorológicos requieren geospatial_location en permittedDataClasses.");
+  }
+  if (weatherSites.length && !purposeCodes.includes("operational_monitoring")) {
+    fail("WEATHER_SITE_MONITORING_PURPOSE_REQUIRED", "Los sitios meteorológicos requieren consentimiento explícito para operational_monitoring.");
+  }
+  if (weatherSites.length && !systems.some(system =>
+    system.integrationMode === "public_api_read" && system.dataClasses.includes("geospatial_location")
+  )) {
+    fail("WEATHER_SITE_PUBLIC_API_SYSTEM_REQUIRED", "Debe existir un sistema public_api_read que declare geospatial_location.");
+  }
+
   const createdAt = dateTime(input.createdAt, "baseline.createdAt");
   const approvedAt = nullableDateTime(input.approvedAt, "baseline.approvedAt");
   const approvedByActorId = input.approvedByActorId == null ? null : requireUuid(input.approvedByActorId, "baseline.approvedByActorId");
@@ -641,7 +723,7 @@ export function validateOperatingSystemBaseline(input) {
 
   return {
     schemaVersion: 1, baselineId, version, tenantId, locationId, ownerActorId, status,
-    jurisdiction, businessProfile, systems, pathways, monitoringPolicy, monitoringConsent,
+    jurisdiction, businessProfile, systems, pathways, weatherSites, monitoringPolicy, monitoringConsent,
     dataPolicy, createdAt, approvedAt, approvedByActorId
   };
 }
@@ -651,7 +733,7 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
   object(input, "monitoringObservation");
   exactKeys(input, [
     "schemaVersion","observationId","baselineId","baselineVersion","tenantId","systemId","pathwayId",
-    "sourceRef","observedAt","recordedAt","healthStatus","dataCompletenessPercent",
+    "sourceRef","observedAt","recordedAt","temporalKind","validAt","healthStatus","dataCompletenessPercent",
     "sourceAvailabilityPercent","metrics","anomalies","evidenceRefs"
   ], "monitoringObservation");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operational Monitoring Observation v1.");
@@ -678,6 +760,16 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
   const observedAt = dateTime(input.observedAt, "observation.observedAt");
   const recordedAt = dateTime(input.recordedAt, "observation.recordedAt");
   if (Date.parse(observedAt) > Date.parse(recordedAt)) fail("OBSERVATION_TIME_ORDER_INVALID", "observedAt no puede ser posterior a recordedAt.");
+  const temporalKind = input.temporalKind == null
+    ? "observed"
+    : oneOf(input.temporalKind, new Set(["observed","modelled","forecast"]), "observation.temporalKind");
+  const validAt = input.validAt == null ? null : dateTime(input.validAt, "observation.validAt");
+  if (temporalKind !== "observed" && !validAt) {
+    fail("OBSERVATION_VALID_TIME_REQUIRED", "Los datos modelados y pronósticos requieren validAt explícito.");
+  }
+  if (temporalKind === "forecast" && validAt && Date.parse(validAt) < Date.parse(observedAt)) {
+    fail("FORECAST_VALID_TIME_BEFORE_ISSUE", "validAt de un pronóstico no puede preceder a su hora de emisión.");
+  }
   const healthStatus = oneOf(input.healthStatus, OBSERVATION_HEALTH, "observation.healthStatus");
   const dataCompletenessPercent = boundedPercent(input.dataCompletenessPercent, "observation.dataCompletenessPercent");
   const sourceAvailabilityPercent = boundedPercent(input.sourceAvailabilityPercent, "observation.sourceAvailabilityPercent");
@@ -712,9 +804,18 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
     if (unit !== definition.unit) fail("OBSERVATION_METRIC_UNIT_MISMATCH", field + " utiliza una unidad distinta a la del baseline.");
     const metricObservedAt = dateTime(metric.observedAt, field + ".observedAt");
     if (Date.parse(metricObservedAt) > Date.parse(recordedAt)) fail("OBSERVATION_TIME_ORDER_INVALID", field + ".observedAt no puede ser posterior a recordedAt.");
+    const classification = oneOf(metric.classification, OBSERVATION_CLASSIFICATIONS, field + ".classification");
+    if (temporalKind === "forecast" && classification !== "forecast") {
+      fail("FORECAST_CLASSIFICATION_REQUIRED", field + " debe usar classification=forecast.");
+    }
+    if (temporalKind === "modelled" && !["modelled","derived"].includes(classification)) {
+      fail("MODELLED_CLASSIFICATION_REQUIRED", field + " debe usar classification=modelled o derived.");
+    }
+    if (temporalKind === "observed" && ["modelled","forecast"].includes(classification)) {
+      fail("OBSERVATION_TEMPORAL_KIND_MISMATCH", field + " no puede etiquetar un pronóstico o dato modelado como observación.");
+    }
     return {
-      metricId, value, unit, valueType: definition.valueType,
-      classification: oneOf(metric.classification, OBSERVATION_CLASSIFICATIONS, field + ".classification"),
+      metricId, value, unit, classification,
       observedAt: metricObservedAt,
       evidenceRefs: uniqueTexts(metric.evidenceRefs, field + ".evidenceRefs", 1, 20, 240)
     };
@@ -735,7 +836,7 @@ export function validateOperationalMonitoringObservation(input, baselineInput) {
   return {
     schemaVersion: 1, observationId, baselineId: baseline.baselineId, baselineVersion: baseline.version,
     tenantId: baseline.tenantId, systemId: system.systemId, pathwayId: pathway.pathwayId, sourceRef,
-    observedAt, recordedAt, healthStatus, dataCompletenessPercent, sourceAvailabilityPercent,
+    observedAt, recordedAt, temporalKind, validAt, healthStatus, dataCompletenessPercent, sourceAvailabilityPercent,
     metrics, anomalies, evidenceRefs: uniqueTexts(input.evidenceRefs, "observation.evidenceRefs", 1, 50, 240)
   };
 }

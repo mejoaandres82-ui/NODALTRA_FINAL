@@ -15,6 +15,7 @@ import operatingSystemGovernanceApi from "./operating-system-governance.mjs";
 import agentGovernanceApi, { executeAuthorizedAgentTool, AgentGrantRuntimeError } from "./agent-governance.mjs";
 import agentCatalogApi from "./agent-catalog.mjs";
 import { hasValidProducerInvitation } from "./producer-invitations.mjs";
+import { runScheduledWeatherIngestion } from "./weather-ingestion.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
@@ -1220,5 +1221,25 @@ export default {
     }
     if (env?.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Not Found", { status: 404, headers: { "cache-control": "no-store" } });
+  },
+  async scheduled(controller, env, executionContext) {
+    executionContext.waitUntil(
+      runScheduledWeatherIngestion(env, {
+        now: new Date(controller.scheduledTime || Date.now())
+      }).then(result => {
+        console.log(JSON.stringify({
+          event: "weather_ingestion_completed",
+          targetCount: result.targetCount,
+          processedCount: result.processedCount,
+          insertedCount: result.insertedCount,
+          duplicateCount: result.duplicateCount
+        }));
+      }).catch(error => {
+        console.error(JSON.stringify({
+          event: "weather_ingestion_failed",
+          errorCode: typeof error?.code === "string" ? error.code : "WEATHER_INGESTION_FAILED"
+        }));
+      })
+    );
   }
 };

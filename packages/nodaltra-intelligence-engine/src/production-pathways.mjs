@@ -8,6 +8,22 @@ const MAIZE_STAGES = Object.freeze([
 
 const METHOD_REFERENCES = Object.freeze([
   {
+    referenceId:"NASA_POWER_DAILY_GRID_V1",
+    authority:"NASA POWER",
+    title:"Daily API — Solar and Meteorological Analysis-Ready Data",
+    url:"https://power.larc.nasa.gov/docs/services/api/temporal/daily/",
+    method:"Daily gridded T2M_MAX, T2M_MIN, T2MDEW, WS10M and ALLSKY_SFC_SW_DWN; solar energy is converted from kWh/m²/day to MJ/m²/day before the FAO-56 balance.",
+    limitation:"This is a spatial grid analysis product, not an on-site weather station or field sensor; parameter resolutions differ and regional representativeness must be reviewed."
+  },
+  {
+    referenceId:"MET_NORWAY_LOCATIONFORECAST_V2",
+    authority:"MET Norway",
+    title:"Locationforecast API v2",
+    url:"https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+    method:"Provider-issued global forecast time series with a separate issue timestamp and valid time; forecasts remain distinct from historical weather and FAO-56 ETo input.",
+    limitation:"Forecasts are not observations or validated irrigation recommendations; use requires attribution, an identifiable User-Agent, caching and provider rate-limit compliance."
+  },
+  {
     referenceId:"FAO56_PM_ET0",
     authority:"FAO",
     title:"Crop Evapotranspiration — Guidelines for Computing Crop Water Requirements, Chapter 4",
@@ -85,6 +101,21 @@ const cropSystem = {
   connectionStatus:"discovered"
 };
 
+const weatherSystem = {
+  systemId:"nodaltra_public_meteorology",
+  systemType:"other",
+  displayName:"Fuentes meteorológicas públicas — NASA POWER / MET Norway",
+  ownerRole:"producer",
+  integrationMode:"public_api_read",
+  accessMode:"read_only",
+  credentialReference:null,
+  sourceRefs:["nasa_power_daily","met_norway_locationforecast"],
+  dataClasses:["operational_metric","geospatial_location"],
+  criticality:"high",
+  expectedIntervalMinutes:360,
+  connectionStatus:"discovered"
+};
+
 const livestockSystem = {
   systemId:"nodaltra_agro_livestock",
   systemType:"nodaltra_native",
@@ -124,13 +155,18 @@ const cropPathways = [
     pathwayId:"crop_water_demand",
     activityCode:"crop_water_demand",
     displayName:"Referencia de demanda hídrica del cultivo",
-    systemRefs:[cropSystem.systemId],
+    systemRefs:[cropSystem.systemId,weatherSystem.systemId],
     participantRoles:["producer","professional_reviewer"],
     dataClasses:["operational_metric"],
     criticality:"high",
     expectedIntervalMinutes:1440,
     metrics:[
-      metric("maize_reference_et0_mm_day","Evapotranspiración de referencia diaria reportada o calculada con FAO Penman–Monteith.","mm/day","number","Meterological station or documented source with FAO-56 Penman–Monteith method and source/evidence reference."),
+      metric("maize_weather_tmax_c","Temperatura máxima diaria de la cuadrícula NASA POWER.","degC","number","NASA POWER T2M_MAX. Analysis-ready gridded value; not a local field-station measurement."),
+      metric("maize_weather_tmin_c","Temperatura mínima diaria de la cuadrícula NASA POWER.","degC","number","NASA POWER T2M_MIN. Analysis-ready gridded value; not a local field-station measurement."),
+      metric("maize_weather_dewpoint_c","Punto de rocío medio diario de la cuadrícula NASA POWER.","degC","number","NASA POWER T2MDEW; preserve source date and model/grid provenance."),
+      metric("maize_weather_wind_10m_mps","Velocidad media diaria del viento a 10 m.","m/s","number","NASA POWER WS10M; transformed to 2 m using the FAO-56 logarithmic profile."),
+      metric("maize_weather_solar_radiation_kwh_m2_day","Radiación solar global diaria descendente.","kWh/m2/day","number","NASA POWER ALLSKY_SFC_SW_DWN; convert ×3.6 to MJ/m2/day for the FAO-56 energy balance."),
+      metric("maize_reference_et0_mm_day","ETo diaria FAO-56 Penman–Monteith derivada de meteorología diaria NASA POWER completa.","mm/day","number","FAO-56 daily Penman–Monteith using T2M_MAX, T2M_MIN, T2MDEW, WS10M, ALLSKY_SFC_SW_DWN, site coordinates/elevation and explicit unit conversions; retain raw input provenance."),
       metric("maize_crop_coefficient_kc","Coeficiente Kc seleccionado para el cultivo, etapa y condiciones documentadas.","dimensionless","number","Stage-specific coefficient from a cited agronomic profile; do not infer or default a Kc."),
       metric("maize_kc_stage_code","Etapa fenológica a la que corresponde el Kc documentado.","stage_code","category","Must match the field-observed stage; cite the coefficient profile.", "high", MAIZE_STAGES)
     ],
@@ -159,6 +195,28 @@ const cropPathways = [
     ]
   }
 ];
+
+const weatherForecastPathway = {
+  pathwayId:"meteorological_forecast_monitoring",
+  activityCode:"meteorological_forecast_monitoring",
+  displayName:"Pronóstico meteorológico separado de mediciones de campo",
+  systemRefs:[weatherSystem.systemId],
+  participantRoles:["producer","professional_reviewer"],
+  dataClasses:["operational_metric","geospatial_location"],
+  criticality:"medium",
+  expectedIntervalMinutes:360,
+  metrics:[
+    metric("weather_forecast_air_temperature_c","Temperatura del aire pronosticada para validAt.","degC","number","MET Norway Locationforecast instant.details.air_temperature; classification forecast."),
+    metric("weather_forecast_relative_humidity_pct","Humedad relativa pronosticada para validAt.","%","number","MET Norway Locationforecast instant.details.relative_humidity; classification forecast."),
+    metric("weather_forecast_wind_speed_mps","Velocidad del viento pronosticada para validAt.","m/s","number","MET Norway Locationforecast instant.details.wind_speed; classification forecast."),
+    metric("weather_forecast_precipitation_next_1h_mm","Precipitación pronosticada para la siguiente hora.","mm","number","MET Norway Locationforecast next_1_hours.details.precipitation_amount; forecast-only."),
+    metric("weather_forecast_precipitation_probability_next_1h_pct","Probabilidad pronosticada de precipitación para la siguiente hora.","%","number","MET Norway Locationforecast next_1_hours probability field; forecast-only.")
+  ],
+  controlPoints:[
+    control("weather_forecast_temporal_separation","producer","Preservar issued_at y validAt; nunca convertir un pronóstico en observación ni usarlo como ETo medida."),
+    control("weather_forecast_provider_limits","professional_reviewer","Mantener User-Agent identificable, atribución CC BY 4.0, caché y límite mínimo de tres horas por consulta idéntica.")
+  ]
+};
 
 const livestockPathways = [
   {
@@ -217,7 +275,8 @@ const BLUEPRINTS = Object.freeze({
     lifecycleStatus:"catalog_only",
     runtimeGrantable:false,
     system:cropSystem,
-    pathways:cropPathways,
+    supportingSystems:[weatherSystem],
+    pathways:[...cropPathways,weatherForecastPathway],
     supportedCalculations:["maize_stand_density_plants_ha","maize_grain_yield_kg_ha_at_14pct","maize_standard_crop_evapotranspiration_mm_day"]
   },
   livestock_operations: {
@@ -257,7 +316,7 @@ function allReadings(observations, pathwayIds, systemId, baseline) {
       && observation.tenantId===baseline.tenantId
       && observation.baselineId===baseline.baselineId
       && Number(observation.baselineVersion)===Number(baseline.version)
-      && observation.systemId===systemId
+      && (Array.isArray(systemId) ? systemId.includes(observation.systemId) : observation.systemId===systemId)
       && pathwayIds.includes(observation.pathwayId)
       && observation.healthStatus==="healthy"
       && Number(observation.dataCompletenessPercent)>=baseline.monitoringPolicy.minimumDataCompletenessPercent
@@ -269,6 +328,9 @@ function allReadings(observations, pathwayIds, systemId, baseline) {
       pathwayId:observation.pathwayId,
       systemId:observation.systemId,
       sourceRef:observation.sourceRef,
+      temporalKind:observation.temporalKind || "observed",
+      validAt:observation.validAt || null,
+      recordedAt:observation.recordedAt,
       observedAt:metric.observedAt || observation.observedAt,
       observationEvidenceRefs:observation.evidenceRefs || []
     })));
@@ -280,7 +342,12 @@ function latestReadingsByMetric(readings) {
   const map = new Map();
   for (const reading of readings) {
     const current=map.get(reading.metricId);
-    if (!current || Date.parse(reading.observedAt)>Date.parse(current.observedAt)) map.set(reading.metricId,reading);
+    if (!current
+      || Date.parse(reading.observedAt)>Date.parse(current.observedAt)
+      || (Date.parse(reading.observedAt)===Date.parse(current.observedAt)
+        && Date.parse(reading.recordedAt || 0)>Date.parse(current.recordedAt || 0))) {
+      map.set(reading.metricId,reading);
+    }
   }
   return map;
 }
@@ -297,7 +364,10 @@ function commonEvidenceGroup(readings, metricIds, prefix) {
     let complete=true;
     for (const metricId of metricIds) {
       const reading=byId.get(metricId).filter(item=>evidenceToken(item,prefix)===token)
-        .sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt))[0];
+        .sort((a,b)=>{
+          const observedDelta=Date.parse(b.observedAt)-Date.parse(a.observedAt);
+          return observedDelta || Date.parse(b.recordedAt || 0)-Date.parse(a.recordedAt || 0);
+        })[0];
       if (!reading) {complete=false;break;}
       selected[metricId]=reading;
     }
@@ -339,7 +409,12 @@ function resultBase(specialtyId, baseline, status, extras = {}) {
 export function evaluateMaizeProductionPathway({baseline,observations}={}) {
   baseline=safeBaseline(baseline,"crop_production");
   const system=baseline.systems.find(item=>item.systemId===cropSystem.systemId);
-  const readings=allReadings(observations,cropPathways.map(item=>item.pathwayId),cropSystem.systemId,baseline);
+  const weatherBaselineSystem=baseline.systems.find(item=>item.systemId===weatherSystem.systemId);
+  const hasConfirmedWeatherSite=(baseline.weatherSites || []).length>0
+    &&weatherBaselineSystem
+    &&["owner_confirmed","connected","degraded"].includes(weatherBaselineSystem.connectionStatus);
+  const readingSystemIds=[cropSystem.systemId,...(hasConfirmedWeatherSite?[weatherSystem.systemId]:[])];
+  const readings=allReadings(observations,cropPathways.map(item=>item.pathwayId),readingSystemIds,baseline);
   const pathwayIds=cropPathways.map(item=>item.pathwayId);
   const latest=latestReadingsByMetric(readings);
   const calculated=[];
@@ -406,7 +481,10 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
     "maize_reference_et0_mm_day","maize_crop_coefficient_kc","maize_kc_stage_code"
   ],"climate_day:");
   if (waterGroup) {
-    const et0=numericReading(waterGroup.selected.maize_reference_et0_mm_day,"maize_reference_et0_mm_day");
+    const et0Reading=waterGroup.selected.maize_reference_et0_mm_day;
+    const et0=numericReading(et0Reading,"maize_reference_et0_mm_day",null);
+    const et0SourceKindAllowed=et0Reading.classification==="observed"
+      ||(et0Reading.classification==="derived"&&et0Reading.temporalKind==="modelled");
     const kc=numericReading(waterGroup.selected.maize_crop_coefficient_kc,"maize_crop_coefficient_kc","documented");
     const kcStage=categoryReading(waterGroup.selected.maize_kc_stage_code,"maize_kc_stage_code","documented");
     const et0Refs=waterGroup.selected.maize_reference_et0_mm_day.evidenceRefs||[];
@@ -415,22 +493,39 @@ export function evaluateMaizeProductionPathway({baseline,observations}={}) {
     const hasKcSource=stageRefs.some(ref=>ref.startsWith("source:"));
     const hasProfile=stageRefs.some(ref=>ref.startsWith("kc_profile:"));
     const climateTimestamp=waterGroup.latestAt;
-    const stageAgeMs=stageReading?climateTimestamp-Date.parse(stageReading.observedAt):Number.POSITIVE_INFINITY;
     const stageFreshnessMs=baseline.monitoringPolicy.freshnessSloMinutes*60*1000;
-    const stageAligned=!!stage&&!!kcStage&&kcStage===stage
+    const climateStageReading=readings
+      .filter(item=>item.metricId==="maize_phenological_stage"
+        &&item.classification==="observed"
+        &&Date.parse(item.observedAt)<=climateTimestamp
+        &&climateTimestamp-Date.parse(item.observedAt)<=stageFreshnessMs)
+      .sort((a,b)=>{
+        const observedDelta=Date.parse(b.observedAt)-Date.parse(a.observedAt);
+        return observedDelta || Date.parse(b.recordedAt || 0)-Date.parse(a.recordedAt || 0);
+      })[0] || null;
+    const climateStage=categoryReading(climateStageReading,"maize_phenological_stage");
+    const stageAgeMs=climateStageReading
+      ?climateTimestamp-Date.parse(climateStageReading.observedAt)
+      :Number.POSITIVE_INFINITY;
+    const stageAligned=!!climateStage&&!!kcStage&&kcStage===climateStage
       &&stageAgeMs>=0&&stageAgeMs<=stageFreshnessMs;
-    if (et0!==null&&kc!==null&&kcStage&&et0>=0&&et0<=20&&kc>0&&kc<=2.5
+    if (et0!==null&&et0SourceKindAllowed&&kc!==null&&kcStage&&et0>=0&&et0<=20&&kc>0&&kc<=2.5
       &&hasEt0Source&&hasKcSource&&hasProfile&&stageAligned) {
       calculated.push({
         metricId:"maize_standard_crop_evapotranspiration_mm_day",
         value:et0*kc,
         unit:"mm/day",
         observedAt:new Date(waterGroup.latestAt).toISOString(),
-        evidenceRefs:[waterGroup.token,...new Set(Object.values(waterGroup.selected).flatMap(item=>item.evidenceRefs||[]))],
+        evidenceRefs:[waterGroup.token,...new Set([
+          ...Object.values(waterGroup.selected).flatMap(item=>item.evidenceRefs||[]),
+          ...(climateStageReading?.evidenceRefs || [])
+        ])],
         calculationCode:"ETC_STANDARD_EQUALS_KC_TIMES_FAO56_ETO",
-        inputMetricIds:["maize_reference_et0_mm_day","maize_crop_coefficient_kc","maize_kc_stage_code"],
+        inputMetricIds:["maize_reference_et0_mm_day","maize_crop_coefficient_kc","maize_kc_stage_code","maize_phenological_stage"],
         kcStageCode:kcStage,
-        interpretation:"ETc bajo condiciones estándar; no es ET real, estrés hídrico ni lámina neta de riego."
+        fieldObservedStageCode:climateStage,
+        meteorologicalInputKind:et0Reading.temporalKind || "observed",
+        interpretation:"ETc bajo condiciones estándar; no es ET real, estrés hídrico ni lámina neta de riego. Si ETo proviene de NASA POWER, representa una estimación derivada de una cuadrícula regional, no un sensor en la parcela."
       });
     } else missingInformation.push("ETo con fuente, Kc documentado, perfil Kc versionado y etapa fenológica observada coincidente y vigente deben compartir el climate_day:.");
   } else missingInformation.push("ETo, Kc y etapa del Kc vinculados al mismo climate_day:.");

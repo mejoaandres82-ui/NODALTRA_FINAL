@@ -590,6 +590,7 @@ function productionBaselineFixture() {
   const livestock = blueprints.livestock_operations;
   const systems = [
     { ...crop.system },
+    ...(crop.supportingSystems || []).map(system => ({ ...system, connectionStatus: "connected" })),
     { ...livestock.system }
   ];
   const pathways = [
@@ -608,6 +609,17 @@ function productionBaselineFixture() {
     businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production","livestock_production"]},
     systems,
     pathways,
+    weatherSites:[{
+      siteId:"qro_maize_field",
+      displayName:"Parcela de maíz — Querétaro",
+      latitude:20.5888,
+      longitude:-100.3899,
+      elevationMeters:1820,
+      providerIds:["nasa_power_daily","met_norway_locationforecast"],
+      externalDisclosureAcknowledged:true,
+      confirmedByActorId:ACTOR,
+      confirmedAt:"2026-12-01T11:30:00Z"
+    }],
     monitoringPolicy:{
       minimumObservationWindowDays:7,
       minimumObservationsPerCriticalPathway:2,
@@ -626,7 +638,7 @@ function productionBaselineFixture() {
     },
     dataPolicy:{
       permittedPurposes:["operational_monitoring"],
-      permittedDataClasses:["operational_metric","inventory_availability","quality_summary","product_specification"],
+      permittedDataClasses:["operational_metric","geospatial_location","inventory_availability","quality_summary","product_specification"],
       retentionPolicyRef:"qro_production_retention_v1",
       modelTrainingAllowed:false,
       crossTenantSharingAllowed:false
@@ -878,6 +890,50 @@ test("maize ETc abstains when documented Kc stage differs from observed field ph
   assert.ok(result.missingInformation.some(item=>item.includes("etapa fenológica observada coincidente")));
 });
 
+
+test("maize historical ETc uses the latest field stage at or before its climate day, not a later current stage", () => {
+  const baseline=productionBaselineFixture();
+  const earlierStageAt="2026-12-20T08:00:00Z";
+  const laterStageAt="2026-12-21T08:00:00Z";
+  const climateAt="2026-12-20T23:59:59Z";
+  const observations=[
+    productionObservation({
+      id:"historical_stage_r1",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+      observedAt:earlierStageAt,
+      metrics:[reading("maize_phenological_stage","R1","stage_code",earlierStageAt,["field_scout:2026-12-20"])]
+    }),
+    productionObservation({
+      id:"current_stage_r2",pathwayId:"crop_cycle_monitoring",systemId:"nodaltra_agro_production",
+      observedAt:laterStageAt,
+      metrics:[reading("maize_phenological_stage","R2","stage_code",laterStageAt,["field_scout:2026-12-21"])]
+    }),
+    productionObservation({
+      id:"historical_weather",pathwayId:"crop_water_demand",systemId:"nodaltra_public_meteorology",
+      observedAt:climateAt,
+      metrics:[
+        reading("maize_reference_et0_mm_day",4,"mm/day",climateAt,[
+          "climate_day:2026-12-20","source:nasa_power_daily"
+        ],"derived"),
+        reading("maize_crop_coefficient_kc",0.8,"dimensionless",climateAt,[
+          "climate_day:2026-12-20","source:INIFAP_KC_TABLE","kc_profile:maize_qro_r1"
+        ],"documented"),
+        reading("maize_kc_stage_code","R1","stage_code",climateAt,[
+          "climate_day:2026-12-20","kc_profile:maize_qro_r1"
+        ],"documented")
+      ]
+    })
+  ];
+  observations[2].temporalKind="modelled";
+  observations[2].validAt=climateAt;
+  observations[2].sourceRef="nasa_power_daily";
+  const result=evaluateMaizeProductionPathway({baseline,observations});
+  const etc=result.calculations.find(item=>item.metricId==="maize_standard_crop_evapotranspiration_mm_day");
+  assert.ok(etc);
+  assert.equal(etc.value,3.2);
+  assert.equal(etc.fieldObservedStageCode,"R1");
+  assert.equal(result.calculations.find(item=>item.metricId==="maize_phenological_stage").value,"R2");
+  assert.ok(etc.evidenceRefs.includes("field_scout:2026-12-20"));
+});
 
 test("production pathways ignore degraded observations and sources below owner baseline quality thresholds", () => {
   const baseline=productionBaselineFixture();

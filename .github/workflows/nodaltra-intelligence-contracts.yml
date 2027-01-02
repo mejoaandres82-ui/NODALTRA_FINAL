@@ -2,7 +2,7 @@ name: NODALTRA Intelligence Contracts
 
 on:
   pull_request:
-    branches: [main, feat/nodaltra-phase-ii-intelligence-engine-20261230, feat/nodaltra-operating-system-persistence-v1-20261231, feat/nodaltra-agent-grant-runtime-v1-20261231, feat/nodaltra-specialized-agent-registry-v1-20261231]
+    branches: [main, feat/nodaltra-phase-ii-intelligence-engine-20261230, feat/nodaltra-operating-system-persistence-v1-20261231, feat/nodaltra-agent-grant-runtime-v1-20261231, feat/nodaltra-specialized-agent-registry-v1-20261231, feat/nodaltra-crop-livestock-pathways-v1-20261231]
     paths:
       - "packages/nodaltra-intelligence-contracts/**"
       - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
