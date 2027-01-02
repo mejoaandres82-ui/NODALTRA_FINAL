@@ -27,6 +27,7 @@ import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodalt
 import { createInvitation, listInvitations, revokeInvitation, acceptInvitation } from "../../../packages/nodaltra-postgres-command-ledger/src/invitations.mjs";
 import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCatalogItem } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-management.mjs";
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
+import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
@@ -987,12 +988,13 @@ app.post("/api/platform/bootstrap", async context => {
   const membershipId = randomUUID();
   const roleId = randomUUID();
   const bindingId = randomUUID();
-  const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.baseline.manage", "operating_system.monitoring.read", "operating_system.monitoring.write", "operating_system.outcome.review", "agent.grant.read", "agent.grant.manage", "agent.grant.approve", "agent.grant.revoke", "agent.grant.execute"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.monitoring.read", "operating_system.monitoring.write", "agent.grant.read", "agent.grant.approve", "agent.grant.execute"] },
-    { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read", "operating_system.monitoring.read", "agent.grant.execute"] },
-    { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] }
-  ];
+  const roles = DEFAULT_ROLE_TEMPLATES.map(template => ({
+    roleId: template.code === "owner" ? roleId : randomUUID(),
+    code: template.code,
+    name: template.name,
+    templateVersion: ROLE_TEMPLATE_VERSION,
+    permissions: [...template.permissions]
+  }));
   await withTransaction(getPool(context.env || {}), async client => {
     await client.query("SELECT set_config('app.user_id',$1,true)", [user.userId]);
     const state = await client.query("SELECT bootstrapped_at FROM nodaltra_platform_state WHERE singleton_id=1 FOR UPDATE");
@@ -1009,8 +1011,8 @@ app.post("/api/platform/bootstrap", async context => {
     );
     for (const role of roles) {
       await client.query(
-        "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES($1,$2,$3,$4,true)",
-        [tenantId,role.roleId,role.code,role.name]
+        "INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system,template_version) VALUES($1,$2,$3,$4,true,$5)",
+        [tenantId,role.roleId,role.code,role.name,role.templateVersion]
       );
       for (const code of role.permissions) {
         await client.query(
@@ -1074,9 +1076,9 @@ app.get("/api/members/roles", async context => {
   const user = await requireUser(context, context.env || {});
   const roles = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "team.manage", async (client, authorization) => {
     const result = await client.query(
-      "SELECT r.role_id AS \"roleId\",r.code,r.name,COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL),'{}') AS permissions " +
+      "SELECT r.role_id AS \"roleId\",r.code,r.name,r.template_version AS \"templateVersion\",COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL),'{}') AS permissions " +
       "FROM nodaltra_roles r LEFT JOIN nodaltra_role_permissions rp ON rp.tenant_id=r.tenant_id AND rp.role_id=r.role_id " +
-      "WHERE r.tenant_id=$1 GROUP BY r.role_id,r.code,r.name,r.is_system ORDER BY r.is_system DESC,r.name",
+      "WHERE r.tenant_id=$1 GROUP BY r.role_id,r.code,r.name,r.template_version,r.is_system ORDER BY r.is_system DESC,r.name",
       [authorization.tenantId]
     );
     return result.rows;
