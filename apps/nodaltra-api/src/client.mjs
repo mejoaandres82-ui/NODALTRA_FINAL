@@ -2018,3 +2018,4 @@ async function start(){
 root.addEventListener("click",event=>{if(event.target.closest('[data-action="retry"]'))start();});
 void start();
 }
+}
