@@ -477,7 +477,61 @@ async function loadAgroInputsTab(page){
  $("#updated-at").textContent="Inventario Agro · "+new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
 }
 
-function renderAgroEconomicPage(data){function filterAgroEconomicRows(){
+function renderAgroEconomicPage(data){
+ const indicators=data.indicators||[],quotes=data.marketQuotes||[];
+ const sources=[...new Set([...indicators.map(x=>x.source_code),...quotes.map(x=>x.source_code)].filter(Boolean))];
+ const fmtMoney=value=>value===null||value===undefined?"—":new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:2}).format(Number(value));
+ const indicatorRows=indicators.map(row=>{
+  const search=[row.indicator_name,row.indicator_code,row.source_name,row.geography_label,row.source_code].join(" ").toLocaleLowerCase("es-MX");
+  return '<tr data-economic-row data-source="'+esc(row.source_code)+'" data-search="'+esc(search)+'"><td><strong>'+esc(row.indicator_name||row.indicator_code)+'</strong><small>'+esc(row.indicator_code)+' · '+esc(row.geography_label||row.geography_code)+'</small></td><td>'+esc(row.value)+' '+esc(row.unit)+'</td><td>'+esc(row.variation_basis||"Nivel")+'</td><td>'+periodDate(row.period_end)+'</td><td>'+esc(row.source_name||row.source_code)+'</td></tr>';
+ }).join("");
+ const quoteRows=quotes.map(row=>{
+  const search=[row.product_name,row.market_name,row.origin,row.quality_grade,row.presentation,row.source_name].join(" ").toLocaleLowerCase("es-MX");
+  const normalized=row.normalized_mode_per_kg===null||row.normalized_mode_per_kg===undefined?"No disponible":fmtMoney(row.normalized_mode_per_kg)+"/kg";
+  return '<tr data-economic-row data-source="'+esc(row.source_code)+'" data-search="'+esc(search)+'"><td><strong>'+esc(row.product_name)+'</strong><small>'+esc(row.market_name)+' · '+esc(row.origin||"Origen no especificado")+'</small></td><td>'+periodDate(row.observed_on)+'</td><td>'+fmtMoney(row.price_min)+' – '+fmtMoney(row.price_max)+' / '+esc(row.presentation_unit||"presentación")+'</td><td>'+esc(row.presentation_quantity)+" "+esc(row.presentation_unit)+' · '+esc(row.presentation)+'</td><td>'+normalized+'</td><td>'+esc(row.source_name||row.source_code)+'</td></tr>';
+ }).join("");
+ const sourceOptions=['<option value="all">Todas las fuentes</option>',...sources.map(source=>'<option value="'+esc(source)+'">'+esc(source)+'</option>')].join("");
+ const quoteLatest=data.asOf?.latestWholesaleQuoteDate||null;
+ const indicatorLatest=data.asOf?.latestOfficialIndicatorPeriod||null;
+ const assessment=data.evidenceAssessment||{};
+ const sourceQualityRows=(assessment.sources||[]).map(source=>{
+  const score=source.qualityScore===null||source.qualityScore===undefined?"—":String(source.qualityScore)+"/100";
+  const note=(source.notes||[])[0]||"Sin observaciones adicionales.";
+  return '<div class="list-row"><div><strong>'+esc(sourceLabels[source.sourceCode]||source.sourceCode)+'</strong><small>'+esc(statusLabels[source.status]||source.status||"sin evaluar")+' · '+esc(freshnessLabels[source.freshnessStatus]||source.freshnessStatus||"sin fecha")+'</small><p class="muted">'+esc(note)+'</p></div><b>'+esc(score)+'</b></div>';
+ }).join("");
+ const priceGate=assessment.decisionGates?.priceRecommendation?.status||"sin evaluar";
+ const buyerGate=assessment.decisionGates?.buyerVerification?.status||"sin evaluar";
+  const statusLabels={current_reference:"Referencia vigente",aging_reference:"Referencia envejeciendo",stale_reference:"Referencia desactualizada",unreviewed_reference:"Sin revisión humana",historical_context_available:"Contexto histórico disponible",current_directory_reference:"Directorio reciente",aging_directory_reference:"Directorio en observación",stale_directory_reference:"Directorio desactualizado",schema_migration_pending:"Migración pendiente",geography_not_mapped:"Geografía no mapeada",unavailable:"Sin datos"};
+  const freshnessLabels={fresh:"reciente",aging:"en observación",stale:"desactualizada",unreviewed:"sin revisión",historical_context:"histórica",mixed_freshness:"vigencia mixta",future_dated:"fecha futura",missing_date:"sin fecha",unavailable:"sin datos"};
+  const sourceLabels={SIAP_AGRICOLA_MUNI:"SIAP · Producción agrícola",SNIIM_REVIEWED_CAPTURE:"SNIIM · Precios mayoristas",INEGI_BIE_API:"INEGI BIE · Indicadores",INEGI_DENUE_API:"INEGI DENUE · Establecimientos"};
+  const decisionLabels={blocked:"Bloqueado",reference_only:"Solo referencia",not_verified:"No verificado",historical_context_only:"Solo contexto histórico"};
+ return heading("AGRO / INTELIGENCIA ECONÓMICA","Precios y señales de mercado","Indicadores oficiales y cotizaciones mayoristas consultadas desde el runtime autenticado. Cada observación conserva fuente, periodo, cobertura y unidad.",'<button class="button secondary" data-action="refresh">↻ Actualizar datos</button>')+
+  '<section class="stats">'+
+   stat("Indicadores",indicators.length,"Últimas observaciones por serie","◇")+
+   stat("Cotizaciones SNIIM",quotes.length,"Última fecha "+periodDate(quoteLatest),"◎")+
+   stat("Corte de indicadores",periodDate(indicatorLatest),"No equivale a tiempo real","◷")+
+   stat("Cobertura consultada",esc(data.geographyCode||"MX-QRO"),"Geografía de consulta","⌖")+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">CALIDAD Y RECONCILIACIÓN DE EVIDENCIA</span><h2>Qué permiten concluir los datos</h2><p class="muted">Puntuación técnica de integridad, vigencia y cobertura. No es probabilidad de venta ni autorización comercial.</p></div><span class="pill">'+esc(assessment.policyVersion||"sin política")+'</span></header><div class="panel-list">'+(sourceQualityRows||'<p class="empty">No hay fuentes evaluadas todavía.</p>')+'</div><div class="form-grid"><p class="muted"><strong>Precio:</strong> '+esc(priceGate)+' · una referencia mayorista no es un precio garantizado al productor.</p><p class="muted"><strong>Comprador:</strong> '+esc(buyerGate)+' · DENUE no acredita intención de compra.</p></div><p class="muted">Comparación SIAP–SNIIM: '+esc(assessment.reconciliation?.comparability?.status||"sin evaluar")+'. No se comparan cifras sin alinear producto, unidad, origen, calidad, geografía y etapa comercial.</p></section>'+
+  '<section class="panel"><header><div><span class="eyebrow">EXPLORADOR DE FUENTES</span><h2>Buscar observaciones</h2><p class="muted">Filtra por producto, indicador, mercado o fuente; los datos originales no se alteran.</p></div><span class="pill">LECTURA AUTENTICADA</span></header>'+
+   '<div class="form-grid"><label>Producto o indicador<input id="agro-economic-search" type="search" placeholder="Ej. maíz, leche, INPP, Querétaro"></label><label>Fuente<select id="agro-economic-source">'+sourceOptions+'</select></label></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">01 / INDICADORES OFICIALES</span><h2>Producción y señales de precios</h2><p class="muted">Series SIAP / INEGI por geografía, periodo, base de variación y unidad.</p></div><b>'+indicators.length+'</b></header>'+
+   '<div class="table-wrap"><table><thead><tr><th>Indicador / cobertura</th><th>Valor</th><th>Base</th><th>Periodo</th><th>Fuente</th></tr></thead><tbody>'+(indicatorRows||'<tr><td colspan="5" class="empty">No hay observaciones oficiales para esta geografía.</td></tr>')+'</tbody></table></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">02 / COTIZACIONES DE MERCADO</span><h2>Precios observados y presentaciones</h2><p class="muted">SNIIM conserva mercado, origen, calidad, presentación y fecha; la conversión a kg es una normalización aritmética.</p></div><b>'+quotes.length+'</b></header>'+
+   '<div class="table-wrap"><table><thead><tr><th>Producto / mercado</th><th>Fecha</th><th>Rango publicado</th><th>Presentación</th><th>Referencia por kg</th><th>Fuente</th></tr></thead><tbody>'+(quoteRows||'<tr><td colspan="6" class="empty">No hay cotizaciones para Querétaro en el corte disponible. No se inventa un precio.</td></tr>')+'</tbody></table></div>'+
+  '</section>'+
+  '<section class="panel"><header><div><span class="eyebrow">03 / CÓMO USAR LOS DATOS</span><h2>No son todos el mismo precio</h2></div></header><div class="panel-list">'+
+   '<p class="muted"><strong>SIAP · precio medio rural:</strong> referencia estadística de productor, con periodo y unidad declarados. No sustituye una oferta negociada por lote.</p>'+
+   '<p class="muted"><strong>INPP:</strong> variación de precios al productor en agregados estadísticos; no es una cotización individual de parcela.</p>'+
+   '<p class="muted"><strong>INPC:</strong> precios al consumidor, no el ingreso que recibe el productor.</p>'+
+   '<p class="muted"><strong>SNIIM:</strong> precio mayorista por mercado y presentación. No es automáticamente precio en origen; descuenta flete, selección, empaque, mermas, comisión y tiempos antes de comparar.</p>'+
+   '<p class="muted">Generado: '+date(data.generatedAt)+' · Periodo oficial más reciente: '+periodDate(indicatorLatest)+' · Cotización mayorista más reciente: '+periodDate(quoteLatest)+'.</p>'+
+  '</div></section>';
+}
+
+function filterAgroEconomicRows(){
  const query=($("#agro-economic-search")?.value||"").trim().toLocaleLowerCase("es-MX");
  const source=$("#agro-economic-source")?.value||"all";
  $("#page [data-economic-row]").forEach(row=>{
