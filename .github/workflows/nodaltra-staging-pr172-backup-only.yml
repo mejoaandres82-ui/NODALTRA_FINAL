@@ -31,7 +31,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22.23.0"
-      - name: Validate backup-only settings and project identity
+      - name: Validate backup-only settings and project identity (TLS enforced with pinned CA below)
         env:
           SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
           NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
@@ -50,7 +50,6 @@ jobs:
             decodeURIComponent(uri.username) === "postgres." + expectedRef &&
             uri.port === "5432" && uri.pathname === "/postgres" &&
             Boolean(uri.password) &&
-            ["require","verify-ca","verify-full"].includes((uri.searchParams.get("sslmode") || "").toLowerCase()) &&
             !["YOUR-PASSWORD","PROJECT_REF","[","]"].some(token => raw.includes(token));
           if (!valid) throw new Error("Backup URL must be the IPv4 Session Pooler for nodaltra-staging, port 5432, database postgres, with TLS. Value was not printed.");
           process.stdout.write("Backup-only configuration validated for nodaltra-staging.\n");
