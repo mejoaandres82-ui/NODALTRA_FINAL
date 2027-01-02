@@ -24,11 +24,34 @@ test("procurement escapes supplier-provided text and hides write actions in read
   assert.doesNotMatch(html, /id="purchase-order-form"/);
 });
 
-test("procurement enables supplier and purchase order forms only for managers", () => {
-  const html = renderProcurementView({ suppliers: [], orders: [], canManage: true });
+test("procurement enables supplier and purchase order forms only for managers with an active supplier", () => {
+  const html = renderProcurementView({ suppliers: [{ supplierId: "supplier-1", displayName: "Proveedor", status: "active", paymentTermsDays: 0, defaultCurrency: "MXN" }], orders: [], canManage: true });
   assert.match(html, /id="supplier-form"/);
   assert.match(html, /id="purchase-order-form"/);
   assert.match(html, /La orden queda como borrador/);
+});
+
+test("procurement exposes maker and checker actions independently without granting issue or receive", () => {
+  const order = { purchaseOrderId: "po-1", orderNumber: "PO-001", supplierName: "Proveedor", status: "submitted", currency: "MXN", totalMinor: 10000, lines: [] };
+  const approver = renderProcurementView({
+    suppliers: [], orders: [order], selectedOrder: order,
+    canApproveOrder: true, canCreateOrder: false, canSubmitOrder: false,
+    canIssueOrder: false, canCancelOrder: false, canReceiveOrder: false,
+    canManageSuppliers: false
+  });
+  assert.match(approver, /data-po-transition="approve"/);
+  assert.doesNotMatch(approver, /data-po-transition="order"/);
+  assert.doesNotMatch(approver, /data-po-transition="cancel"/);
+  assert.doesNotMatch(approver, /purchase-order-receive-form/);
+
+  const preparer = renderProcurementView({
+    suppliers: [{ supplierId: "supplier-1", displayName: "Proveedor", status: "active", paymentTermsDays: 0, defaultCurrency: "MXN" }],
+    orders: [], canCreateOrder: true, canSubmitOrder: true, canApproveOrder: false,
+    canIssueOrder: false, canCancelOrder: false, canReceiveOrder: false, canManageSuppliers: false
+  });
+  assert.match(preparer, /id="purchase-order-form"/);
+  assert.doesNotMatch(preparer, /id="supplier-form"/);
+  assert.doesNotMatch(preparer, /data-po-transition="approve"/);
 });
 
 test("logistics shows dispatch controls only for manageable planned routes with stops", () => {

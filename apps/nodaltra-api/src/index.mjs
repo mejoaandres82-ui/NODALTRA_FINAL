@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies } from "./auth.mjs";
+import { AuthError, assertHighRiskAal2, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import economicNetworkApi from "./economic-network.mjs";
@@ -29,6 +29,7 @@ import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCata
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 import securityApi from "./resource-assignments.mjs";
+import { appendSecurityAudit } from "./security-audit.mjs";
 
 const SECURITY_HEADERS = {
   "cache-control": "no-store",
@@ -1110,11 +1111,16 @@ app.post("/api/members/:membershipId/suspend", async context => {
     throw new HttpInputError("INVALID_MEMBERSHIP_ID", "El identificador del miembro no es válido.");
   }
   const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "platform.organization.manage", async (client, authorization) => {
+    assertHighRiskAal2(user, context.env || {});
     try {
       const suspended = await client.query(
         "SELECT public.nodaltra_suspend_member($1,$2,$3,$4) AS \"membershipId\"",
         [authorization.tenantId,authorization.locationId,user.userId,context.req.param("membershipId")]
       );
+      await appendSecurityAudit(client,context,user,authorization,{
+        action:"membership.suspended",resourceType:"membership",resourceId:membershipId,
+        targetMembershipId:membershipId,metadata:{operation:"suspend"}
+      });
       return suspended.rows[0];
     } catch (error) {
       if (error?.code === "P0002") throw new AuthorizationError("MEMBER_NOT_FOUND","El miembro no existe o ya está suspendido.",404);
@@ -1139,12 +1145,13 @@ app.post("/api/members/invitations", async context => {
   const user = await requireUser(context, context.env || {});
   const body = ensureBodyObject(await readJson(context, 8 * 1024));
   const invitation = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "team.manage", async (client, authorization) => {
+    assertHighRiskAal2(user, context.env || {});
     if (body.scopeType && !["tenant","location"].includes(body.scopeType)) throw new HttpInputError("INVALID_INVITATION_SCOPE", "El alcance de invitación no es válido.");
     const scopeType = body.scopeType === "tenant" ? "tenant" : "location";
     if (scopeType === "tenant" && !authorization.permissions.includes("platform.organization.manage")) {
       throw new AuthorizationError("PERMISSION_DENIED", "Solo un administrador de la organización puede invitar a todo el tenant.", 403);
     }
-    return createInvitation(client, {
+    const created = await createInvitation(client, {
       ...authorization,
       userId: user.userId,
       email: body.email,
@@ -1154,6 +1161,11 @@ app.post("/api/members/invitations", async context => {
       appOrigin: context.env?.APP_ORIGIN,
       permissions: authorization.permissions
     });
+    await appendSecurityAudit(client,context,user,authorization,{
+      action:"membership.invitation.created",resourceType:"role",resourceId:body.roleId,
+      metadata:{scopeType}
+    });
+    return created;
   });
   return context.json({ ok: true, invitation }, 201);
 });
@@ -1162,12 +1174,18 @@ app.post("/api/members/invitations/:invitationId/revoke", async context => {
   requireOrigin(context, context.env || {});
   const user = await requireUser(context, context.env || {});
   const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "team.manage", async (client, authorization) => {
-    return revokeInvitation(client, {
+    assertHighRiskAal2(user, context.env || {});
+    const revoked = await revokeInvitation(client, {
       tenantId: authorization.tenantId,
       locationId: authorization.locationId,
       canManageTenant: authorization.permissions.includes("platform.organization.manage"),
       invitationId: context.req.param("invitationId")
     });
+    await appendSecurityAudit(client,context,user,authorization,{
+      action:"membership.invitation.revoked",resourceType:"membership",resourceId:context.req.param("invitationId"),
+      metadata:{operation:"revoke_invitation"}
+    });
+    return revoked;
   });
   return context.json({ ok: true, ...result });
 });
