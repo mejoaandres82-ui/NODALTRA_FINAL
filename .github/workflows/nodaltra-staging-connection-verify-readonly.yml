@@ -1,0 +1,92 @@
+name: NODALTRA staging connection separation check (read-only)
+
+on:
+  push:
+    branches:
+      - ops/staging-connection-verify-readonly-20270102
+    paths:
+      - .github/workflows/nodaltra-staging-connection-verify-readonly.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-staging-connection-verify-readonly
+  cancel-in-progress: false
+
+jobs:
+  verify_connection_configuration:
+    name: Verify Direct migration URL and Session pooler backup URL (no database access)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: staging
+    env:
+      SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+    steps:
+      - name: Set up pinned Node runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Validate connection separation and endpoint types without exposing values
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          const expectedRef = "xsiwxnjrfnnlujgfctsn";
+          const migrationRaw = process.env.SUPABASE_STAGING_MIGRATION_DATABASE_URL || "";
+          const backupRaw = process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL || "";
+
+          if (!migrationRaw || !backupRaw) {
+            throw new Error("One or both staging connection secrets are missing. Values were not printed.");
+          }
+          if (migrationRaw === backupRaw) {
+            throw new Error("BLOCKED: migration and backup secrets are still identical. No database was contacted.");
+          }
+
+          function parse(name, raw) {
+            let uri;
+            try {
+              uri = new URL(raw);
+            } catch {
+              throw new Error(name + " is not a valid PostgreSQL URI. Value was not printed.");
+            }
+            const user = decodeURIComponent(uri.username);
+            const hasPlaceholder = ["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
+            const common = ["postgres:", "postgresql:"].includes(uri.protocol) &&
+              uri.port === "5432" &&
+              uri.pathname === "/postgres" &&
+              Boolean(uri.password) &&
+              !hasPlaceholder;
+            return { uri, user, common };
+          }
+
+          const migration = parse("SUPABASE_STAGING_MIGRATION_DATABASE_URL", migrationRaw);
+          const backup = parse("SUPABASE_STAGING_BACKUP_DATABASE_URL", backupRaw);
+
+          const migrationOk = migration.common &&
+            migration.uri.hostname.toLowerCase() === "db." + expectedRef + ".supabase.co" &&
+            migration.user === "postgres";
+          const backupOk = backup.common &&
+            backup.uri.hostname.toLowerCase().endsWith(".pooler.supabase.com") &&
+            backup.user === "postgres." + expectedRef;
+
+          if (!migrationOk) {
+            throw new Error("Migration URL must be the Direct connection for the nodaltra-staging project. Value was not printed.");
+          }
+          if (!backupOk) {
+            throw new Error("Backup URL must be the Session pooler connection for the nodaltra-staging project. Value was not printed.");
+          }
+
+          await import("node:fs").then(({ appendFileSync }) => {
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              "## Staging connection configuration: PASS\n\n" +
+              "- Migration secret: Direct endpoint, expected project and database.\n" +
+              "- Backup secret: Session pooler endpoint, expected project and database.\n" +
+              "- Secret values: not printed.\n" +
+              "- Connection strings: distinct.\n" +
+              "- Database access or mutation: none.\n" +
+              "- Worker deployment: none.\n");
+          });
+          process.stdout.write("PASS: distinct Direct and Session pooler connection configurations validated. No database was contacted.\n");
+          NODE
