@@ -177,6 +177,32 @@ async function loadTab(){
    const canManageTenant=state.scope?.permissions?.includes("platform.organization.manage");
    const scopeOptions='<option value="location">Solo esta sucursal</option>'+(canManageTenant?'<option value="tenant">Toda la organización</option>':"");
    const roleOptions=roles.map(r=>'<option value="'+esc(r.roleId)+'">'+esc(r.name)+' · '+esc(r.code)+'</option>').join("");
+   const canManageAssignments=state.scope?.permissions?.includes("security.assignments.manage")===true;
+   const safeLoad=async(path,fallback)=>{try{return await api(path);}catch{return fallback;}};
+   const [assignmentData,poResourceData,shipmentResourceData,routeResourceData,caseResourceData]=canManageAssignments?await Promise.all([
+    safeLoad("/api/security/assignments",{assignments:[]}),
+    state.enabledModules.includes("procurement")?safeLoad("/api/economic/purchase-orders",{purchaseOrders:[]}):Promise.resolve({purchaseOrders:[]}),
+    state.enabledModules.includes("logistics_dispatch")?safeLoad("/api/economic/shipments",{shipments:[]}):Promise.resolve({shipments:[]}),
+    state.enabledModules.includes("logistics_dispatch")?safeLoad("/api/economic/routes",{routes:[]}):Promise.resolve({routes:[]}),
+    state.scope?.permissions?.includes("operations.read")?safeLoad("/api/problems/cases?limit=100",{cases:[]}):Promise.resolve({cases:[]})
+   ]):[{assignments:[]},{purchaseOrders:[]},{shipments:[]},{routes:[]},{cases:[]}];
+   const resources=[];
+   for(const item of poResourceData.purchaseOrders||[])resources.push({type:"purchase-order",id:item.purchaseOrderId,label:"OC "+(item.orderNumber||item.purchaseOrderId)});
+   for(const item of shipmentResourceData.shipments||[])resources.push({type:"shipment",id:item.shipmentId,label:"Envío "+(item.trackingNumber||item.shipmentId)});
+   for(const item of routeResourceData.routes||[])resources.push({type:"route",id:item.routeId,label:"Ruta "+(item.routeCode||item.routeId)});
+   for(const item of caseResourceData.cases||[])resources.push({type:"problem-case",id:item.problemCaseId,label:"Caso "+(item.problemCode||"")+" · "+(item.title||item.problemCaseId)});
+   const resourceOptions=resources.map(r=>'<option value="'+esc(r.type+"::"+r.id)+'">'+esc(r.label)+'</option>').join("");
+   const memberOptions=members.filter(m=>m.status==="active").map(m=>'<option value="'+esc(m.membership_id)+'">'+esc(m.display_name||m.email||m.membership_id)+' · '+esc(m.email||"")+'</option>').join("");
+   const resourceLabels=new Map(resources.map(r=>[r.type+"::"+r.id,r.label]));
+   const memberLabels=new Map(members.map(m=>[m.membership_id,m.display_name||m.email||m.membership_id]));
+   const assignmentRows=(assignmentData.assignments||[]).map(a=>{
+    const label=resourceLabels.get(a.resourceType+"::"+a.resourceId)||a.resourceType+" · "+a.resourceId;
+    const member=memberLabels.get(a.membershipId)||a.membershipId;
+    return '<tr><td>'+esc(label)+'</td><td><strong>'+esc(member)+'</strong><small>'+esc(a.workRole)+'</small></td><td>'+(a.expiresAt?date(a.expiresAt):"Sin vencimiento")+'</td><td><button class="text-link danger" data-revoke-assignment="'+esc(a.resourceType+"::"+a.assignmentId)+'">Revocar</button></td></tr>';
+   }).join("");
+   const assignmentPanel=canManageAssignments?
+    '<section class="panel"><header><div><span class="eyebrow">RBAC / REBAC</span><h2>Asignaciones por recurso</h2></div><b>'+(assignmentData.assignments||[]).length+'</b></header><p class="muted">Asigna pedidos, rutas, envíos y expedientes a miembros activos. El colaborador solo podrá leer recursos vinculados a su membresía mientras la asignación siga vigente.</p><form id="resource-assignment-form" class="device-form"><label>Recurso<select name="resourceRef" id="assignment-resource" required>'+(resourceOptions||'<option value="">No hay recursos disponibles en esta sucursal</option>')+'</select></label><label>Colaborador<select name="membershipId" required>'+(memberOptions||'<option value="">No hay miembros activos</option>')+'</select></label><label>Función<select name="workRole" id="assignment-work-role" required><option value="procurement_clerk">Auxiliar de compras</option><option value="observer">Observador</option><option value="driver">Conductor</option><option value="dispatcher">Coordinador de despacho</option><option value="field_advisor">Técnico de campo</option><option value="quality_inspector">Inspector de calidad</option><option value="case_owner">Responsable del expediente</option></select></label><label>Vence (opcional)<input name="expiresAt" type="datetime-local"></label><button class="button primary" type="submit" '+(!resources.length||!memberOptions?"disabled":"")+' >Asignar recurso →</button></form><div class="table-wrap"><table><thead><tr><th>Recurso</th><th>Colaborador / función</th><th>Vigencia</th><th></th></tr></thead><tbody>'+(assignmentRows||'<tr><td colspan="4" class="empty">No hay asignaciones activas.</td></tr>')+'</tbody></table></div></section>':'';
+
    const memberRows=members.map(m=>'<tr><td><strong>'+esc(m.display_name||m.email||m.user_id)+'</strong><small>'+esc(m.email||"")+' · '+esc((m.roles||[]).join(", "))+'</small></td><td><span class="status '+(m.status==="active"?"ready":"cancelled")+'">'+(m.status==="active"?"Activo":"Suspendido")+'</span></td><td>'+(canManageTenant&&m.status==="active"&&m.user_id!==state.user.userId?'<button class="text-link danger" data-suspend-member="'+esc(m.membership_id)+'">Suspender</button>':"")+'</td></tr>').join("");
    const now=Date.now();
    const inviteRows=invitations.map(i=>{
@@ -189,7 +215,8 @@ async function loadTab(){
    page.innerHTML=heading("ACCESO Y COLABORACIÓN","Equipo","Invita usuarios con permisos limitados y alcance definido.")+
     '<section class="columns"><div class="panel"><header><div><span class="eyebrow">NUEVA INVITACIÓN</span><h2>Agregar colaborador</h2></div></header><form id="invitation-form" class="device-form"><label>Correo electrónico<input name="email" type="email" maxlength="254" placeholder="persona@negocio.com" required></label><label>Rol<select name="roleId" required>'+(roleOptions||'<option value="">No hay roles configurados</option>')+'</select></label><label>Alcance<select name="scopeType">'+scopeOptions+'</select></label><button class="button primary" type="submit" '+(!roles.length?"disabled":"")+' >Crear invitación →</button><p class="muted">La invitación dura 7 días, solo puede usarse una vez y exige iniciar sesión con el correo invitado confirmado.</p></form></div><div class="panel"><header><div><span class="eyebrow">COMPARTIR ENLACE</span><h2>Invitación generada</h2></div></header><div class="device-form">'+(state.inviteUrl?'<label>Enlace de un solo uso<input id="invite-url" readonly value="'+esc(state.inviteUrl)+'"></label><button class="button secondary" data-action="copy-invitation" type="button">Copiar enlace</button>':'<p class="empty">Todavía no has generado una invitación.</p>')+'</div></div></section>'+
     '<section class="panel"><header><div><span class="eyebrow">PERSONAL CON ACCESO</span><h2>Miembros</h2></div><b>'+members.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Cuenta / Roles</th><th>Estado</th><th></th></tr></thead><tbody>'+(memberRows||'<tr><td colspan="3" class="empty">Todavía no hay miembros.</td></tr>')+'</tbody></table></div><p class="muted">Suspender bloquea el acceso a toda la organización. Solo el propietario puede hacerlo; el último propietario activo está protegido.</p></section>'+
-    '<section class="panel"><header><div><span class="eyebrow">CONTROL DE ACCESO</span><h2>Invitaciones</h2></div><b>'+invitations.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Persona / Rol</th><th>Alcance</th><th>Estado</th><th>Vence</th><th></th></tr></thead><tbody>'+(inviteRows||'<tr><td colspan="5" class="empty">No hay invitaciones.</td></tr>')+'</tbody></table></div></section>';
+    '<section class="panel"><header><div><span class="eyebrow">CONTROL DE ACCESO</span><h2>Invitaciones</h2></div><b>'+invitations.length+'</b></header><div class="table-wrap"><table><thead><tr><th>Persona / Rol</th><th>Alcance</th><th>Estado</th><th>Vence</th><th></th></tr></thead><tbody>'+(inviteRows||'<tr><td colspan="5" class="empty">No hay invitaciones.</td></tr>')+'</tbody></table></div></section>'+assignmentPanel;
+   if(canManageAssignments&&resources.length)$("#assignment-resource")?.dispatchEvent(new Event("change",{bubbles:true}));
   }else if(state.tab==="organization"){
    const data=await api("/api/platform/business-model-profile");
    state.businessModels=data.models||[];
@@ -543,6 +570,18 @@ root.addEventListener("submit",async event=>{
   try{await api("/api/catalog/items",{method:"POST",body:JSON.stringify({name:values.name,priceMinor:Math.round(price*100),currency:values.currency,status:values.status})});toast("Producto guardado.");await loadTab();}
   catch(e){toast(e.message,true);}
  }
+ if(event.target.id==="resource-assignment-form"){
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target).entries());
+  const [resourceType,resourceId]=String(values.resourceRef||"").split("::");
+  if(!resourceType||!resourceId){toast("Selecciona un recurso válido.",true);return;}
+  const body={resourceType,resourceId,membershipId:values.membershipId,workRole:values.workRole,expiresAt:values.expiresAt?new Date(values.expiresAt).toISOString():null};
+  try{
+   await api("/api/security/assignments",{method:"POST",body:JSON.stringify(body)});
+   toast("Asignación creada y registrada en auditoría.");await loadTab();
+  }catch(error){toast(error.message,true);}
+  return;
+ }
  if(event.target.id==="invitation-form"){
   event.preventDefault();const body=Object.fromEntries(new FormData(event.target).entries());
   try{
@@ -707,6 +746,16 @@ root.addEventListener("submit",async event=>{
 
 root.addEventListener("click",async event=>{
 
+ const assignmentRevoke=event.target.closest("[data-revoke-assignment]");
+ if(assignmentRevoke){
+  if(!confirm("¿Revocar el acceso asignado a este recurso? La persona perderá acceso en su siguiente solicitud."))return;
+  const [resourceType,assignmentId]=assignmentRevoke.dataset.revokeAssignment.split("::");
+  try{await api("/api/security/assignments/"+encodeURIComponent(resourceType)+"/"+encodeURIComponent(assignmentId),{method:"DELETE"});toast("Asignación revocada y registrada en auditoría.");await loadTab();}
+  catch(error){toast(error.message,true);}
+  return;
+ }
+ const problemCaseOpen=event.target.closest("[data-problem-case-open]");
+ if(problemCaseOpen){state.selectedProblemCaseId=problemCaseOpen.dataset.problemCaseOpen;await loadTab();return;}
  const poOpen=event.target.closest("[data-po-open]");
  if(poOpen){state.selectedPurchaseOrderId=poOpen.dataset.poOpen;await loadTab();return;}
  const poTransition=event.target.closest("[data-po-transition]");
@@ -955,6 +1004,18 @@ document.addEventListener("keydown",event=>{
  }
 });
 root.addEventListener("change",async event=>{
+ if(event.target.id==="assignment-resource"){
+  const type=String(event.target.value||"").split("::")[0];
+  const roles={
+   "purchase-order":[["procurement_clerk","Auxiliar de compras"],["observer","Observador"]],
+   "shipment":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
+   "route":[["driver","Conductor"],["dispatcher","Coordinador de despacho"],["observer","Observador"]],
+   "problem-case":[["field_advisor","Técnico de campo"],["quality_inspector","Inspector de calidad"],["case_owner","Responsable del expediente"]]
+  }[type]||[];
+  const select=$("#assignment-work-role");
+  if(select)select.innerHTML=roles.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join("");
+  return;
+ }
  if(event.target.id==="agro-municipality"){
   state.municipalityCode=event.target.value||"";
   await loadTab();
