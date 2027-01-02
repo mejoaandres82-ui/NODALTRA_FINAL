@@ -102,8 +102,8 @@ test("rejects malformed state codes before querying", async () => {
 test("authenticated Agro workspace exposes official economic intelligence as a permission-gated tab", async () => {
   const clientPath = fileURLToPath(new URL("../src/client.mjs", import.meta.url));
   const client = await readFile(clientPath, "utf8");
-  assert.match(client, /operations\.read[\s\S]{0,180}\["agro-market","◇","Inteligencia económica"\]/);
-  assert.match(client, /tabs\.push\(\["agro-market","Mercado"\]\)/);
+  assert.match(client, /operations\.read[\s\S]{0,220}\["agro-market","◇","Mercado"\]/);
+  assert.doesNotMatch(client, /tabs\.push\(\["agro-market"/);
   assert.match(client, /api\("\/api\/agro\/economic-intelligence\?/);
   assert.match(client, /renderAgroEconomicPage\(data\)/);
   assert.match(client, /data-economic-row/);
