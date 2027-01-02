@@ -65,6 +65,7 @@ jobs:
 
   ingest:
     name: Import official SIAP municipal livestock closure
+    environment: staging
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-24.04
