@@ -81,7 +81,7 @@ function StepNode({data,selected}){
       <small>{data.who}</small>
       <strong>{data.title}</strong>
       <span>{data.short}</span>
-      <span className="atlas-node__status">{data.statusLabel||"Consultando…"}{data.label?" · "+data.label:""}</span>
+      <span className="atlas-node__status">{data.stateLabel||"Consultando…"}{data.label?" · "+data.label:""}</span>
     </div>
     <Handle type="source" position={Position.Right} isConnectable={false}/>
   </div>;
