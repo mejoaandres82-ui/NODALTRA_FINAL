@@ -116,7 +116,7 @@ export function mfaRequiredForHighRisk(env) {
 api.get("/status", async context => {
   try {
     const { env, token, verified } = await identity(context);
-    const factors = normalizeFactors(await mfaProviderRequest(env, token, "/factors"));
+    const factors = normalizeMfaFactors(await mfaProviderRequest(env, token, "/factors"));
     const totp = factors.filter(factor => factor.factorType === "totp");
     return context.json({
       assuranceLevel: verified.assuranceLevel || "aal1",
@@ -196,7 +196,7 @@ api.post("/:factorId/verify", async context => {
     if (!session) throw new MfaError("MFA_SESSION_MISSING", "El proveedor confirmó el factor pero no devolvió una sesión de nivel AAL2.", 502);
     const elevated = await verifyAccessToken(session.access_token, env);
     if (elevated.assuranceLevel !== "aal2") throw new MfaError("MFA_AAL2_NOT_CONFIRMED", "El proveedor no elevó la sesión a AAL2.", 502);
-    setMfaSessionCookies(context, session, env);
+    setMfaSessionCookies(context, session, elevated);
     return context.json({ ok: true, assuranceLevel: elevated.assuranceLevel, factorId });
   } catch (error) {
     return context.json({ error: error.code || "MFA_VERIFY_FAILED", message: error.message || "No se pudo verificar el segundo factor." }, error.status || 400);
