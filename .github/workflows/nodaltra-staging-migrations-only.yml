@@ -291,7 +291,7 @@ jobs:
             if (sniimColumns.rows[0].total !== 5) throw new Error("SNIIM reviewed-quote columns are incomplete.");
             const sources = await pool.query(
               "SELECT count(*)::integer AS total FROM public.nodaltra_agro_ref_sources WHERE source_code = ANY($1::text[])",
-              [["SNIIM_REVIEWED_CAPTURE","INEGI_BIE_API","SIAP_AGRICOLA_MUNI","INEGI_DENUE_PUBLIC"]]
+              [["SNIIM_REVIEWED_CAPTURE","INEGI_BIE_API","SIAP_AGRICOLA_MUNI","INEGI_DENUE_API"]]
             );
             if (sources.rows[0].total !== 4) throw new Error("One or more official agro source registrations are missing.");
             const policies = await pool.query(
