@@ -2,7 +2,7 @@
  * Immutable, versioned default role templates for newly bootstrapped tenants.
  * Assigned-read roles receive access only to records linked to their membership.
  */
-export const ROLE_TEMPLATE_VERSION = 3;
+export const ROLE_TEMPLATE_VERSION = 4;
 
 const OWNER_PERMISSIONS = Object.freeze([
   "operations.read", "operations.manage", "team.manage", "platform.organization.manage",
@@ -32,6 +32,8 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "operator", name: "Operador", permissions: Object.freeze(["operations.read", "operations.manage"]) }),
   Object.freeze({ code: "viewer", name: "Solo lectura", permissions: Object.freeze(["operations.read"]) }),
   Object.freeze({ code: "procurement_clerk", name: "Auxiliar de compras", permissions: Object.freeze(["procurement.assigned.read"]) }),
+  Object.freeze({ code: "procurement_preparer", name: "Capturista de compras", permissions: Object.freeze(["procurement.read", "procurement.order.create", "procurement.order.submit"]) }),
+  Object.freeze({ code: "procurement_approver", name: "Aprobador de compras", permissions: Object.freeze(["procurement.assigned.read", "procurement.order.approve"]) }),
   Object.freeze({ code: "logistics_dispatcher", name: "Coordinador de logística", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "carrier_driver", name: "Conductor", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
