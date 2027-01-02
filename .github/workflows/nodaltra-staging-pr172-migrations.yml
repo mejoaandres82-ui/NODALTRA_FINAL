@@ -1,0 +1,461 @@
+name: NODALTRA staging migration gate for PR 172
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_pr:
+        description: "Only PR 172 is permitted by this workflow."
+        required: true
+        type: number
+        default: 172
+      expected_head_sha:
+        description: "Exact reviewed PR head SHA (40 hexadecimal characters)."
+        required: true
+        type: string
+        default: "7fe09171d21060186bef5acbe6fdc0ec3ac0e127"
+      confirm_staging_migrations:
+        description: "Explicitly authorize the gated migration run against nodaltra-staging only. No Worker deployment."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+concurrency:
+  group: nodaltra-staging-pr172-migrations
+  cancel-in-progress: false
+
+jobs:
+  no_op:
+    name: No-op unless dispatched from main with explicit staging confirmation
+    if: github.ref != 'refs/heads/main' || inputs.confirm_staging_migrations != true
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm that no database action was requested
+        run: |
+          echo "::notice::No staging database action was executed."
+          echo "Run this workflow from main, enter PR 172 and its exact head SHA, and set confirm_staging_migrations=true."
+
+  resolve_candidate:
+    name: Pin PR 172 to one reviewed commit and verify checks
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      head_sha: ${{ steps.validate.outputs.head_sha }}
+    steps:
+      - name: Validate the exact open PR and successful commit checks
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_PR: ${{ inputs.target_pr }}
+          EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$TARGET_PR" != "172" ]]; then
+            echo "::error::This workflow is restricted to PR 172."
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected_head_sha must be one full 40-character commit SHA."
+            exit 1
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/172" > "$RUNNER_TEMP/nodaltra-pr.json"
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_HEAD_SHA}/check-runs?per_page=100" > "$RUNNER_TEMP/nodaltra-check-runs.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from "node:fs";
+          const expectedRepo = "mejoaandres82-ui/NODALTRA_FINAL";
+          const expectedBranch = "feat/agro-cost-netback-v2-20270101";
+          const expectedSha = process.env.EXPECTED_HEAD_SHA;
+          const pr = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/nodaltra-pr.json", "utf8"));
+          const checks = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/nodaltra-check-runs.json", "utf8"));
+          const failures = [];
+          if (process.env.GITHUB_REPOSITORY !== expectedRepo) failures.push("unexpected repository");
+          if (pr.number !== 172) failures.push("unexpected pull request number");
+          if (pr.state !== "open" || pr.merged !== false) failures.push("PR 172 is not open and unmerged");
+          if (pr.base?.ref !== "main" || pr.base?.repo?.full_name !== expectedRepo) failures.push("PR base is not this repository's main branch");
+          if (pr.head?.ref !== expectedBranch || pr.head?.repo?.full_name !== expectedRepo) failures.push("PR head branch or repository changed");
+          if (pr.head?.sha !== expectedSha) failures.push("PR head SHA does not match expected_head_sha");
+          if (!Array.isArray(checks.check_runs) || checks.total_count < 1) failures.push("no commit checks were returned");
+          if (Array.isArray(checks.check_runs) && checks.total_count !== checks.check_runs.length) failures.push("more than 100 checks exist; pagination is required");
+          const unacceptable = (checks.check_runs || []).filter(run =>
+            run.status !== "completed" || !["success", "neutral", "skipped"].includes(run.conclusion)
+          );
+          if (unacceptable.length) {
+            failures.push("checks are pending or unsuccessful: " + unacceptable.map(run => run.name + "=" + run.conclusion).join(", "));
+          }
+          if (failures.length) {
+            throw new Error("Staging gate blocked: " + failures.join("; "));
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, "head_sha=" + pr.head.sha + "\n", { encoding: "utf8" });
+          process.stdout.write(JSON.stringify({
+            permitted: true,
+            pullRequest: pr.number,
+            branch: pr.head.ref,
+            headSha: pr.head.sha,
+            completedChecks: checks.check_runs.length,
+            conclusions: [...new Set(checks.check_runs.map(run => run.conclusion))]
+          }, null, 2) + "\n");
+          NODE
+
+  test_candidate:
+    name: Re-run code and PostgreSQL 17 tests on the pinned PR SHA
+    needs: resolve_candidate
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: nodaltra_ci_password
+          POSTGRES_DB: nodaltra_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nodaltra_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
+    steps:
+      - name: Check out the exact validated PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve_candidate.outputs.head_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up the pinned Node runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Install and test the PostgreSQL command ledger
+        run: |
+          npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+          npm --prefix packages/nodaltra-postgres-command-ledger run check
+      - name: Install and test the edge API
+        run: |
+          npm --prefix apps/nodaltra-api install --no-audit --no-fund
+          npm --prefix apps/nodaltra-api run test
+          npm --prefix apps/nodaltra-api run build
+          npm --prefix apps/nodaltra-api run check:budget
+
+  migrate_staging:
+    name: Encrypted backup, preflight, migrations 061-063 and postflight (no Worker deploy)
+    needs:
+      - resolve_candidate
+      - test_candidate
+    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    environment: staging
+    env:
+      SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+      NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+      NODALTRA_APP_DB_ROLE: nodaltra_app
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the exact validated PR commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve_candidate.outputs.head_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up the pinned Node runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Validate independent staging credentials and pin the target project
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          const expectedRef = "xsiwxnjrfnnlujgfctsn";
+          const migrationRaw = process.env.SUPABASE_STAGING_MIGRATION_DATABASE_URL || "";
+          const backupRaw = process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL || "";
+          const recipient = process.env.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT || "";
+          if (!migrationRaw || !backupRaw || !recipient) {
+            throw new Error("Missing one or more staging-only connection or backup settings. Secret values are not printed.");
+          }
+          if (migrationRaw === backupRaw) throw new Error("Migration and backup connections must be separate.");
+          for (const [name, raw] of [
+            ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", migrationRaw],
+            ["SUPABASE_STAGING_BACKUP_DATABASE_URL", backupRaw]
+          ]) {
+            let uri;
+            try { uri = new URL(raw); } catch { throw new Error(name + " is not a valid PostgreSQL URI."); }
+            const host = uri.hostname.toLowerCase();
+            const direct = host === "db." + expectedRef + ".supabase.co";
+            const pooler = host.endsWith(".pooler.supabase.com");
+            const user = decodeURIComponent(uri.username);
+            const validUser = direct ? user === "postgres" : pooler && user === "postgres." + expectedRef;
+            const valid = ["postgres:", "postgresql:"].includes(uri.protocol) &&
+              (direct || pooler) && validUser && uri.port === "5432" &&
+              uri.pathname === "/postgres" && Boolean(uri.password) &&
+              !["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
+            if (!valid) throw new Error(name + " must address nodaltra-staging (" + expectedRef + "), database postgres, port 5432, using the expected direct or pooler identity. Its value was not printed.");
+          }
+          NODE
+      - name: Verify the pinned Supabase root CA
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ca_file="$GITHUB_WORKSPACE/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
+          expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
+          actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$actual_fingerprint" != "$expected_fingerprint" ]]; then
+            echo "::error::Supabase root CA fingerprint mismatch. Database access is blocked."
+            exit 1
+          fi
+          openssl x509 -in "$ca_file" -noout -checkend 86400 >/dev/null
+          openssl x509 -in "$ca_file" -noout -serial | grep -Fq "6CBC4CA1DEB63F692D0A2024C67289C2D13D54F6"
+      - name: Configure verified TLS for migration and backup connections
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const migration = new URL(process.env.SUPABASE_STAGING_MIGRATION_DATABASE_URL);
+          const backup = new URL(process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL);
+          backup.searchParams.set("sslmode", "verify-full");
+          backup.searchParams.set("sslrootcert", caFile);
+          for (const value of [migration.toString(), backup.toString()]) process.stdout.write("::add-mask::" + value + "\n");
+          const lines = [
+            "NODALTRA_MIGRATION_DATABASE_URL=" + migration.toString(),
+            "NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH=" + caFile,
+            "SUPABASE_STAGING_BACKUP_DATABASE_URL=" + backup.toString()
+          ];
+          appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
+          NODE
+      - name: Install PostgreSQL 17 client and pinned age v1.4.0
+        run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
+      - name: Install pinned migration dependencies
+        run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+      - name: Run live read-only staging preflight
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Create and verify the encrypted pre-migration staging backup
+        id: backup
+        env:
+          NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-pr172-backup
+        run: bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+      - name: Re-validate PR 172 remains open at the exact tested SHA before mutation
+        env:
+          EXPECTED_HEAD_SHA: ${{ needs.resolve_candidate.outputs.head_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/172" > "$RUNNER_TEMP/nodaltra-pr-before-migration.json"
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const pr = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/nodaltra-pr-before-migration.json", "utf8"));
+          const expectedRepo = "mejoaandres82-ui/NODALTRA_FINAL";
+          if (pr.number !== 172 || pr.state !== "open" || pr.merged !== false ||
+              pr.base?.ref !== "main" || pr.base?.repo?.full_name !== expectedRepo ||
+              pr.head?.ref !== "feat/agro-cost-netback-v2-20270101" ||
+              pr.head?.repo?.full_name !== expectedRepo ||
+              pr.head?.sha !== process.env.EXPECTED_HEAD_SHA) {
+            throw new Error("PR 172 changed after tests or is no longer open. No migration command was started.");
+          }
+          process.stdout.write("PR identity and exact SHA revalidated immediately before migration.\n");
+          NODE
+      - name: Apply the reviewed, checksum-reconciled migration chain to staging only
+        env:
+          NODALTRA_APP_DB_ROLE: nodaltra_app
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
+      - name: Require a clean read-only post-migration preflight
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
+      - name: Verify migrations 061-063, pinned functions, outbox index, RLS and Agro roles
+        run: |
+          node --input-type=module <<'NODE'
+          import { createPostgresPool } from "./packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
+          const expectedMigrations = [
+            "061_pin_internal_trigger_function_search_path.sql",
+            "062_remove_duplicate_outbox_pending_index.sql",
+            "063_agro_cost_inventory_role_permissions.sql"
+          ];
+          const protectedTables = [
+            "nodaltra_agro_cost_entries",
+            "nodaltra_agro_cost_reviews",
+            "nodaltra_agro_cost_entries_v2",
+            "nodaltra_agro_cost_allocations_v2",
+            "nodaltra_agro_cost_coverage_attestations",
+            "nodaltra_agro_input_items",
+            "nodaltra_agro_input_lots",
+            "nodaltra_agro_input_movements",
+            "nodaltra_agro_input_lot_status_events"
+          ];
+          const pool = await createPostgresPool({
+            connectionString: process.env.NODALTRA_MIGRATION_DATABASE_URL,
+            sslRootCertPath: process.env.NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH,
+            max: 1
+          });
+          try {
+            const ledger = await pool.query(
+              "SELECT version, checksum FROM public.nodaltra_schema_migrations WHERE version = ANY($1::text[])",
+              [expectedMigrations]
+            );
+            const recorded = new Map(ledger.rows.map(row => [row.version, row.checksum]));
+            const missingMigrations = expectedMigrations.filter(version =>
+              !recorded.has(version) || !/^[a-f0-9]{64}$/i.test(String(recorded.get(version)).trim())
+            );
+            if (missingMigrations.length) throw new Error("Migration ledger incomplete or invalid: " + missingMigrations.join(", "));
+
+            const rls = await pool.query(
+              "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, " +
+              "(SELECT count(*)::integer FROM pg_policies p WHERE p.schemaname='public' AND p.tablename=c.relname) AS policies " +
+              "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace " +
+              "WHERE n.nspname='public' AND c.relname = ANY($1::text[]) AND c.relkind IN ('r','p')",
+              [protectedTables]
+            );
+            const observedTables = new Map(rls.rows.map(row => [row.relname, row]));
+            const missingTables = protectedTables.filter(name => !observedTables.has(name));
+            const unsafeTables = rls.rows.filter(row =>
+              !row.relrowsecurity || !row.relforcerowsecurity || row.policies < 1
+            );
+            if (missingTables.length || unsafeTables.length) {
+              throw new Error("Agro RLS/FORCE RLS verification failed. Missing: " +
+                missingTables.join(", ") + "; unsafe: " + unsafeTables.map(row => row.relname).join(", "));
+            }
+
+            const functions = await pool.query(
+              "SELECT p.proname,p.prosecdef,p.proconfig," +
+              "count(t.oid) FILTER (WHERE NOT t.tgisinternal)::integer AS trigger_count " +
+              "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace " +
+              "LEFT JOIN pg_trigger t ON t.tgfoid=p.oid " +
+              "WHERE n.nspname='public' AND p.proname=ANY($1::text[]) " +
+              "GROUP BY p.oid,p.proname,p.prosecdef,p.proconfig ORDER BY p.proname",
+              [[
+                "nodaltra_agro_cost_entry_identity_guard",
+                "nodaltra_agro_cost_review_identity_guard",
+                "nodaltra_agro_cost_reject_mutation",
+                "nodaltra_reject_business_model_revision_mutation"
+              ]]
+            );
+            const expectedTriggerCounts = {
+              nodaltra_agro_cost_entry_identity_guard: 1,
+              nodaltra_agro_cost_review_identity_guard: 1,
+              nodaltra_agro_cost_reject_mutation: 2,
+              nodaltra_reject_business_model_revision_mutation: 1
+            };
+            const unsafeFunctions = functions.rows.filter(row =>
+              row.prosecdef || !Array.isArray(row.proconfig) ||
+              !row.proconfig.includes('search_path=""') ||
+              row.trigger_count !== expectedTriggerCounts[row.proname]
+            );
+            if (functions.rowCount !== 4 || unsafeFunctions.length) {
+              throw new Error("Internal trigger function search_path check failed: " +
+                unsafeFunctions.map(row => row.proname).join(", "));
+            }
+
+            const outbox = await pool.query(
+              "SELECT " +
+              "to_regclass('public.nodaltra_outbox_pending') IS NULL AS duplicate_absent, " +
+              "to_regclass('public.nodaltra_outbox_claimable') IS NOT NULL AS canonical_present, " +
+              "(SELECT count(*)::integer FROM pg_index i " +
+              "WHERE i.indrelid='public.nodaltra_outbox'::regclass " +
+              "AND pg_get_indexdef(i.indexrelid) LIKE " +
+              "'%USING btree (available_at, created_at) WHERE (published_at IS NULL)') AS equivalent_indexes"
+            );
+            const outboxState = outbox.rows[0];
+            if (!outboxState.duplicate_absent || !outboxState.canonical_present || outboxState.equivalent_indexes !== 1) {
+              throw new Error("The duplicate outbox index migration was not verified.");
+            }
+
+            const constraint = await pool.query(
+              "SELECT pg_get_constraintdef(c.oid) AS definition " +
+              "FROM pg_constraint c " +
+              "WHERE c.conrelid='public.nodaltra_purchase_order_assignments'::regclass " +
+              "AND c.conname='nodaltra_purchase_order_assignments_work_role_check'"
+            );
+            if (constraint.rowCount !== 1 || !constraint.rows[0].definition.includes("agro_input_storekeeper")) {
+              throw new Error("Purchase-order assignment constraint does not include agro_input_storekeeper.");
+            }
+
+            const obsoleteTemplates = await pool.query(
+              "SELECT count(*)::integer AS total FROM public.nodaltra_roles " +
+              "WHERE is_system=true AND template_version < 8"
+            );
+            if (obsoleteTemplates.rows[0].total !== 0) {
+              throw new Error("One or more system role templates are below version 8.");
+            }
+
+            const missingTenantRoles = await pool.query(
+              "SELECT count(*)::integer AS total FROM public.nodaltra_tenants t " +
+              "CROSS JOIN (VALUES ('agro_cost_recorder'),('agro_input_storekeeper'),('agro_input_controller')) required(code) " +
+              "WHERE NOT EXISTS (SELECT 1 FROM public.nodaltra_roles r " +
+              "WHERE r.tenant_id=t.tenant_id AND r.code=required.code AND r.is_system=true)"
+            );
+            if (missingTenantRoles.rows[0].total !== 0) {
+              throw new Error("One or more tenants are missing an Agro least-privilege role.");
+            }
+
+            const missingOwnerManagerPermissions = await pool.query(
+              "SELECT count(*)::integer AS total FROM public.nodaltra_roles r " +
+              "CROSS JOIN (VALUES " +
+              "('agro.cost.read'),('agro.cost.capture'),('agro.cost.allocate'),('agro.cost.reverse')," +
+              "('agro.cost.coverage.attest'),('agro.economics.read'),('agro.inventory.read')," +
+              "('agro.inventory.item.manage'),('agro.inventory.receive'),('agro.inventory.issue')," +
+              "('agro.inventory.adjust'),('agro.inventory.quarantine')) required(permission_code) " +
+              "LEFT JOIN public.nodaltra_role_permissions p " +
+              "ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id AND p.permission_code=required.permission_code " +
+              "WHERE r.is_system=true AND r.code IN ('owner','manager') AND p.role_id IS NULL"
+            );
+            if (missingOwnerManagerPermissions.rows[0].total !== 0) {
+              throw new Error("Owner/manager Agro permissions are incomplete.");
+            }
+
+            const missingSpecializedPermissions = await pool.query(
+              "SELECT count(*)::integer AS total FROM public.nodaltra_roles r " +
+              "JOIN (VALUES " +
+              "('agro_cost_recorder','agro.cost.read'),('agro_cost_recorder','agro.cost.capture')," +
+              "('agro_input_storekeeper','agro.inventory.read'),('agro_input_storekeeper','procurement.assigned.read')," +
+              "('agro_input_storekeeper','agro.inventory.receive'),('agro_input_storekeeper','agro.inventory.issue')," +
+              "('agro_input_controller','agro.inventory.read'),('agro_input_controller','agro.inventory.item.manage')," +
+              "('agro_input_controller','agro.inventory.adjust'),('agro_input_controller','agro.inventory.quarantine')" +
+              ") required(role_code,permission_code) ON required.role_code=r.code " +
+              "LEFT JOIN public.nodaltra_role_permissions p " +
+              "ON p.tenant_id=r.tenant_id AND p.role_id=r.role_id AND p.permission_code=required.permission_code " +
+              "WHERE r.is_system=true AND p.role_id IS NULL"
+            );
+            if (missingSpecializedPermissions.rows[0].total !== 0) {
+              throw new Error("Agro role least-privilege permissions are incomplete.");
+            }
+
+            process.stdout.write(JSON.stringify({
+              verified: true,
+              project: "xsiwxnjrfnnlujgfctsn",
+              migrations: recorded.size,
+              agroRlsForceTables: rls.rows.length,
+              internalTriggerFunctions: functions.rowCount,
+              outboxDuplicateIndexRemoved: outboxState.duplicate_absent,
+              storekeeperAssignmentConstraint: true,
+              systemRoleTemplatesVersion8: true,
+              tenantRoleGaps: missingTenantRoles.rows[0].total,
+              ownerManagerPermissionGaps: missingOwnerManagerPermissions.rows[0].total,
+              specializedRolePermissionGaps: missingSpecializedPermissions.rows[0].total
+            }, null, 2) + "\n");
+          } finally {
+            await pool.end();
+          }
+          NODE
+      - name: Upload the encrypted pre-migration staging backup and manifest
+        if: always() && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nodaltra-staging-pr172-pre-migration-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nodaltra-staging-pr172-backup/*.dump.age
+            ${{ runner.temp }}/nodaltra-staging-pr172-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+# This workflow deliberately has no Cloudflare deployment, Hyperdrive write,
+# production credential, or production job. The Worker release is a separate gate.
