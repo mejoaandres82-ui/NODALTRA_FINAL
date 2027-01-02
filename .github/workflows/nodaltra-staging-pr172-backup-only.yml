@@ -24,7 +24,7 @@ jobs:
       - name: Check out the exact reviewed PR 172 commit
         uses: actions/checkout@v4
         with:
-          ref: 7fe09171d21060186bef5acbe6fdc0ec3ac0e127
+          ref: 9ac9c3dc6ac99d63747f4e35e0e9e56b2dfe4a0d
           persist-credentials: false
           fetch-depth: 1
       - name: Set up pinned Node runtime
