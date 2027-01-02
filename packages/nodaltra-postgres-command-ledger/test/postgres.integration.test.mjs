@@ -116,9 +116,9 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
 
     const fieldRls=await admin.query(
       "SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)",
-      [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_operating_system_baselines','nodaltra_operational_monitoring_observations','nodaltra_operating_outcome_assessments']]
+      [['nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events','nodaltra_operating_system_baselines','nodaltra_operational_monitoring_observations','nodaltra_operating_outcome_assessments','nodaltra_agent_authorization_grants','nodaltra_agent_tool_call_reservations']]
     );
-    assert.equal(fieldRls.rowCount,7,'Acompana, producer evidence and operating-system monitoring tables exist');
+    assert.equal(fieldRls.rowCount,9,'Acompana, producer evidence, OS monitoring and agent-governance tables exist');
     for(const row of fieldRls.rows){
       assert.equal(row.relrowsecurity,true,row.relname+' RLS enabled');
       assert.equal(row.relforcerowsecurity,true,row.relname+' FORCE RLS enabled');
@@ -189,6 +189,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     });
     const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
+    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
+    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
     await admin.query("INSERT INTO nodaltra_tenants(tenant_id,name) VALUES ('tenant-a','Tenant A'),('tenant-b','Tenant B'),('tenant-c','Tenant C')");
     const modelProfile = { schemaVersion:1, industryCode:"producer_manufacturer", organizationStructure:"single_location", enabledModules:["identity_access","catalog_basic"], settings:{ currencyCode:"MXN", timeZone:"America/Mexico_City", channels:["wholesale"], inventoryMode:"none" } };
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
@@ -336,24 +340,41 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(unclassifiedProfile.rowCount,0,'profile migration must not silently classify an existing tenant');
     const unclassifiedHistory = await admin.query("SELECT revision FROM nodaltra_business_model_profile_revisions WHERE tenant_id='tenant-b'");
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
-    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
-    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read')");
+    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','manager','Manager',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
+
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.manage')," +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.monitoring.read')," +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.monitoring.write')," +
-      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.outcome.review')"
+      "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.outcome.review')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','agent.grant.read')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','agent.grant.manage')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','agent.grant.approve')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','agent.grant.revoke')," +
+      "('tenant-a','33333333-3333-4333-8333-333333333333','agent.grant.execute')"
+    );
+    await admin.query(
+      "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.read')," +
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.approve')," +
+      "('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','agent.grant.execute')"
     );
     const governanceBaseline = {
       schemaVersion:1,baselineId:"qro_producer_baseline",version:1,tenantId:"tenant-a",locationId:"location-a",
       ownerActorId:userA,status:"owner_review_pending",jurisdiction:{countryCode:"MX",stateCode:"MX-QUE",municipalityCode:"MX-QUE-014"},
       businessProfile:{industryCode:"agriculture",organizationType:"producer",activityCodes:["crop_production"]},
-      systems:[],pathways:[],monitoringPolicy:{},
+      systems:[{systemId:"farm_erp",accessMode:"read_only",dataClasses:["inventory_availability"]}],
+      pathways:[{pathwayId:"inventory_to_sale",systemRefs:["farm_erp"],dataClasses:["inventory_availability"]}],
+      monitoringPolicy:{},
       monitoringConsent:{status:"not_granted",grantedByActorId:null,grantedAt:null,purposeCodes:["operational_monitoring"],revokedAt:null,revocationReason:null},
-      dataPolicy:{},createdAt:"2026-12-30T12:00:00Z",approvedAt:null,approvedByActorId:null
+      dataPolicy:{permittedDataClasses:["inventory_availability"],permittedPurposes:["operational_monitoring"]},
+      createdAt:"2026-12-30T12:00:00Z",approvedAt:null,approvedByActorId:null
     };
     const approvedGovernanceBaseline = {
       ...governanceBaseline,
@@ -474,10 +495,201 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       error => error.code==='55000'
     );
 
-        const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
-    const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
-    const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
-    const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
+    const agentGrantPending = {
+      schemaVersion:1,grantId:"inventory_availability_read",version:1,tenantId:"tenant-a",
+      baselineId:"qro_producer_baseline",baselineVersion:2,
+      agentId:"inventory_availability",serviceId:"agro_inventory_monitoring",serviceVersion:1,
+      status:"pending",issuedByActorId:userA,approvedByActorId:null,approvedAt:null,
+      validFrom:"2026-12-30T12:30:00Z",expiresAt:"2027-01-30T12:30:00Z",
+      scope:{systemIds:["farm_erp"],pathwayIds:["inventory_to_sale"],resourceTypes:["lot_inventory_summary"],dataClasses:["inventory_availability"]},
+      purposeCodes:["operational_monitoring"],toolCodes:["get_agro_lot_decision_context"],
+      allowedActionLevels:["L1"],
+      actionGrants:[{actionCode:"inventory_read",toolCode:"get_agro_lot_decision_context",actionLevel:"L1",purposeCode:"operational_monitoring",resourceTypes:["lot_inventory_summary"]}],
+      requiredHumanRoles:[],
+      limits:{maxToolCallsPerRun:2,maxCallsPerHour:10,maxRecordsPerRead:10,maxResultBytes:4096},
+      sharingPolicy:{crossTenantAccess:false,externalDisclosure:false,modelTraining:false},
+      revokedAt:null,revocationReason:null
+    };
+    const agentActiveGrant = {
+      ...agentGrantPending,version:2,status:"active",approvedByActorId:reviewerId,
+      approvedAt:"2026-12-30T12:40:00Z"
+    };
+    const agentRevokedGrant = {
+      ...agentActiveGrant,version:3,status:"revoked",
+      revokedAt:"2026-12-30T13:00:00Z",revocationReason:"Owner revoked test capability."
+    };
+    const agentGrantApp = await app.connect();
+    try {
+      await agentGrantApp.query("BEGIN");
+      await agentGrantApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await agentGrantApp.query("SAVEPOINT agent_l4_bypass_check");
+      const agentL4BypassGrant = {
+        ...agentGrantPending,
+        grantId:"agent_l4_bypass",
+        allowedActionLevels:["L4"],
+        actionGrants:[{
+          ...agentGrantPending.actionGrants[0],
+          actionLevel:"L4"
+        }]
+      };
+      await assert.rejects(
+        () => agentGrantApp.query(
+          "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+          "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$5,NULL,NULL,$6,$7::jsonb,$5)",
+          [agentL4BypassGrant.grantId,agentL4BypassGrant.agentId,agentL4BypassGrant.serviceId,
+            agentL4BypassGrant.baselineId,agentL4BypassGrant.issuedByActorId,agentL4BypassGrant.expiresAt,
+            JSON.stringify(agentL4BypassGrant)]
+        ),
+        error=>error.code==='23514'
+      );
+      await agentGrantApp.query("ROLLBACK TO SAVEPOINT agent_l4_bypass_check");
+      await agentGrantApp.query(
+        "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+        "VALUES ('tenant-a','location-a',$1,1,$2,$3,1,$4,2,'pending',$5,NULL,NULL,$6,$7::jsonb,$5)",
+        [agentGrantPending.grantId,agentGrantPending.agentId,agentGrantPending.serviceId,
+          agentGrantPending.baselineId,agentGrantPending.issuedByActorId,agentGrantPending.expiresAt,
+          JSON.stringify(agentGrantPending)]
+      );
+      await agentGrantApp.query("SELECT set_config('app.user_id',$1,true)",[reviewerId]);
+      await agentGrantApp.query(
+        "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+        "VALUES ('tenant-a','location-a',$1,2,$2,$3,1,$4,2,'active',$5,$6,NULL,$7,$8::jsonb,$6)",
+        [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,
+          agentActiveGrant.baselineId,agentActiveGrant.issuedByActorId,agentActiveGrant.approvedByActorId,
+          agentActiveGrant.expiresAt,JSON.stringify(agentActiveGrant)]
+      );
+      await agentGrantApp.query(
+        "INSERT INTO nodaltra_agent_tool_call_reservations(tenant_id,location_id,reservation_id,grant_id,grant_version,run_id,agent_id,service_id,service_version,system_id,pathway_id,resource_type,data_class,purpose_code,tool_code,action_code,action_level,record_count,result_bytes,created_by) " +
+        "VALUES ('tenant-a','location-a','99999999-9999-4999-8999-999999999999',$1,2,'88888888-8888-4888-8888-888888888888',$2,$3,1,'farm_erp','inventory_to_sale','lot_inventory_summary','inventory_availability','operational_monitoring','get_agro_lot_decision_context','inventory_read','L1',1,512,$4)",
+        [agentActiveGrant.grantId,agentActiveGrant.agentId,agentActiveGrant.serviceId,reviewerId]
+      );
+      await agentGrantApp.query("COMMIT");
+    } catch(error) {
+      try { await agentGrantApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      agentGrantApp.release();
+    }
+
+    // Suspend the exact baseline after the grant was approved. Revocation must
+    // still be possible even though the grant can no longer be used.
+    const suspendedGovernanceBaseline = {
+      ...approvedGovernanceBaseline,
+      version:3,
+      status:"suspended",
+      monitoringConsent:{
+        ...approvedGovernanceBaseline.monitoringConsent,
+        status:"revoked",
+        revokedAt:"2026-12-30T12:50:00Z",
+        revocationReason:"Owner paused monitoring."
+      }
+    };
+    const baselineSuspendApp=await app.connect();
+    try {
+      await baselineSuspendApp.query("BEGIN");
+      await baselineSuspendApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await baselineSuspendApp.query(
+        "INSERT INTO nodaltra_operating_system_baselines(tenant_id,location_id,baseline_id,version,owner_actor_id,status,baseline_json,created_by) VALUES ('tenant-a','location-a','qro_producer_baseline',3,$1,'suspended',$2::jsonb,$1)",
+        [userA,JSON.stringify(suspendedGovernanceBaseline)]
+      );
+      await baselineSuspendApp.query("COMMIT");
+    } catch(error) {
+      try { await baselineSuspendApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      baselineSuspendApp.release();
+    }
+
+    const grantRevokeApp=await app.connect();
+    try {
+      await grantRevokeApp.query("BEGIN");
+      await grantRevokeApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      await grantRevokeApp.query(
+        "INSERT INTO nodaltra_agent_authorization_grants(tenant_id,location_id,grant_id,version,agent_id,service_id,service_version,baseline_id,baseline_version,status,issued_by_actor_id,approved_by_actor_id,revoked_by_actor_id,expires_at,grant_json,created_by) " +
+        "VALUES ('tenant-a','location-a',$1,3,$2,$3,1,$4,2,'revoked',$5,$6,$7,$8,$9::jsonb,$7)",
+        [agentRevokedGrant.grantId,agentRevokedGrant.agentId,agentRevokedGrant.serviceId,
+          agentRevokedGrant.baselineId,agentRevokedGrant.issuedByActorId,agentRevokedGrant.approvedByActorId,userA,
+          agentRevokedGrant.expiresAt,JSON.stringify(agentRevokedGrant)]
+      );
+      await grantRevokeApp.query("COMMIT");
+    } catch(error) {
+      try { await grantRevokeApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      grantRevokeApp.release();
+    }
+
+    const agentReadApp = await app.connect();
+    try {
+      await agentReadApp.query("BEGIN");
+      await agentReadApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",
+        [userA]
+      );
+      const grantHistory = await agentReadApp.query(
+        "SELECT version,status FROM nodaltra_agent_authorization_grants WHERE grant_id='inventory_availability_read' ORDER BY version"
+      );
+      assert.deepEqual(grantHistory.rows.map(row=>[Number(row.version),row.status]),[[1,"pending"],[2,"active"],[3,"revoked"]]);
+      assert.equal((await agentReadApp.query("SELECT reservation_id FROM nodaltra_agent_tool_call_reservations")).rowCount,1);
+      await agentReadApp.query("SELECT set_config('app.location_id','location-a2',true)");
+      assert.equal((await agentReadApp.query("SELECT grant_id FROM nodaltra_agent_authorization_grants")).rowCount,0,
+        "another location in the same tenant cannot read agent grants");
+      assert.equal((await agentReadApp.query("SELECT reservation_id FROM nodaltra_agent_tool_call_reservations")).rowCount,0,
+        "another location in the same tenant cannot read tool reservations");
+      await agentReadApp.query(
+        "SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",
+        [userB]
+      );
+      assert.equal((await agentReadApp.query("SELECT grant_id FROM nodaltra_agent_authorization_grants")).rowCount,0,
+        "another tenant cannot read agent grants");
+      assert.equal((await agentReadApp.query("SELECT reservation_id FROM nodaltra_agent_tool_call_reservations")).rowCount,0,
+        "another tenant cannot read tool reservations");
+      await agentReadApp.query("COMMIT");
+    } catch(error) {
+      try { await agentReadApp.query("ROLLBACK"); } catch {}
+      throw error;
+    } finally {
+      agentReadApp.release();
+    }
+
+    const agentTablePrivileges = await admin.query(
+      "SELECT table_name,privilege,has_table_privilege('nodaltra_app','public.' || table_name,privilege) AS granted " +
+      "FROM (VALUES ('nodaltra_agent_authorization_grants'),('nodaltra_agent_tool_call_reservations')) AS target(table_name) " +
+      "CROSS JOIN (VALUES ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('REFERENCES'),('TRIGGER')) AS requested(privilege) " +
+      "ORDER BY table_name,privilege"
+    );
+    assert.equal(agentTablePrivileges.rowCount,14);
+    for(const row of agentTablePrivileges.rows) {
+      assert.equal(row.granted,row.privilege==='SELECT'||row.privilege==='INSERT',
+        row.table_name+' must grant only SELECT/INSERT to nodaltra_app');
+    }
+    const agentColumnAcl=await admin.query(
+      "SELECT c.relname,a.attname,COALESCE(r.rolname,'PUBLIC') AS grantee,x.privilege_type " +
+      "FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid " +
+      "JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(a.attacl) x " +
+      "LEFT JOIN pg_roles r ON r.oid=x.grantee WHERE n.nspname='public' " +
+      "AND c.relname=ANY($1) AND a.attnum>0 AND NOT a.attisdropped",
+      [['nodaltra_agent_authorization_grants','nodaltra_agent_tool_call_reservations']]
+    );
+    assert.equal(agentColumnAcl.rowCount,0,'agent grant/reservation tables must have no direct column ACLs for any role or PUBLIC');
+    await assert.rejects(
+      () => admin.query("UPDATE nodaltra_agent_authorization_grants SET status='active' WHERE grant_id='inventory_availability_read' AND version=1"),
+      error=>error.code==='55000'
+    );
+    await assert.rejects(
+      () => admin.query("DELETE FROM nodaltra_agent_tool_call_reservations WHERE grant_id='inventory_availability_read'"),
+      error=>error.code==='55000'
+    );
+
     const intakeId='abababab-1111-4111-8111-abababababab';
     const intakeEventId='abababab-2222-4222-8222-abababababab';
     await admin.query(
@@ -513,10 +725,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await assert.rejects(()=>admin.query("UPDATE nodaltra_field_intakes SET payload='{}'::jsonb WHERE intake_id=$1",[intakeId]),error=>error.code==='55000');
     await assert.rejects(()=>admin.query("DELETE FROM nodaltra_field_intake_events WHERE event_id=$1",[intakeEventId]),error=>error.code==='55000');
 
-    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
-    await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a',$1,'manager','Manager',true)",[reviewerRole]);
     await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a',$1,'team.manage'),('tenant-a',$1,'field.intake.submit')",[reviewerRole]);
-    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
 
     const signalNormal='abababab-abab-4bab-8bab-abababababab';
     const signalRestricted='bcbcbcbc-bcbc-4bcb-8bcb-bcbcbcbcbcbc';

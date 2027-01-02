@@ -392,3 +392,30 @@ test("las consultas de gobernanza operativa requieren sesión autenticada", asyn
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
 });
+
+
+test("agent grant governance routes require an authenticated member and tenant scope", async () => {
+  const response = await requestWithTestRateLimits("/api/agents/governance/grants", {}, {});
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "AUTHENTICATION_REQUIRED");
+});
+
+test("agent grant mutations are rate-limited before Origin, session and database access", async () => {
+  const keys = [];
+  const response = await requestWithTestRateLimits("/api/agents/governance/grants", {
+    method: "POST",
+    headers: {
+      origin: "https://app.example.com",
+      "cf-connecting-ip": "203.0.113.93",
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ expectedVersion: 0, grant: {} })
+  }, {
+    APP_ORIGIN: "https://app.example.com",
+    MUTATION_LIMITER: {
+      limit: async ({ key }) => { keys.push(key); return { success: false }; }
+    }
+  });
+  assert.equal(response.status, 429);
+  assert.deepEqual(keys, ["mutations:203.0.113.93"]);
+});

@@ -10,6 +10,8 @@
     "grantId",
     "version",
     "tenantId",
+    "baselineId",
+    "baselineVersion",
     "agentId",
     "serviceId",
     "serviceVersion",
@@ -44,6 +46,13 @@
     },
     "tenantId": {
       "$ref": "#/$defs/tenantRef"
+    },
+    "baselineId": {
+      "$ref": "#/$defs/code"
+    },
+    "baselineVersion": {
+      "type": "integer",
+      "minimum": 1
     },
     "agentId": {
       "type": "string",

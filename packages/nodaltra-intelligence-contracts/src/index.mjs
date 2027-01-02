@@ -922,12 +922,14 @@ export function evaluateOperatingTrustReadiness(input) {
 export function validateAgentAuthorizationGrant(input) {
   object(input, "agentAuthorizationGrant");
   exactKeys(input, [
-    "schemaVersion","grantId","version","tenantId","agentId","serviceId","serviceVersion","status",
+    "schemaVersion","grantId","version","tenantId","baselineId","baselineVersion","agentId","serviceId","serviceVersion","status",
     "issuedByActorId","approvedByActorId","approvedAt","validFrom","expiresAt","scope","purposeCodes",
     "toolCodes","allowedActionLevels","actionGrants","requiredHumanRoles","limits","sharingPolicy",
     "revokedAt","revocationReason"
   ], "agentAuthorizationGrant");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Agent Authorization Grant v1.");
+  const baselineId = code(input.baselineId, "grant.baselineId");
+  const baselineVersion = positiveInteger(input.baselineVersion, "grant.baselineVersion");
   const status = oneOf(input.status, new Set(["pending","active","suspended","revoked"]), "grant.status");
   const issuedByActorId = requireUuid(input.issuedByActorId, "grant.issuedByActorId");
   const approvedByActorId = input.approvedByActorId == null ? null : requireUuid(input.approvedByActorId, "grant.approvedByActorId");
@@ -1001,7 +1003,8 @@ export function validateAgentAuthorizationGrant(input) {
   }
   return {
     schemaVersion: 1, grantId: code(input.grantId, "grant.grantId"), version: positiveInteger(input.version, "grant.version"),
-    tenantId: requireTenantRef(input.tenantId, "grant.tenantId"), agentId: code(input.agentId, "grant.agentId"),
+    tenantId: requireTenantRef(input.tenantId, "grant.tenantId"), baselineId, baselineVersion,
+    agentId: code(input.agentId, "grant.agentId"),
     serviceId: code(input.serviceId, "grant.serviceId"), serviceVersion: positiveInteger(input.serviceVersion, "grant.serviceVersion"),
     status, issuedByActorId, approvedByActorId, approvedAt, validFrom, expiresAt, scope, purposeCodes,
     toolCodes, allowedActionLevels, actionGrants, requiredHumanRoles, limits,

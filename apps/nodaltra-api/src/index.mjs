@@ -12,6 +12,7 @@ import { normalizeFieldEvent, appendFieldIntakeEvent } from "./field-events.mjs"
 import { normalizeAgentMessages, runFieldAgent } from "./field-agent.mjs";
 import intelligenceApi, { resolveAgroLotDecisionContext } from "./intelligence.mjs";
 import operatingSystemGovernanceApi from "./operating-system-governance.mjs";
+import agentGovernanceApi, { executeAuthorizedAgentTool, AgentGrantRuntimeError } from "./agent-governance.mjs";
 import { hasValidProducerInvitation } from "./producer-invitations.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
@@ -183,6 +184,7 @@ app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
 app.route("/api/intelligence/agro", intelligenceApi);
 app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
+app.route("/api/agents/governance", agentGovernanceApi);
 
 app.post("/api/field/intakes", async context => {
   const env = context.env || {};
@@ -294,6 +296,7 @@ app.post("/api/agents/assist", async context => {
     async (_client, authorization) => ({ permissions: authorization.permissions || [] })
   );
   const permissions = new Set(access.permissions);
+  const agentRunId = randomUUID();
   const enabledTools = new Set(["suggest_field_flow","get_my_field_requests"]);
   if (permissions.has("agro.reference.read") || permissions.has("operations.read")) {
     enabledTools.add("get_agro_economic_reference");
@@ -324,19 +327,52 @@ app.post("/api/agents/assist", async context => {
       if (Boolean(lotId) === Boolean(lotCode)) {
         return { ok: false, code: "LOT_LOCATOR_REQUIRED", message: "Indica exactamente un ID o folio de lote." };
       }
-      return withAuthorizedScope(env, user, scope, "operations.read", (client, authorization) =>
-        resolveAgroLotDecisionContext(client, {
-          tenantId: authorization.tenantId,
-          locationId: authorization.locationId,
-          actorId: user.userId,
-          membershipId: authorization.membershipId,
-          tenantName: authorization.tenantName,
-          locationName: authorization.locationName,
-          permissions: authorization.permissions,
-          lotId,
-          lotCode
-        })
-      );
+      return withAuthorizedScope(env, user, scope, "operations.read", async (client, authorization) => {
+        try {
+          return await executeAuthorizedAgentTool(client, {
+            authorization,
+            actorId: user.userId,
+            runId: agentRunId,
+            agentId: "inventory_availability",
+            serviceId: "agro_inventory_monitoring",
+            serviceVersion: 1,
+            request: {
+              systemId: "nodaltra_agro_inventory",
+              pathwayId: "inventory_to_sale",
+              resourceType: "lot_inventory_summary",
+              dataClass: "inventory_availability",
+              purposeCode: "operational_monitoring",
+              toolCode: "get_agro_lot_decision_context",
+              actionCode: "inventory_read",
+              actionLevel: "L1",
+              now: new Date().toISOString()
+            },
+            handler: async transactionClient => ({
+              result: await resolveAgroLotDecisionContext(transactionClient, {
+                tenantId: authorization.tenantId,
+                locationId: authorization.locationId,
+                actorId: user.userId,
+                membershipId: authorization.membershipId,
+                tenantName: authorization.tenantName,
+                locationName: authorization.locationName,
+                permissions: authorization.permissions,
+                lotId,
+                lotCode
+              }),
+              recordCount: 1
+            })
+          });
+        } catch (error) {
+          if (error instanceof AgentGrantRuntimeError) {
+            return {
+              ok: false,
+              code: error.code,
+              message: "El acceso del agente a los datos privados está bloqueado porque falta una autorización vigente o se agotó un límite. Solicita revisión al propietario de la organización."
+            };
+          }
+          throw error;
+        }
+      });
     }
     if (name === "get_public_buyer_demand") {
       return withAuthorizedScope(env,user,scope,"agro.public_demand.read",async client=>{
@@ -805,9 +841,9 @@ app.post("/api/platform/bootstrap", async context => {
   const roleId = randomUUID();
   const bindingId = randomUUID();
   const roles = [
-    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.baseline.manage", "operating_system.monitoring.read", "operating_system.monitoring.write", "operating_system.outcome.review"] },
-    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.monitoring.read", "operating_system.monitoring.write"] },
-    { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read", "operating_system.monitoring.read"] },
+    { roleId, code: "owner", name: "Propietario", permissions: ["operations.read", "operations.manage", "team.manage", "platform.organization.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.baseline.manage", "operating_system.monitoring.read", "operating_system.monitoring.write", "operating_system.outcome.review", "agent.grant.read", "agent.grant.manage", "agent.grant.approve", "agent.grant.revoke", "agent.grant.execute"] },
+    { roleId: randomUUID(), code: "manager", name: "Gerente", permissions: ["operations.read", "operations.manage", "team.manage", "catalog.manage", "procurement.read", "procurement.manage", "logistics.read", "logistics.manage", "finance.read", "finance.manage", "b2b.read", "b2b.manage", "operating_system.baseline.read", "operating_system.monitoring.read", "operating_system.monitoring.write", "agent.grant.read", "agent.grant.approve", "agent.grant.execute"] },
+    { roleId: randomUUID(), code: "operator", name: "Operador", permissions: ["operations.read", "operations.manage", "procurement.read", "logistics.read", "finance.read", "b2b.read", "operating_system.monitoring.read", "agent.grant.execute"] },
     { roleId: randomUUID(), code: "viewer", name: "Solo lectura", permissions: ["operations.read", "procurement.read", "logistics.read", "finance.read", "b2b.read"] }
   ];
   await withTransaction(getPool(context.env || {}), async client => {

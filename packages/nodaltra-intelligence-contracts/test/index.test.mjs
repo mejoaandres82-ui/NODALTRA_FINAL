@@ -602,6 +602,8 @@ const trustAgentGrant = (overrides = {}) => ({
   grantId: "producer_monitoring_read",
   version: 1,
   tenantId: trustTenantId,
+  baselineId: "producer_operating_baseline",
+  baselineVersion: 4,
   agentId: "inventory_availability",
   serviceId: "agro_inventory_monitoring",
   serviceVersion: 1,
