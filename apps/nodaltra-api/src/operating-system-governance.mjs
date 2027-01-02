@@ -16,6 +16,8 @@ import {
   evaluateBovineProductionPathway
 } from "../../../packages/nodaltra-intelligence-engine/src/production-pathways.mjs";
 import { ingestWeatherTarget } from "./weather-ingestion.mjs";
+import { buildDataAcquisitionPlan, getDataAcquisitionCatalog } from "./data-acquisition.mjs";
+import { fetchSensorThingsObservations, searchCopernicusStac } from "./data-acquisition-integrations.mjs";
 
 const api = new Hono();
 const CODE = /^[a-z][a-z0-9_.-]{1,63}$/;
@@ -116,6 +118,193 @@ api.get("/production-pathways", context => withScope(
   })
 ));
 
+api.get("/data-acquisition/sources", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => context.json({
+    ok: true,
+    tenantId: authorization.tenantId,
+    locationId: authorization.locationId,
+    ...getDataAcquisitionCatalog({ countryCode: "MX" }),
+    executionPolicy: {
+      connectionsCreated: false,
+      credentialsRead: false,
+      observationsWritten: false,
+      agentGrantsCreated: false,
+      crossTenantSharingEnabled: false
+    }
+  })
+));
+
+api.get("/baselines/:baselineId/acquisition-plan", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    const plan = buildDataAcquisitionPlan(baseline);
+    const cropReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(agricultural_year)::integer AS latest_year,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_crop_production"
+    );
+    const sniimReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(observed_on)::text AS latest_observed_on,max(reviewed_at) AS latest_reviewed_at FROM public.nodaltra_agro_ref_market_quotes WHERE source_code=$1 AND review_status='human_reviewed'",
+      ["SNIIM_REVIEWED_CAPTURE"]
+    );
+    const bieReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(period_end)::text AS latest_period_end,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_indicators WHERE source_code=$1",
+      ["INEGI_BIE_API"]
+    );
+    const denueReadiness = await client.query(
+      "SELECT count(*)::integer AS total,max(retrieved_at) AS latest_retrieved_at,count(DISTINCT activity_code)::integer AS activity_classes FROM public.nodaltra_agro_ref_establishments WHERE source_code=$1",
+      ["INEGI_DENUE_API"]
+    );
+    const cropSource = plan.recommendations.find(item => item.sourceId === "siap_agricultural_municipal");
+    if (cropSource && Number(cropReadiness.rows[0]?.total || 0) > 0) {
+      cropSource.status = "platform_reference_available";
+      cropSource.authorized = true;
+      cropSource.blockers = [];
+      cropSource.gates.ingestionVerified = true;
+      cropSource.recordsAvailable = Number(cropReadiness.rows[0].total);
+      cropSource.latestYear = cropReadiness.rows[0].latest_year;
+      cropSource.latestImportedAt = cropReadiness.rows[0].latest_imported_at;
+      cropSource.nextAction = "La referencia oficial está cargada y disponible para análisis regional. No sustituye mediciones ni inventario de una unidad productiva.";
+    }
+    const sniimSource = plan.recommendations.find(item => item.sourceId === "sniim_market_prices");
+    if (sniimSource && Number(sniimReadiness.rows[0]?.total || 0) > 0) {
+      sniimSource.status = "platform_reference_available";
+      sniimSource.authorized = true;
+      sniimSource.blockers = [];
+      sniimSource.gates.ingestionVerified = true;
+      sniimSource.recordsAvailable = Number(sniimReadiness.rows[0].total);
+      sniimSource.latestObservedOn = sniimReadiness.rows[0].latest_observed_on;
+      sniimSource.latestReviewedAt = sniimReadiness.rows[0].latest_reviewed_at;
+      sniimSource.nextAction = "Las cotizaciones revisadas están disponibles como referencia de mercado. No son precio pagado al productor ni una oferta vinculante.";
+    }
+    const bieSource = plan.recommendations.find(item => item.sourceId === "inegi_bie_api");
+    if (bieSource && Number(bieReadiness.rows[0]?.total || 0) > 0) {
+      bieSource.status = "platform_reference_available";
+      bieSource.authorized = true;
+      bieSource.blockers = [];
+      bieSource.gates.ingestionVerified = true;
+      bieSource.recordsAvailable = Number(bieReadiness.rows[0].total);
+      bieSource.latestPeriodEnd = bieReadiness.rows[0].latest_period_end;
+      bieSource.latestImportedAt = bieReadiness.rows[0].latest_imported_at;
+      bieSource.nextAction = "Las series INEGI BIE configuradas están disponibles en el ledger público para contexto económico. No equivalen a precio de compra ni a inventario de una empresa.";
+    }
+    const denueSource = plan.recommendations.find(item => item.sourceId === "inegi_denue_api");
+    if (denueSource && Number(denueReadiness.rows[0]?.total || 0) > 0) {
+      denueSource.status = "platform_reference_available";
+      denueSource.authorized = true;
+      denueSource.blockers = [];
+      denueSource.gates.ingestionVerified = true;
+      denueSource.recordsAvailable = Number(denueReadiness.rows[0].total);
+      denueSource.activityClassesAvailable = Number(denueReadiness.rows[0].activity_classes);
+      denueSource.latestRetrievedAt = denueReadiness.rows[0].latest_retrieved_at;
+      denueSource.nextAction = "El directorio DENUE está disponible como referencia de establecimientos por actividad y municipio. No representa compradores verificados, demanda, inventario ni consentimiento de contacto.";
+    }
+    plan.statusCounts = plan.recommendations.reduce((counts,item) => {
+      counts[item.status] = (counts[item.status] || 0) + 1;
+      return counts;
+    }, {});
+    return context.json({
+      ok: true,
+      tenantId: authorization.tenantId,
+      locationId: authorization.locationId,
+      plan
+    });
+  }
+));
+
+api.get("/baselines/:baselineId/systems/:systemId/sensor-observations", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const systemId = routeId(context.req.param("systemId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    if (baseline.monitoringConsent?.status !== "granted" || !["approved","monitoring"].includes(baseline.status)) {
+      fail("OWNER_CONSENT_REQUIRED", "El propietario no ha autorizado el monitoreo para este baseline.", 403);
+    }
+    const system = (baseline.systems || []).find(item => item.systemId === systemId);
+    if (!system || !(system.sourceRefs || []).includes("ogc_sensorthings")) {
+      fail("SENSORTHINGS_SYSTEM_NOT_REGISTERED", "El sistema no declara la fuente OGC SensorThings.", 404);
+    }
+    if (system.accessMode !== "read_only" || !["connected","owner_confirmed"].includes(system.connectionStatus) || !(system.dataClasses || []).includes("operational_metric")) {
+      fail("SENSORTHINGS_SYSTEM_NOT_APPROVED", "El sistema debe estar confirmado, ser de solo lectura y tener la clase de datos autorizada.", 403);
+    }
+    const registryRaw = context.env?.SENSORTHINGS_CONNECTIONS_JSON;
+    if (typeof registryRaw !== "string" || !registryRaw.trim()) {
+      fail("SENSORTHINGS_SECRET_REGISTRY_NOT_CONFIGURED", "Falta el registro secreto de conexiones SensorThings.", 503);
+    }
+    let registry;
+    try { registry = JSON.parse(registryRaw); }
+    catch { fail("SENSORTHINGS_SECRET_REGISTRY_INVALID", "El registro secreto SensorThings no contiene JSON válido.", 503); }
+    const connectionKey = authorization.tenantId + ":" + authorization.locationId + ":" + systemId;
+    const connection = registry?.[connectionKey];
+    if (!connection || typeof connection !== "object") {
+      fail("SENSORTHINGS_CONNECTION_NOT_CONFIGURED", "No existe una conexión SensorThings para este tenant, sucursal y sistema.", 503);
+    }
+    try {
+      const result = await fetchSensorThingsObservations({
+        baseUrl:connection.baseUrl, approvedOrigin:connection.approvedOrigin, accessToken:connection.accessToken,
+        startDateTime:context.req.query("start"), endDateTime:context.req.query("end"),
+        limit:context.req.query("limit") == null ? 100 : Number(context.req.query("limit"))
+      });
+      return context.json({
+        ok:true, tenantId:authorization.tenantId, locationId:authorization.locationId,
+        baselineId, baselineVersion:baseline.version, systemId, ...result
+      });
+    } catch (error) {
+      return context.json({ ok:false, error:error.code || "SENSORTHINGS_FAILED", message:error.message || "No fue posible leer SensorThings." }, error.status || 502);
+    }
+  }
+));
+api.get("/baselines/:baselineId/geospatial-sites/:siteId/stac-search", context => withScope(
+  context,
+  "operating_system.baseline.read",
+  async (client, authorization) => {
+    const baselineId = routeId(context.req.param("baselineId"));
+    const siteId = routeId(context.req.param("siteId"));
+    const latest = await latestBaseline(client, authorization.tenantId, authorization.locationId, baselineId);
+    if (!latest) fail("BASELINE_NOT_FOUND", "No existe ese baseline en esta organización y sucursal.", 404);
+    const baseline = parseContract(() => validateOperatingSystemBaseline(latest.baselineJson));
+    if (baseline.status !== "approved" && baseline.status !== "monitoring") {
+      fail("BASELINE_NOT_APPROVED", "El baseline debe estar aprobado para consultar metadatos geoespaciales.", 403);
+    }
+    if (baseline.monitoringConsent?.status !== "granted" || !(baseline.monitoringConsent.purposeCodes || []).includes("geospatial_catalog_search")) {
+      fail("GEOSPATIAL_DISCLOSURE_CONSENT_REQUIRED", "El propietario no ha autorizado la finalidad geospatial_catalog_search.", 403);
+    }
+    const site = (baseline.geospatialSites || []).find(item => item.siteId === siteId);
+    if (!site || site.externalDisclosureAcknowledged !== true || !(site.providerIds || []).includes("copernicus_stac")) {
+      fail("COPERNICUS_SITE_NOT_APPROVED", "El sitio no tiene una autorización explícita de divulgación a Copernicus.", 403);
+    }
+    const system = (baseline.systems || []).find(item =>
+      item.integrationMode === "public_api_read" && item.accessMode === "read_only" &&
+      ["owner_confirmed","connected"].includes(item.connectionStatus) &&
+      (item.sourceRefs || []).includes("copernicus_stac") && (item.dataClasses || []).includes("geospatial_location")
+    );
+    if (!system) fail("COPERNICUS_PUBLIC_SYSTEM_NOT_APPROVED", "No existe un sistema Copernicus público de solo lectura confirmado.", 403);
+    try {
+      const result = await searchCopernicusStac({
+        bbox:site.bbox, startDate:context.req.query("start"), endDate:context.req.query("end"),
+        collection:String(context.req.query("collection") || "sentinel-2-l2a"),
+        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit"))
+      });
+      return context.json({
+        ok:true, tenantId:authorization.tenantId, locationId:authorization.locationId,
+        baselineId, baselineVersion:baseline.version, siteId, collection:result.collection,
+        totalReturned:result.totalReturned, items:result.items, sourceCode:result.sourceCode,
+        imageryDownloaded:false, sourceUrl:result.sourceUrl
+      });
+    } catch (error) {
+      return context.json({ ok:false, error:error.code || "COPERNICUS_STAC_FAILED", message:error.message || "No fue posible consultar el catálogo Copernicus." }, error.status || 502);
+    }
+  }
+));
 api.get("/baselines", context => withScope(context, "operating_system.baseline.read", async (client, authorization) => {
   const result = await client.query(
     "SELECT DISTINCT ON (baseline_id) baseline_json AS baseline" +

@@ -645,6 +645,64 @@
           }
         }
       }
+    },
+    "geospatialSites": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "siteId",
+          "displayName",
+          "bbox",
+          "providerIds",
+          "purposeCode",
+          "externalDisclosureAcknowledged",
+          "confirmedByActorId",
+          "confirmedAt"
+        ],
+        "properties": {
+          "siteId": {
+            "$ref": "#/$defs/code"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "bbox": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number"
+            }
+          },
+          "providerIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "const": "copernicus_stac"
+            }
+          },
+          "purposeCode": {
+            "const": "geospatial_catalog_search"
+          },
+          "externalDisclosureAcknowledged": {
+            "const": true
+          },
+          "confirmedByActorId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
     }
   },
   "allOf": [

@@ -1,10 +1,6 @@
-name: "NODALTRA staging database migrations only"
+name: NODALTRA staging database migrations only
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/nodaltra-staging-migrations-only.yml"
   workflow_dispatch:
     inputs:
       confirm_staging_migrations:
@@ -21,8 +17,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  skip_unapproved_event:
+    name: No-op unless staging migration was explicitly confirmed on main
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main' || inputs.confirm_staging_migrations != true
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Confirm no database action was requested
+        run: echo "::notice::No staging migration executed. Use workflow_dispatch on main with confirm_staging_migrations=true."
+
   verify:
     name: Verify migration code on PostgreSQL 17
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -43,63 +48,31 @@ jobs:
       NODALTRA_TEST_DATABASE_URL: postgresql://postgres:nodaltra_ci_password@localhost:5432/nodaltra_test
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: 570358a78095b863e883cd9e8a1c8e880780f136
-          path: nodaltra-source
-      - name: Verify pinned reviewed migration source
-        run: test "$(git -C nodaltra-source rev-parse HEAD)" = "570358a78095b863e883cd9e8a1c8e880780f136"
+      - name: Configure staging backup output directory
+        shell: bash
+        run: echo "NODALTRA_STAGING_BACKUP_OUTPUT_DIR=$RUNNER_TEMP/nodaltra-staging-backup" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.0"
       - name: Install pinned migration dependencies
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+        run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
       - name: Run migration, checksum, PostgreSQL 17 and RLS integration tests
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run check
-
-  dispatch_gate:
-    name: Verify explicit staging dispatch confirmation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      authorized: ${{ steps.confirm.outputs.authorized }}
-    steps:
-      - name: Record the evaluated dispatch authorization (no secrets)
-        id: confirm
-        shell: bash
-        env:
-          NODALTRA_EVENT_NAME: ${{ github.event_name }}
-          NODALTRA_REF: ${{ github.ref }}
-          NODALTRA_CONFIRM_STAGING: ${{ inputs.confirm_staging_migrations }}
-        run: |
-          set -euo pipefail
-          printf 'Event: %s\nRef: %s\nStaging confirmation input: %s\n' "$NODALTRA_EVENT_NAME" "$NODALTRA_REF" "${NODALTRA_CONFIRM_STAGING:-false}"
-          if [[ "$NODALTRA_EVENT_NAME" == "workflow_dispatch" && "$NODALTRA_REF" == "refs/heads/main" && "${NODALTRA_CONFIRM_STAGING:-false}" == "true" ]]; then
-            echo "authorized=true" >> "$GITHUB_OUTPUT"
-            echo "Explicit staging authorization: accepted."
-          else
-            echo "authorized=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Staging migration not authorized. Use workflow_dispatch on main and set confirm_staging_migrations=true."
-          fi
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run check
 
   migrate_staging:
     name: Backup, preflight, migrate and verify staging (no Worker deploy)
-    needs: [verify, dispatch_gate]
-    if: ${{ needs.dispatch_gate.outputs.authorized == 'true' }}
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
     env:
       SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
-      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL || secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
       NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
       NODALTRA_APP_DB_ROLE: nodaltra_app
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: 570358a78095b863e883cd9e8a1c8e880780f136
-          path: nodaltra-source
-      - name: Verify pinned reviewed migration source
-        run: test "$(git -C nodaltra-source rev-parse HEAD)" = "570358a78095b863e883cd9e8a1c8e880780f136"
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.0"
@@ -107,17 +80,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in SUPABASE_STAGING_MIGRATION_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
+          for name in SUPABASE_STAGING_MIGRATION_DATABASE_URL SUPABASE_STAGING_BACKUP_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Missing required staging setting: $name. Nothing was changed."
               exit 1
             fi
           done
+          if [[ "$SUPABASE_STAGING_MIGRATION_DATABASE_URL" == "$SUPABASE_STAGING_BACKUP_DATABASE_URL" ]]; then
+            echo "::error::Use separate migration and backup connection secrets. Nothing was changed."
+            exit 1
+          fi
       - name: Verify pinned Supabase root CA
         shell: bash
         run: |
           set -euo pipefail
-          ca_file="$GITHUB_WORKSPACE/nodaltra-source/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
+          ca_file="$GITHUB_WORKSPACE/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
           expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
           actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           test "$actual_fingerprint" = "$expected_fingerprint"
@@ -130,7 +107,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs";
           const projectRef = "xsiwxnjrfnnlujgfctsn";
-          const caFile = process.env.GITHUB_WORKSPACE + "/nodaltra-source/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
           const values = [
             ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "NODALTRA_MIGRATION_DATABASE_URL"],
             ["SUPABASE_STAGING_BACKUP_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]
@@ -145,44 +122,14 @@ jobs:
             const host = uri.hostname.toLowerCase();
             const pooler = host.endsWith(".pooler.supabase.com");
             const direct = host === "db." + projectRef + ".supabase.co";
-            let decodedUser = "";
-            try { decodedUser = decodeURIComponent(uri.username); } catch {}
-            const usernameMatchesExpectedRole = direct
-              ? decodedUser === "postgres"
-              : pooler && decodedUser === "postgres." + projectRef;
-            const protocolOk = ["postgres:", "postgresql:"].includes(uri.protocol);
-            const endpointKind = direct ? "direct_project_endpoint" :
-              pooler ? "shared_pooler_endpoint" : "unsupported_or_wrong_project_endpoint";
-            const portOk = uri.port === "5432";
-            const databaseOk = uri.pathname === "/postgres";
-            const passwordPresent = Boolean(uri.password);
-            const hasPlaceholder = ["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
-            const valid = protocolOk && (pooler || direct) && usernameMatchesExpectedRole &&
-              portOk && databaseOk && passwordPresent && !hasPlaceholder;
-            if (!valid) {
-              process.stderr.write(JSON.stringify({
-                ok: false,
-                source,
-                diagnostics: {
-                  protocol_ok: protocolOk,
-                  endpoint_kind: endpointKind,
-                  username_matches_expected_role_for_staging: usernameMatchesExpectedRole,
-                  port: uri.port || "(not explicitly set)",
-                  port_must_be_5432_for_direct_or_session_mode: portOk,
-                  database_path_is_postgres: databaseOk,
-                  password_present: passwordPresent,
-                  unresolved_placeholder_detected: hasPlaceholder
-                },
-                required: {
-                  direct: "db." + projectRef + ".supabase.co:5432 with username postgres",
-                  shared_pooler_session: "the exact Supabase Session pooler host on port 5432 with username postgres." + projectRef,
-                  database: "/postgres",
-                  note: "Transaction pooler port 6543 is not accepted for migration sessions."
-                },
-                credential_value_logged: false
-              }, null, 2) + "\\n");
-              throw new Error(source + " did not match the staging direct/session connection requirements. See safe diagnostics above; no credential value was printed.");
-            }
+            const expectedUser = pooler
+              ? decodeURIComponent(uri.username) === "postgres." + projectRef
+              : direct && decodeURIComponent(uri.username) === "postgres";
+            const valid = ["postgres:", "postgresql:"].includes(uri.protocol) &&
+              (pooler || direct) && expectedUser && uri.port === "5432" &&
+              uri.pathname === "/postgres" && Boolean(uri.password) &&
+              !["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
+            if (!valid) throw new Error(source + " must target staging project " + projectRef + " on port 5432 and database postgres. Its value was not printed.");
             if (target === "SUPABASE_STAGING_BACKUP_DATABASE_URL") {
               uri.searchParams.set("sslmode", "verify-full");
               uri.searchParams.set("sslrootcert", caFile);
@@ -194,26 +141,24 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
           NODE
       - name: Install PostgreSQL 17 client and age
-        run: bash nodaltra-source/apps/nodaltra-api/scripts/install-postgresql-17-client.sh
+        run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
       - name: Install pinned NODALTRA migration dependencies
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
+        run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
       - name: Run live read-only migration preflight
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run preflight
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
       - name: Create and verify an encrypted staging-only database backup
         id: backup
-        env:
-          NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
-        run: bash nodaltra-source/apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+        run: bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
       - name: Apply only the reconciled migrations using the NODALTRA runner
         env:
           NODALTRA_APP_DB_ROLE: nodaltra_app
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run migrate
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
       - name: Require a clean post-migration preflight
-        run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run preflight
+        run: npm --prefix packages/nodaltra-postgres-command-ledger run preflight
       - name: Verify 044-060 ledger, source controls, RLS and append-only grants
         run: |
           node --input-type=module <<'NODE'
-          import { createPostgresPool } from "./nodaltra-source/packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
+          import { createPostgresPool } from "./packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
           const expected = [
             "044_operating_system_monitoring_governance.sql",
             "045_agent_grants_and_tool_call_quotas.sql",
@@ -291,7 +236,7 @@ jobs:
             if (sniimColumns.rows[0].total !== 5) throw new Error("SNIIM reviewed-quote columns are incomplete.");
             const sources = await pool.query(
               "SELECT count(*)::integer AS total FROM public.nodaltra_agro_ref_sources WHERE source_code = ANY($1::text[])",
-              [["SNIIM_REVIEWED_CAPTURE","INEGI_BIE_API","SIAP_AGRICOLA_MUNI","INEGI_DENUE_API"]]
+              [["SNIIM_REVIEWED_CAPTURE","INEGI_BIE_API","SIAP_AGRICOLA_MUNI","INEGI_DENUE_PUBLIC"]]
             );
             if (sources.rows[0].total !== 4) throw new Error("One or more official agro source registrations are missing.");
             const policies = await pool.query(

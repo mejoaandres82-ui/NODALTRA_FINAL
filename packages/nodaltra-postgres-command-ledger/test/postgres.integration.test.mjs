@@ -44,13 +44,80 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
         has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_sources','SELECT') AS app_read,
         has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_sources','INSERT') AS app_insert,
         has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_ingestion_runs','INSERT') AS ingest_insert,
-        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_sources','INSERT') AS ingest_source_insert
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_sources','INSERT') AS ingest_source_insert,\n        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_crop_production','SELECT') AS app_crop_read,\n        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_crop_production','INSERT') AS app_crop_insert,\n        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_crop_production','UPDATE') AS app_crop_update,\n        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_crop_production','INSERT') AS ingest_crop_insert,\n        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_crop_production','UPDATE') AS ingest_crop_update,\n        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_crop_production','DELETE') AS ingest_crop_delete
     `);
     assert.deepEqual(agroPrivileges.rows[0], {
       anon_read: true, anon_insert: false, anon_truncate: false,
       authenticated_update: false, service_delete: false,
-      app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false
+      app_read: true, app_insert: false, ingest_insert: true, ingest_source_insert: false,
+      app_crop_read: true, app_crop_insert: false, app_crop_update: false,
+      ingest_crop_insert: true, ingest_crop_update: true, ingest_crop_delete: false
     });
+    const sniimQuotePrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quotes','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_market_quotes','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','INSERT') AS ingest_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','UPDATE') AS ingest_update,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_market_quotes','DELETE') AS ingest_delete
+    `);
+    assert.deepEqual(sniimQuotePrivileges.rows[0], {
+      app_read: true, app_insert: false, ingest_insert: true, ingest_update: true, ingest_delete: false
+    });
+    const denuePrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('anon','public.nodaltra_agro_ref_establishments','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_ref_establishments','SELECT') AS authenticated_read,
+        has_table_privilege('service_role','public.nodaltra_agro_ref_establishments','SELECT') AS service_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_establishments','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_ref_establishments','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_establishments','INSERT') AS ingest_insert,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_establishments','UPDATE') AS ingest_update,
+        has_table_privilege('nodaltra_agro_ingest','public.nodaltra_agro_ref_establishments','DELETE') AS ingest_delete
+    `);
+    assert.deepEqual(denuePrivileges.rows[0], {
+      anon_read: false, authenticated_read: false, service_read: false,
+      app_read: true, app_insert: false, ingest_insert: true,
+      ingest_update: true, ingest_delete: false
+    }, 'DENUE reference is application-readable only and ingest-write only');
+
+    const agroCostPrivileges = await admin.query(`
+      SELECT
+        has_table_privilege('anon','public.nodaltra_agro_cost_entries','SELECT') AS anon_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_cost_reviews','INSERT') AS authenticated_insert,
+        has_table_privilege('service_role','public.nodaltra_agro_cost_entries','SELECT') AS service_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','SELECT') AS app_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','INSERT') AS app_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','UPDATE') AS app_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries','DELETE') AS app_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_reviews','SELECT') AS app_review_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_reviews','INSERT') AS app_review_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_reviews','UPDATE') AS app_review_update,
+        has_table_privilege('anon','public.nodaltra_agro_cost_entries_v2','SELECT') AS anon_v2_read,
+        has_table_privilege('authenticated','public.nodaltra_agro_cost_allocations_v2','INSERT') AS authenticated_v2_insert,
+        has_table_privilege('service_role','public.nodaltra_agro_cost_entries_v2','SELECT') AS service_v2_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','SELECT') AS app_v2_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','INSERT') AS app_v2_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','UPDATE') AS app_v2_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_entries_v2','DELETE') AS app_v2_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations_v2','SELECT') AS app_v2_alloc_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations_v2','INSERT') AS app_v2_alloc_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations_v2','UPDATE') AS app_v2_alloc_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_allocations_v2','DELETE') AS app_v2_alloc_delete,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','SELECT') AS app_coverage_read,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','INSERT') AS app_coverage_insert,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','UPDATE') AS app_coverage_update,
+        has_table_privilege('nodaltra_app','public.nodaltra_agro_cost_coverage_attestations','DELETE') AS app_coverage_delete
+    `);
+    assert.deepEqual(agroCostPrivileges.rows[0], {
+      anon_read:false,authenticated_insert:false,service_read:false,
+      app_read:true,app_insert:true,app_update:false,app_delete:false,
+      app_review_read:true,app_review_insert:true,app_review_update:false,
+      anon_v2_read:false,authenticated_v2_insert:false,service_v2_read:false,
+      app_v2_read:true,app_v2_insert:true,app_v2_update:false,app_v2_delete:false,
+      app_v2_alloc_read:true,app_v2_alloc_insert:true,app_v2_alloc_update:false,app_v2_alloc_delete:false,
+      app_coverage_read:true,app_coverage_insert:true,app_coverage_update:false,app_coverage_delete:false
+    }, 'lot cost capture and review ledgers are tenant-private and append-only');
     const ingestRole = await admin.query("SELECT rolsuper,rolbypassrls,rolcanlogin FROM pg_roles WHERE rolname='nodaltra_agro_ingest'");
     assert.deepEqual(ingestRole.rows[0], { rolsuper: false, rolbypassrls: false, rolcanlogin: false });
     const agroEventPrivileges = await admin.query(`
@@ -179,6 +246,27 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
       await ingestClient.query("SET LOCAL ROLE nodaltra_agro_ingest");
       await ingestClient.query("INSERT INTO nodaltra_agro_ref_ingestion_runs(source_code,reference_year,source_sha256,source_bytes,status) VALUES ('SIAP_PECUARIO_MUNI',2025,repeat('a',64),1000,'running')");
       assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_ingestion_runs")).rows[0].count), 1);
+      await ingestClient.query("INSERT INTO nodaltra_agro_ref_crop_production(source_code,agricultural_year,geography_code,geography_label,state_code,municipality_code,municipality_label,crop_code,crop_name,production_unit,cycle_code,cycle_name,modality_code,modality_name,production_volume,record_key,source_sha256,source_url) VALUES ('SIAP_AGRICOLA_MUNI',2025,'MX-QRO','Querétaro','MX-QRO','22-014','El Marqués','001','Maíz grano','Toneladas','pv','Primavera-Verano','temporal','Temporal',5500,repeat('b',64),repeat('c',64),'https://nube.agricultura.gob.mx/datosAbiertos/Agricola.php')");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1);
+      await ingestClient.query(`INSERT INTO nodaltra_agro_ref_market_quotes
+        (source_code,observed_on,market_code,market_name,state_code,product_code,product_name,product_category,origin,quality_grade,presentation,presentation_quantity,presentation_unit,price_min,price_max,price_mode,normalized_min_per_kg,normalized_max_per_kg,normalized_mode_per_kg,normalization_method,source_url,source_sha256,source_record_id,reviewed_at,reviewed_by_hash,review_status)
+        VALUES ('SNIIM_REVIEWED_CAPTURE',DATE '2026-12-31','QRO_TEST_MARKET','Mercado de prueba','MX-QRO','tomate_prueba','Tomate de prueba','frutas_hortalizas','Querétaro','Primera','caja',20,'kg',100,120,110,5,6,5.5,'presentation_quantity_to_kg:20','https://www.economia-sniim.gob.mx/Nuevo/',repeat('d',64),'TEST-QUOTE-1',now(),repeat('e',64),'human_reviewed')`);
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1);
+      await ingestClient.query(`INSERT INTO nodaltra_agro_ref_indicators
+        (source_code,indicator_code,indicator_name,period_start,period_end,geography_code,geography_label,value,unit,variation_basis,reference_base,observation_status,source_url,metadata)
+        VALUES ('INEGI_BIE_API','test.inpc.annual','Indicador de prueba INEGI BIE',DATE '2025-01-01',DATE '2025-12-31','MX-QRO','Querétaro',4.25,'%','annual_pct','INPC','official','https://www.inegi.org.mx/servicios/api-indicadores/','{"indicatorId":"123456","timePeriod":"2025"}'::jsonb)`);
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_indicators WHERE source_code='INEGI_BIE_API'")).rows[0].count), 1);
+      await ingestClient.query(`INSERT INTO public.nodaltra_agro_ref_establishments
+        (source_code,establishment_id,clee,establishment_name,activity_code,activity_name,activity_category,network_role,employment_size_band,state_code,municipality_code,municipality_name,longitude_approx,latitude_approx,source_response_sha256,record_sha256,source_url,metadata)
+        VALUES ('INEGI_DENUE_API','123456','22014012345678901','Distribuidora Agrícola del Centro','431130','Comercio al por mayor de frutas y verduras frescas','crop','crop_distribution_channel','11 a 30 personas','22','014','Querétaro',-100.36,20.59,repeat('f',64),repeat('a',64),'https://www.inegi.org.mx/servicios/api_denue.html','{"exactAddressStored":false,"contactDetailsStored":false,"purchasingIntentVerified":false}'::jsonb)`);
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_establishments WHERE source_code='INEGI_DENUE_API'")).rows[0].count), 1);
+      await ingestClient.query("SET LOCAL ROLE nodaltra_app");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_crop_production")).rows[0].count), 1, "application role can read imported public crop reference data");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_market_quotes WHERE source_code='SNIIM_REVIEWED_CAPTURE'")).rows[0].count), 1, "application role can read reviewed SNIIM quotes");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_indicators WHERE source_code='INEGI_BIE_API'")).rows[0].count), 1, "application role can read persisted INEGI BIE series");
+      assert.equal(Number((await ingestClient.query("SELECT count(*) FROM nodaltra_agro_ref_establishments WHERE source_code='INEGI_DENUE_API'")).rows[0].count), 1, "application role can read persisted DENUE reference establishments");
+      const denueColumns = await ingestClient.query("SELECT attname FROM pg_attribute WHERE attrelid='public.nodaltra_agro_ref_establishments'::regclass AND attnum>0 AND NOT attisdropped");
+      assert.equal(denueColumns.rows.some(row => /telefono|phone|email|correo|calle|address|razon_social/i.test(row.attname)), false, "DENUE persistence schema excludes contact and exact-address fields");
       await ingestClient.query("ROLLBACK");
     } catch (error) {
       try { await ingestClient.query("ROLLBACK"); } catch {}
@@ -228,6 +316,8 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const reviewerId='cccccccc-cccc-4ccc-8ccc-cccccccccccd';
     const reviewerMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01';
+    const reviewerTenantBMembership='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee03';
+    const reviewerTenantBBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee04';
     const reviewerRole='ffffffff-ffff-4fff-8fff-fffffffffff1';
     const reviewerBinding='eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02';
     await admin.query("INSERT INTO nodaltra_tenants(tenant_id,name) VALUES ('tenant-a','Tenant A'),('tenant-b','Tenant B'),('tenant-c','Tenant C')");
@@ -235,7 +325,7 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     await admin.query("INSERT INTO nodaltra_business_model_profiles(tenant_id,schema_version,industry_code,organization_structure,revision,profile_json,updated_by) VALUES ('tenant-a',1,'producer_manufacturer','single_location',1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
     await admin.query("INSERT INTO nodaltra_business_model_profile_revisions(tenant_id,revision,schema_version,profile_json,changed_by) VALUES ('tenant-a',1,1,$1::jsonb,$2)",[JSON.stringify(modelProfile),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']);
 
-    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events'];
+    const protectedTables = ['nodaltra_devices','nodaltra_aggregate_versions','nodaltra_command_receipts','nodaltra_domain_events','nodaltra_outbox','nodaltra_catalog_items','nodaltra_orders','nodaltra_order_lines','nodaltra_catalog_sync_state','nodaltra_consumer_inbox','nodaltra_kitchen_tickets','nodaltra_kitchen_ticket_lines','nodaltra_kitchen_ticket_transitions','nodaltra_tenants','nodaltra_locations','nodaltra_memberships','nodaltra_roles','nodaltra_role_permissions','nodaltra_membership_role_bindings','nodaltra_inventory_items','nodaltra_inventory_balances','nodaltra_product_recipes','nodaltra_product_recipe_lines','nodaltra_inventory_movements','nodaltra_invitations','nodaltra_catalog_control','nodaltra_business_model_profiles','nodaltra_business_model_profile_revisions','nodaltra_supplier_accounts','nodaltra_supplier_items','nodaltra_purchase_orders','nodaltra_purchase_order_lines','nodaltra_goods_receipts','nodaltra_goods_receipt_lines','nodaltra_carriers','nodaltra_logistics_routes','nodaltra_shipments','nodaltra_route_stops','nodaltra_shipment_events','nodaltra_payment_records','nodaltra_payment_events','nodaltra_reconciliation_batches','nodaltra_reconciliation_lines','nodaltra_b2b_listings','nodaltra_b2b_orders','nodaltra_b2b_order_lines','nodaltra_b2b_order_events','nodaltra_platform_state','nodaltra_schema_migrations','nodaltra_agro_ref_sources','nodaltra_agro_ref_indicators','nodaltra_agro_ref_market_quotes','nodaltra_agro_ref_livestock_production','nodaltra_agro_ref_ingestion_runs','nodaltra_agro_ref_crop_production','nodaltra_agro_ref_establishments','nodaltra_agro_production_units','nodaltra_agro_production_cycles','nodaltra_agro_lots','nodaltra_agro_cost_entries','nodaltra_agro_cost_reviews','nodaltra_agro_cost_entries_v2','nodaltra_agro_cost_allocations_v2','nodaltra_agro_cost_coverage_attestations','nodaltra_agro_loss_events','nodaltra_agro_quality_checks','nodaltra_agro_traceability_events','nodaltra_agro_supply_offers','nodaltra_agro_demand_requests','nodaltra_agro_matches','nodaltra_agro_order_reservations','nodaltra_flow_events','nodaltra_flow_run_refs','nodaltra_problem_cases','nodaltra_problem_model_versions','nodaltra_problem_case_events','nodaltra_problem_observations','nodaltra_problem_interventions','nodaltra_problem_intervention_events','nodaltra_problem_evolution_assessments','nodaltra_problem_intervention_tasks','nodaltra_problem_intervention_task_events','nodaltra_field_intakes','nodaltra_field_intake_events','nodaltra_producer_signals','nodaltra_producer_signal_events'];
     const flags = await admin.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1)", [protectedTables]);
     assert.equal(flags.rowCount, protectedTables.length);
     for (const row of flags.rows) {
@@ -379,10 +469,10 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(unclassifiedHistory.rowCount,0,'an unclassified tenant must not receive an invented profile history');
     await admin.query("INSERT INTO nodaltra_roles(tenant_id,role_id,code,name,is_system) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','owner','Owner',true),('tenant-a','ffffffff-ffff-4fff-8fff-fffffffffff1','manager','Manager',true),('tenant-b','44444444-4444-4444-8444-444444444444','owner','Owner',true)");
 
-    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute')");
+    await admin.query("INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES ('tenant-a','33333333-3333-4333-8333-333333333333','operations.read'),('tenant-a','33333333-3333-4333-8333-333333333333','operations.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','team.manage'),('tenant-a','33333333-3333-4333-8333-333333333333','field.intake.submit'),('tenant-a','33333333-3333-4333-8333-333333333333','field.sensitive.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.reference.read'),('tenant-a','33333333-3333-4333-8333-333333333333','agro.public_demand.read'),('tenant-a','33333333-3333-4333-8333-333333333333','platform.organization.manage'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.read'),('tenant-b','44444444-4444-4444-8444-444444444444','agent.grant.execute'),('tenant-b','44444444-4444-4444-8444-444444444444','operations.manage')");
     await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a','55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','tenant','*'),('tenant-b','66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','44444444-4444-4444-8444-444444444444','tenant','*')");
-    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active')",[reviewerMembership,reviewerId]);
-    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole]);
+    await admin.query("INSERT INTO nodaltra_memberships(tenant_id,membership_id,user_id,email,display_name,status) VALUES ('tenant-a',$1,$2,'reviewer@example.com','Reviewer','active'),('tenant-b',$3,$2,'reviewer-b@example.com','Reviewer B','active')",[reviewerMembership,reviewerId,reviewerTenantBMembership]);
+    await admin.query("INSERT INTO nodaltra_membership_role_bindings(tenant_id,binding_id,membership_id,role_id,scope_type,scope_id) VALUES ('tenant-a',$1,$2,$3,'tenant','*'),('tenant-b',$4,$5,'44444444-4444-4444-8444-444444444444','tenant','*')",[reviewerBinding,reviewerMembership,reviewerRole,reviewerTenantBBinding,reviewerTenantBMembership]);
     await admin.query(
       "INSERT INTO nodaltra_role_permissions(tenant_id,role_id,permission_code) VALUES " +
       "('tenant-a','33333333-3333-4333-8333-333333333333','operating_system.baseline.read')," +
@@ -1214,6 +1304,150 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
           "INSERT INTO nodaltra_agro_lots(tenant_id,location_id,production_lot_id,production_unit_id,lot_code,product_category,product_code,product_name,quantity_produced,quantity_available,quantity_unit,currency,state_code,municipality_code,municipality_name,created_by) VALUES ('tenant-b','location-b',$1,$2,'TOM-LOT-01','crop','tomato','Tomate',100,100,'kg','MXN','MX-QRO','22-014','Querétaro',$3)",
           [lotId,sellerUnit,userB]
         );
+        const costWriter=await app.connect();
+        try {
+          await costWriter.query('BEGIN');
+          await costWriter.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)",[userB]);
+          const costInsert=await costWriter.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,production_lot_id,cost_code,description,record_basis,evidence_status,allocation_status,amount_minor,currency,occurred_on,source_ref,evidence_refs,idempotency_key,created_by) VALUES('tenant-b','location-b',$1,$2,'fertilizer','Fertilizante del ciclo','actual','declared','direct',125000,'MXN',DATE '2026-12-15','supplier-invoice:QRO-001','[\"folio:QRO-001\"]'::jsonb,'lot-cost-entry-0001',$3) RETURNING cost_entry_id",
+            ['91000000-0000-4000-8000-000000000001',lotId,userB]
+          );
+          assert.equal(costInsert.rowCount,1);
+          const v2CostEntryId='93000000-0000-4000-8000-000000000001';
+          const v2AllocationId='94000000-0000-4000-8000-000000000001';
+          const coverageAttestationId='95000000-0000-4000-8000-000000000001';
+          const v2CostInsert=await costWriter.query(
+            "INSERT INTO public.nodaltra_agro_cost_entries_v2(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-b','location-b',$1,'cost','crop','fertilizer','actual','consumed_input',timestamptz '2026-12-15 12:00:00+00',25000,'MXN','manual','v2-manual-cost-001','primary','declared','[]'::jsonb,'v2-cost-entry-0001',repeat('c',64),$2) RETURNING cost_entry_id",
+            [v2CostEntryId,userB]
+          );
+          assert.equal(v2CostInsert.rowCount,1);
+          const v2AllocationInsert=await costWriter.query(
+            "INSERT INTO public.nodaltra_agro_cost_allocations_v2(tenant_id,location_id,allocation_id,cost_entry_id,allocation_type,target_type,production_lot_id,allocated_amount_minor,allocation_method,idempotency_key,request_sha256,actor_id) VALUES('tenant-b','location-b',$1,$2,'allocation','production_lot',$3,25000,'direct','v2-cost-allocation-0001',repeat('d',64),$4) RETURNING allocation_id",
+            [v2AllocationId,v2CostEntryId,lotId,userB]
+          );
+          assert.equal(v2AllocationInsert.rowCount,1);
+          await costWriter.query("SAVEPOINT v2_cost_actor_spoof");
+          await assert.rejects(
+            ()=>costWriter.query(
+              "INSERT INTO public.nodaltra_agro_cost_entries_v2(tenant_id,location_id,cost_entry_id,entry_type,domain,cost_code,record_basis,recognition_basis,incurred_at,amount_minor,currency,source_type,source_id,source_component,evidence_status,evidence,idempotency_key,request_sha256,actor_id) VALUES('tenant-b','location-b',$1,'cost','crop','seed','actual','consumed_input',now(),100,'MXN','manual','v2-forged-cost-001','primary','declared','[]'::jsonb,'v2-forged-entry-0001',repeat('e',64),$2)",
+              ['93000000-0000-4000-8000-000000000002',userA]
+            ),
+            error=>error.message.includes("scope/actor mismatch")
+          );
+          await costWriter.query("ROLLBACK TO SAVEPOINT v2_cost_actor_spoof");
+          await costWriter.query("RELEASE SAVEPOINT v2_cost_actor_spoof");
+          const coverageCodes=['seed','fertilizer','crop_protection','feed','veterinary','medicine','breeding','labor','family_labor','water','energy','fuel','machinery_rental','machinery_depreciation','land_rent','land_opportunity','harvesting','packaging','sorting','storage','cold_storage','transport','commission','insurance','maintenance','financing','administration','other'];
+          const coverageInsert=await costWriter.query(
+            "INSERT INTO public.nodaltra_agro_cost_coverage_attestations(tenant_id,location_id,attestation_id,production_lot_id,coverage_status,cost_scope,period_start,period_end,included_cost_codes,excluded_cost_codes,evidence,note,idempotency_key,request_sha256,actor_id) VALUES('tenant-b','location-b',$1,$2,'complete','full_economic',DATE '2026-01-01',DATE '2026-12-31',$3::text[],'{}'::text[],'[\"manager-coverage-test\"]'::jsonb,'Cobertura integral de costos comprobada para prueba PostgreSQL.','v2-cost-coverage-0001',repeat('f',64),$4) RETURNING attestation_id",
+            [coverageAttestationId,lotId,coverageCodes,userB]
+          );
+          assert.equal(coverageInsert.rowCount,1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2 WHERE cost_entry_id=$1",[v2CostEntryId])).rows[0].count),1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2 WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          await costWriter.query("SAVEPOINT cost_entry_spoof");
+          await assert.rejects(
+            ()=>costWriter.query(
+              "INSERT INTO public.nodaltra_agro_cost_entries(tenant_id,location_id,cost_entry_id,production_lot_id,cost_code,description,record_basis,evidence_status,allocation_status,amount_minor,currency,occurred_on,source_ref,evidence_refs,idempotency_key,created_by) VALUES('tenant-b','location-b',$1,$2,'seed','Actor spoof test','actual','declared','direct',100,'MXN',DATE '2026-12-15','spoof:entry','[]'::jsonb,'lot-cost-entry-forged',$3)",
+              ['91000000-0000-4000-8000-000000000002',lotId,userA]
+            ),
+            error=>error.message.includes("author must match")
+          );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_entry_spoof");
+          await costWriter.query("RELEASE SAVEPOINT cost_entry_spoof");
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries WHERE production_lot_id=$1",[lotId])).rows[0].count),1);
+          await costWriter.query("SAVEPOINT cost_self_review");
+          await assert.rejects(
+            ()=>costWriter.query(
+              "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'verified','Self review must fail','[\"self-review\"]'::jsonb,'lot-cost-review-self',$3)",
+              ['92000000-0000-4000-8000-000000000002','91000000-0000-4000-8000-000000000001',userB]
+            ),
+            error=>error.message.includes("different authorized actor")
+          );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_self_review");
+          await costWriter.query("RELEASE SAVEPOINT cost_self_review");
+          await costWriter.query("SELECT set_config('app.user_id',$1,true)",[reviewerId]);
+          await costWriter.query("SAVEPOINT cost_review_spoof");
+          await assert.rejects(
+            ()=>costWriter.query(
+              "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'rejected','Actor spoof review','[]'::jsonb,'lot-cost-review-forged',$3)",
+              ['92000000-0000-4000-8000-000000000003','91000000-0000-4000-8000-000000000001',userB]
+            ),
+            error=>error.message.includes("reviewer must match")
+          );
+          await costWriter.query("ROLLBACK TO SAVEPOINT cost_review_spoof");
+          await costWriter.query("RELEASE SAVEPOINT cost_review_spoof");
+          await costWriter.query(
+            "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES('tenant-b','location-b',$1,$2,'verified','Factura cotejada con documento de compra','[\"reviewed-folio:QRO-001\"]'::jsonb,'lot-cost-review-0001',$3)",
+            ['92000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001',reviewerId]
+          );
+          assert.equal(Number((await costWriter.query("SELECT count(*) FROM public.nodaltra_agro_cost_reviews WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001'])).rows[0].count),1);
+          await costWriter.query('COMMIT');
+        } catch(error) { await costWriter.query('ROLLBACK'); throw error; }
+        finally { costWriter.release(); }
+        // Verify the immutable triggers after the writer transaction has committed
+        // so the administrative connection can see and actually target the rows.
+        const costAdmin=await admin.connect();
+        try {
+          await costAdmin.query('BEGIN');
+          await costAdmin.query("SELECT set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-b',true)");
+          await costAdmin.query("SAVEPOINT cost_entry_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_entries SET amount_minor=0 WHERE production_lot_id=$1",[lotId]),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT cost_entry_immutable");
+          await costAdmin.query("SAVEPOINT cost_review_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_reviews SET review_note='tampered' WHERE cost_entry_id=$1",['91000000-0000-4000-8000-000000000001']),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT cost_review_immutable");
+          await costAdmin.query("SAVEPOINT v2_cost_entry_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_entries_v2 SET amount_minor=0 WHERE cost_entry_id=$1",['93000000-0000-4000-8000-000000000001']),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT v2_cost_entry_immutable");
+          await costAdmin.query("SAVEPOINT v2_cost_allocation_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_allocations_v2 SET allocated_amount_minor=1 WHERE allocation_id=$1",['94000000-0000-4000-8000-000000000001']),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT v2_cost_allocation_immutable");
+          await costAdmin.query("SAVEPOINT v2_cost_coverage_immutable");
+          await assert.rejects(
+            ()=>costAdmin.query("UPDATE public.nodaltra_agro_cost_coverage_attestations SET note='tampered' WHERE attestation_id=$1",['95000000-0000-4000-8000-000000000001']),
+            error=>error.message.includes("append-only")
+          );
+          await costAdmin.query("ROLLBACK TO SAVEPOINT v2_cost_coverage_immutable");
+          await costAdmin.query('ROLLBACK');
+        } catch(error) {
+          try { await costAdmin.query('ROLLBACK'); } catch {}
+          throw error;
+        } finally { costAdmin.release(); }
+        const crossTenantCostReader=await app.connect();
+        try {
+          await crossTenantCostReader.query('BEGIN');
+          await crossTenantCostReader.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-a',true),set_config('app.location_id','location-a',true)",[userA]);
+          assert.equal(Number((await crossTenantCostReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries")).rows[0].count),0);
+          assert.equal(Number((await crossTenantCostReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_reviews")).rows[0].count),0);
+          assert.equal(Number((await crossTenantCostReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2")).rows[0].count),0);
+          assert.equal(Number((await crossTenantCostReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2")).rows[0].count),0);
+          assert.equal(Number((await crossTenantCostReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations")).rows[0].count),0);
+          await crossTenantCostReader.query('COMMIT');
+        } catch(error) { await crossTenantCostReader.query('ROLLBACK'); throw error; }
+        finally { crossTenantCostReader.release(); }
+        const sameTenantWrongLocationReader=await app.connect();
+        try {
+          await sameTenantWrongLocationReader.query('BEGIN');
+          await sameTenantWrongLocationReader.query("SELECT set_config('app.user_id',$1,true),set_config('app.tenant_id','tenant-b',true),set_config('app.location_id','location-a',true)",[userB]);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_entries_v2")).rows[0].count),0);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_allocations_v2")).rows[0].count),0);
+          assert.equal(Number((await sameTenantWrongLocationReader.query("SELECT count(*) FROM public.nodaltra_agro_cost_coverage_attestations")).rows[0].count),0);
+          await sameTenantWrongLocationReader.query('COMMIT');
+        } catch(error) { await sameTenantWrongLocationReader.query('ROLLBACK'); throw error; }
+        finally { sameTenantWrongLocationReader.release(); }
         await admin.query(
           "INSERT INTO nodaltra_b2b_listings(tenant_id,location_id,listing_id,title,description,category,unit,price_minor,currency,minimum_quantity,available_quantity,region,status,published,created_by) VALUES ('tenant-b','location-b',$1,'Tomate','Tomate de lote trazable','crop','kg',2000,'MXN',10,100,'Querétaro','active',true,$2)",
           [listingId,userB]

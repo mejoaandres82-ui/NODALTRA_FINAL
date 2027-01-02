@@ -400,6 +400,51 @@ test("operating baseline records existing systems and pathways with read-only in
   assert.equal(normalized.dataPolicy.modelTrainingAllowed, false);
 });
 
+test("geospatial site requiere bbox acotado, confirmación del propietario y disclosure explícito a Copernicus", () => {
+  const baseline = trustBaseline();
+  baseline.systems.push({
+    systemId: "copernicus_public_search", systemType: "government_portal", displayName: "Copernicus STAC",
+    ownerRole: "operations_owner", integrationMode: "public_api_read", accessMode: "read_only",
+    credentialReference: null, sourceRefs: ["copernicus_stac"], dataClasses: ["geospatial_location"],
+    criticality: "high", expectedIntervalMinutes: 1440, connectionStatus: "owner_confirmed"
+  });
+  baseline.monitoringConsent.purposeCodes.push("geospatial_catalog_search");
+  baseline.dataPolicy.permittedPurposes.push("geospatial_catalog_search");
+  baseline.dataPolicy.permittedDataClasses.push("geospatial_location");
+  baseline.geospatialSites = [{
+    siteId: "qro_field_01", displayName: "Parcela El Marqués", bbox: [-100.4,20.5,-100.3,20.6],
+    providerIds: ["copernicus_stac"], purposeCode: "geospatial_catalog_search",
+    externalDisclosureAcknowledged: true, confirmedByActorId: baseline.ownerActorId, confirmedAt: "2026-12-30T12:00:00Z"
+  }];
+  const normalized = validateOperatingSystemBaseline(baseline);
+  assert.deepEqual(normalized.geospatialSites[0].bbox, [-100.4,20.5,-100.3,20.6]);
+  assert.equal(normalized.geospatialSites[0].externalDisclosureAcknowledged, true);
+});
+
+test("geospatial sites reject missing external disclosure and unregistered Copernicus systems", () => {
+  const baseline = trustBaseline();
+  baseline.systems.push({
+    systemId: "copernicus_public_search", systemType: "government_portal", displayName: "Copernicus STAC",
+    ownerRole: "operations_owner", integrationMode: "public_api_read", accessMode: "read_only",
+    credentialReference: null, sourceRefs: ["copernicus_stac"], dataClasses: ["geospatial_location"],
+    criticality: "high", expectedIntervalMinutes: 1440, connectionStatus: "owner_confirmed"
+  });
+  baseline.monitoringConsent.purposeCodes.push("geospatial_catalog_search");
+  baseline.dataPolicy.permittedPurposes.push("geospatial_catalog_search");
+  baseline.dataPolicy.permittedDataClasses.push("geospatial_location");
+  baseline.geospatialSites = [{
+    siteId: "qro_field_01", displayName: "Parcela El Marqués", bbox: [-100.4,20.5,-100.3,20.6],
+    providerIds: ["copernicus_stac"], purposeCode: "geospatial_catalog_search",
+    externalDisclosureAcknowledged: false, confirmedByActorId: baseline.ownerActorId, confirmedAt: "2026-12-30T12:00:00Z"
+  }];
+  assert.throws(() => validateOperatingSystemBaseline(baseline), { code: "GEOSPATIAL_SITE_EXTERNAL_DISCLOSURE_REQUIRED" });
+  const unregistered = trustBaseline();
+  unregistered.monitoringConsent.purposeCodes.push("geospatial_catalog_search");
+  unregistered.dataPolicy.permittedPurposes.push("geospatial_catalog_search");
+  unregistered.dataPolicy.permittedDataClasses.push("geospatial_location");
+  unregistered.geospatialSites = baseline.geospatialSites.map(site => ({ ...site, externalDisclosureAcknowledged: true }));
+  assert.throws(() => validateOperatingSystemBaseline(unregistered), { code: "COPERNICUS_PUBLIC_SYSTEM_REQUIRED" });
+});
 test("operating baseline rejects write connectors, raw credentials, unconsented monitoring and cross-tenant reuse", () => {
   const writeAccess = trustBaseline();
   writeAccess.systems[0].accessMode = "read_write";

@@ -19,6 +19,8 @@ import { runScheduledWeatherIngestion } from "./weather-ingestion.mjs";
 import { normalizeProducerSignalRequest, storeProducerSignal, normalizeProducerSignalEvent, appendProducerSignalEvent } from "./producer-signals.mjs";
 import { readAgroEconomicIntelligence } from "./agro-economic-intelligence.mjs";
 import { readAgroLivestockIntelligence } from "./agro-livestock-intelligence.mjs";
+import { readDenueEstablishmentReference, validateDenueReferenceQuery } from "./agro-denue-reference.mjs";
+import { fetchInegiBieIndicator, fetchInegiDenueByActivity } from "./data-acquisition-integrations.mjs";
 import { normalizeFlowEventRow, normalizeFlowEvent } from "./flow-observability.mjs";
 import { DeviceRegistryError } from "../../../packages/nodaltra-postgres-command-ledger/src/device-registry.mjs";
 import { applyCatalogSnapshot, CatalogSyncError } from "../../../packages/nodaltra-postgres-command-ledger/src/catalog-sync.mjs";
@@ -304,6 +306,7 @@ app.post("/api/agents/assist", async context => {
   if (permissions.has("agro.reference.read") || permissions.has("operations.read")) {
     enabledTools.add("get_agro_economic_reference");
     enabledTools.add("get_livestock_reference");
+    enabledTools.add("get_denue_establishment_reference");
   }
   if (permissions.has("agro.public_demand.read")) enabledTools.add("get_public_buyer_demand");
   if (permissions.has("operations.read")) enabledTools.add("get_agro_lot_decision_context");
@@ -403,6 +406,27 @@ app.post("/api/agents/assist", async context => {
         };
       });
     }
+    if (name === "get_denue_establishment_reference") {
+      const permission = permissions.has("agro.reference.read") ? "agro.reference.read" : "operations.read";
+      let query;
+      try {
+        query = validateDenueReferenceQuery({
+          municipality: typeof args.municipality === "string" ? args.municipality : "",
+          activityCode: typeof args.activityCode === "string" ? args.activityCode : null,
+          limit: args.limit == null ? 10 : args.limit,
+          offset: args.offset == null ? 0 : args.offset
+        });
+      } catch (error) {
+        return {
+          ok: false,
+          code: error.code || "INVALID_DENUE_REFERENCE_QUERY",
+          message: error.message || "La consulta DENUE no es válida."
+        };
+      }
+      return withAuthorizedScope(env, user, scope, permission, async client =>
+        readDenueEstablishmentReference(client, query)
+      );
+    }
     if (name === "get_agro_economic_reference" || name === "get_livestock_reference") {
       const permission=permissions.has("agro.reference.read")?"agro.reference.read":"operations.read";
       const stateCode=typeof args.stateCode==="string"?args.stateCode.toUpperCase():"MX-PUE";
@@ -425,6 +449,7 @@ app.post("/api/agents/assist", async context => {
               minimum:row.price_min,maximum:row.price_max,mode:row.price_mode,
               currency:row.currency_code,source:row.source_name,sourceUrl:row.source_url
             })),
+            evidenceAssessment:data.evidenceAssessment,
             interpretationRules:data.interpretationRules
           };
         }
@@ -607,7 +632,126 @@ app.get("/api/agro/livestock", async context => {
   return context.json(intelligence);
 });
 
+// SIAP municipal annual crop-production reference data. Read-only inside authorized tenant scope.
+app.get("/api/agro/crop-production", async context => {
+  const user = await requireUser(context, context.env || {});
+  const stateCode = String(context.req.query("state") || "MX-QRO").trim().toUpperCase();
+  const municipalityCode = String(context.req.query("municipality") || "").trim();
+  const crop = String(context.req.query("crop") || "").trim();
+  const yearValue = context.req.query("year");
+  const year = yearValue == null || yearValue === "" ? null : Number(yearValue);
+  const limitValue = context.req.query("limit");
+  const limit = limitValue == null || limitValue === "" ? 100 : Number(limitValue);
+  const offsetValue = context.req.query("offset");
+  const offset = offsetValue == null || offsetValue === "" ? 0 : Number(offsetValue);
+  if (!/^MX-[A-Z]{3}$/.test(stateCode)) throw new HttpInputError("INVALID_STATE_CODE", "Usa una clave geográfica con formato MX-XXX.");
+  if (municipalityCode && !/^\d{2}-\d{3}$/.test(municipalityCode)) throw new HttpInputError("INVALID_MUNICIPALITY_CODE", "Usa una clave municipal con formato EE-MMM.");
+  if (crop.length > 100 || (crop && !/^[\p{L}\p{N} ._()/-]+$/u.test(crop))) throw new HttpInputError("INVALID_CROP_FILTER", "El filtro de cultivo contiene caracteres no permitidos o supera 100 caracteres.");
+  if (year !== null && (!Number.isInteger(year) || year < 2003 || year > 2025)) throw new HttpInputError("INVALID_AGRICULTURAL_YEAR", "El año agrícola debe estar entre 2003 y 2025.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpInputError("INVALID_RESULT_LIMIT", "limit debe estar entre 1 y 200.");
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw new HttpInputError("INVALID_RESULT_OFFSET", "offset debe estar entre 0 y 100000.");
+  const result = await withAuthorizedScope(
+    context.env || {}, user, scopeHeaders(context), "operations.read", async client => {
+      const parameters = [stateCode, municipalityCode || null, year, crop || null];
+      const filter = "geography_code=$1 AND ($2::text IS NULL OR municipality_code=$2) AND ($3::integer IS NULL OR agricultural_year=$3) AND ($4::text IS NULL OR crop_code=$4 OR lower(crop_name) LIKE '%' || lower($4) || '%')";
+      const select = [
+        'SELECT agricultural_year AS "agriculturalYear",geography_code AS "geographyCode",geography_label AS "stateName",',
+        'municipality_code AS "municipalityCode",municipality_label AS "municipalityName",crop_code AS "cropCode",crop_name AS "cropName",',
+        'variety_code AS "varietyCode",variety_name AS "varietyName",production_unit AS "productionUnit",cycle_code AS "cycleCode",cycle_name AS "cycleName",',
+        'modality_code AS "modalityCode",modality_name AS "modalityName",sown_area_ha AS "sownAreaHa",harvested_area_ha AS "harvestedAreaHa",damaged_area_ha AS "damagedAreaHa",',
+        'production_volume AS "productionVolume",yield_per_ha AS "yieldPerHa",average_rural_price_mxn AS "averageRuralPriceMxn",price_unit AS "priceUnit",',
+        'production_value_source_thousand_mxn AS "productionValueSourceThousandMxn",production_value_mxn AS "productionValueMxn",source_sha256 AS "sourceSha256",source_url AS "sourceUrl",imported_at AS "importedAt"',
+        'FROM public.nodaltra_agro_ref_crop_production WHERE ', filter,
+        'ORDER BY agricultural_year DESC,crop_name,variety_name,cycle_name,modality_name LIMIT $5 OFFSET $6'
+      ].join(" ");
+      const [records, summary] = await Promise.all([
+        client.query(select, [...parameters, limit, offset]),
+        client.query("SELECT count(*)::integer AS total,max(agricultural_year)::integer AS latest_year,max(imported_at) AS latest_imported_at FROM public.nodaltra_agro_ref_crop_production WHERE " + filter, parameters)
+      ]);
+      return {
+        sourceCode:"SIAP_AGRICOLA_MUNI", stateCode, municipalityCode:municipalityCode || null, crop:crop || null, year,
+        total:summary.rows[0].total, latestYear:summary.rows[0].latest_year, latestImportedAt:summary.rows[0].latest_imported_at,
+        limit, offset, records:records.rows
+      };
+    }
+  );
+  return context.json({ok:true,...result});
+});
 
+
+// INEGI BIE: allowlisted indicator IDs only; credentials remain server-side.
+app.get("/api/agro/inegi/indicators/:indicatorId", async context => {
+  const user = await requireUser(context, context.env || {});
+  const indicatorId = context.req.param("indicatorId");
+  const geographyCode = String(context.req.query("geography") || "00");
+  const historical = context.req.query("historical") !== "false";
+  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
+    try {
+      return await fetchInegiBieIndicator({
+        indicatorId, geographyCode, historical,
+        token: context.env?.INEGI_BIE_TOKEN,
+        allowedIndicatorIds: context.env?.INEGI_BIE_ALLOWED_INDICATORS
+      });
+    } catch (error) {
+      return { connectorError: error };
+    }
+  });
+  if (result.connectorError) {
+    const error = result.connectorError;
+    return context.json({ ok:false, error:error.code || "INEGI_BIE_FAILED", message:error.message }, error.status || 502);
+  }
+  return context.json({ ok:true, ...result });
+});
+
+// DENUE: municipal SCIAN query. The adapter suppresses contact fields and exact address.
+app.get("/api/agro/inegi/denue", async context => {
+  const user = await requireUser(context, context.env || {});
+  const municipality = String(context.req.query("municipality") || "");
+  if (!/^\d{5}$/.test(municipality)) throw new HttpInputError("INVALID_INEGI_MUNICIPALITY", "municipality requiere la clave geoestadística de cinco dígitos.");
+  const result = await withAuthorizedScope(context.env || {}, user, scopeHeaders(context), "operations.read", async () => {
+    try {
+      return await fetchInegiDenueByActivity({
+        stateCode:municipality.slice(0,2),
+        municipalityCode:municipality.slice(2),
+        activityCode:String(context.req.query("activity") || ""),
+        start:context.req.query("start") == null ? 1 : Number(context.req.query("start")),
+        limit:context.req.query("limit") == null ? 20 : Number(context.req.query("limit")),
+        token:context.env?.INEGI_DENUE_TOKEN,
+        allowedActivityCodes:context.env?.INEGI_DENUE_ALLOWED_ACTIVITY_CODES
+      });
+    } catch (error) {
+      return { connectorError:error };
+    }
+  });
+  if (result.connectorError) {
+    const error = result.connectorError;
+    return context.json({ ok:false, error:error.code || "INEGI_DENUE_FAILED", message:error.message }, error.status || 502);
+  }
+  return context.json({ ok:true, ...result });
+});
+
+// Persisted DENUE directory: authenticated, scoped, no contact or exact-address fields.
+app.get("/api/agro/inegi/denue/reference", async context => {
+  const user = await requireUser(context, context.env || {});
+  let query;
+  try {
+    query = validateDenueReferenceQuery({
+      municipality: String(context.req.query("municipality") || ""),
+      activityCode: context.req.query("activity") || null,
+      limit: context.req.query("limit") == null ? 25 : Number(context.req.query("limit")),
+      offset: context.req.query("offset") == null ? 0 : Number(context.req.query("offset"))
+    });
+  } catch (error) {
+    throw new HttpInputError(error.code || "INVALID_DENUE_REFERENCE_QUERY", error.message);
+  }
+  const result = await withAuthorizedScope(
+    context.env || {}, user, scopeHeaders(context), "operations.read",
+    client => readDenueEstablishmentReference(client, query)
+  );
+  return context.json({ ok: true, ...result });
+});
+
+// Copernicus STAC: public search metadata only, with bounded farm-scale geometry and time.
 const getPool = env => createPgPool(env);
 
 async function assertTenantModule(client, tenantId, moduleCode) {
