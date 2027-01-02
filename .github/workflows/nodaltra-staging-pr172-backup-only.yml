@@ -1,0 +1,128 @@
+name: NODALTRA staging PR 172 encrypted backup only
+
+on:
+  push:
+    branches:
+      - ops/staging-pr172-backup-only-20270102
+    paths:
+      - .github/workflows/nodaltra-staging-pr172-backup-only.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-staging-pr172-backup-only
+  cancel-in-progress: false
+
+jobs:
+  encrypted_backup:
+    name: Create and verify encrypted backup of nodaltra-staging (no migrations)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: staging
+    steps:
+      - name: Check out the exact reviewed PR 172 commit
+        uses: actions/checkout@v4
+        with:
+          ref: 7fe09171d21060186bef5acbe6fdc0ec3ac0e127
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up pinned Node runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Validate backup-only settings and project identity
+        env:
+          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'NODE'
+          const expectedRef = "xsiwxnjrfnnlujgfctsn";
+          const raw = process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL || "";
+          const recipient = process.env.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT || "";
+          if (!raw || !recipient) throw new Error("Missing backup-only staging setting. Values were not printed.");
+          let uri;
+          try { uri = new URL(raw); } catch { throw new Error("Backup URL is not a valid PostgreSQL URI. Value was not printed."); }
+          const valid = ["postgres:", "postgresql:"].includes(uri.protocol) &&
+            uri.hostname.toLowerCase().endsWith(".pooler.supabase.com") &&
+            decodeURIComponent(uri.username) === "postgres." + expectedRef &&
+            uri.port === "5432" && uri.pathname === "/postgres" &&
+            Boolean(uri.password) &&
+            ["require","verify-ca","verify-full"].includes((uri.searchParams.get("sslmode") || "").toLowerCase()) &&
+            !["YOUR-PASSWORD","PROJECT_REF","[","]"].some(token => raw.includes(token));
+          if (!valid) throw new Error("Backup URL must be the IPv4 Session Pooler for nodaltra-staging, port 5432, database postgres, with TLS. Value was not printed.");
+          process.stdout.write("Backup-only configuration validated for nodaltra-staging.\n");
+          NODE
+      - name: Verify the pinned Supabase root CA
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ca_file="$GITHUB_WORKSPACE/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt"
+          expected_fingerprint="807025AD50D4ED219D2C9C7D299C004F824EB00CF7F65AFEF607D07B72E6CAFA"
+          actual_fingerprint="$(openssl x509 -in "$ca_file" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [[ "$actual_fingerprint" != "$expected_fingerprint" ]]; then
+            echo "::error::Supabase root CA fingerprint mismatch. Backup is blocked."
+            exit 1
+          fi
+          openssl x509 -in "$ca_file" -noout -checkend 86400 >/dev/null
+      - name: Install PostgreSQL 17 client and pinned age v1.4.0
+        run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
+      - name: Verify configured post-quantum age recipient
+        env:
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          smoke_file="$RUNNER_TEMP/nodaltra-age-recipient-smoke.age"
+          printf 'NODALTRA staging age recipient compatibility check' |
+            age --recipient "$NODALTRA_STAGING_BACKUP_AGE_RECIPIENT" --output "$smoke_file"
+          test -s "$smoke_file"
+          rm -f "$smoke_file"
+      - name: Create, verify and encrypt staging backup
+        id: backup
+        env:
+          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
+          NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-pr172-backup
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from "node:child_process";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const backup = new URL(process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL);
+          backup.searchParams.set("sslmode", "verify-full");
+          backup.searchParams.set("sslrootcert", caFile);
+          const uri = backup.toString();
+          process.stdout.write("::add-mask::" + uri + "\n");
+          const result = spawnSync("bash", [
+            "apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh"
+          ], {
+            env: { ...process.env, SUPABASE_STAGING_BACKUP_DATABASE_URL: uri },
+            stdio: "inherit"
+          });
+          if (result.error) throw result.error;
+          if (result.signal) throw new Error("Encrypted backup process was terminated by " + result.signal);
+          if (result.status !== 0) process.exit(result.status ?? 1);
+          NODE
+      - name: Upload encrypted staging backup and manifest
+        if: always() && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nodaltra-staging-pr172-pre-migration-backup-only-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nodaltra-staging-pr172-backup/*.dump.age
+            ${{ runner.temp }}/nodaltra-staging-pr172-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record backup-only outcome
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Staging backup-only operation"
+            echo "- Database mutations: none."
+            echo "- Migrations: none."
+            echo "- Worker deployments: none."
+            echo "- Backup step: ${{ steps.backup.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
