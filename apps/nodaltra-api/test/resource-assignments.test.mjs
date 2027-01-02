@@ -80,6 +80,10 @@ test("security audit events are append-only at both migration and runtime privil
   assert.match(migration, /nodaltra_reject_security_audit_mutation/);
   assert.match(migration, /BEFORE UPDATE OR DELETE/);
   assert.match(runtime, /'nodaltra_security_audit_events'/);
+  const appendOnlyStart = runtime.indexOf("const appendOnlyTables = new Set([");
+  const appendOnlyEnd = runtime.indexOf("]);", appendOnlyStart);
+  assert.ok(appendOnlyStart >= 0 && appendOnlyEnd > appendOnlyStart);
+  assert.match(runtime.slice(appendOnlyStart, appendOnlyEnd), /'nodaltra_security_audit_events'/);
   assert.match(runtime, /'054_resource_assignments_and_security_audit\.sql'/);
 });
 
