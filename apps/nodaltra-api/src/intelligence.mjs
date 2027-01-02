@@ -1,10 +1,12 @@
 import { Hono } from "hono";
+import { createHash } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
 import { requireUser } from "./auth.mjs";
 import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { buildAgroLotDecisionContext } from "../../../packages/nodaltra-intelligence-engine/src/index.mjs";
+import { readAgroLotAppendOnlyCostContext } from "./agro-lot-cost-context.mjs";
 
 const api = new Hono();
 const poolFor = env => createPgPool(env);
@@ -13,6 +15,18 @@ const SCOPE_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
 function fail(code, message, status = 400) {
   throw new HttpInputError(code, message, status);
+}
+
+async function queryOptionalAgroEvidence(client, sql, params) {
+  try {
+    const result = await client.query(sql, params);
+    return { rows: result.rows || [], schemaAvailable: true };
+  } catch (error) {
+    if (error?.code === "42P01" || error?.code === "42703") {
+      return { rows: [], schemaAvailable: false };
+    }
+    throw error;
+  }
 }
 
 /**
@@ -66,7 +80,7 @@ export async function resolveAgroLotDecisionContext(client, {
     "l.quantity_sold::text AS \"quantitySold\",l.quantity_lost::text AS \"quantityLost\"," +
     "l.quantity_unit AS \"quantityUnit\",l.currency,l.harvest_on AS \"harvestOn\"," +
     "l.best_before AS \"bestBefore\",l.quality_status AS \"qualityStatus\",l.status," +
-    "l.state_code AS \"stateCode\",l.municipality_name AS \"municipalityName\"," +
+    "l.state_code AS \"stateCode\",l.municipality_code AS \"municipalityCode\",l.municipality_name AS \"municipalityName\",l.attributes," +
     "u.name AS \"productionUnitName\",u.unit_type AS \"productionUnitType\"," +
     "u.verification_status AS \"productionUnitVerificationStatus\",u.productive_area::text AS \"productiveArea\",u.area_unit AS \"areaUnit\"," +
     "c.cycle_type AS \"cycleType\",c.product_name AS \"cycleProductName\",c.species_name AS \"cycleSpeciesName\"," +
@@ -100,6 +114,119 @@ export async function resolveAgroLotDecisionContext(client, {
     [tenantId, locationId, lot.productionLotId]
   );
 
+
+  const permissionSet = new Set(Array.isArray(permissions) ? permissions : []);
+  const costLedgerVisible = permissionSet.has("agro.economics.read");
+  const appendOnlyCostContext = costLedgerVisible
+    ? await readAgroLotAppendOnlyCostContext(client, { tenantId, locationId, lot })
+    : null;
+  const costResult = !costLedgerVisible
+    ? { rows: [], schemaAvailable: null }
+    : appendOnlyCostContext
+      ? { rows: appendOnlyCostContext.costRows, schemaAvailable: appendOnlyCostContext.available }
+      : { rows: [], schemaAvailable: false };
+  const ownOffersVisible = Array.isArray(permissions) && permissions.includes("operations.manage");
+  const ownOfferResult = ownOffersVisible ? await client.query(
+    "SELECT supply_offer_id::text AS \"supplyOfferId\",status,quantity_available::text AS \"quantityAvailable\",quantity_unit AS \"quantityUnit\"," +
+    "price_minor::text AS \"priceMinor\",currency,updated_at AS \"updatedAt\",delivery_from::text AS \"deliveryFrom\",delivery_until::text AS \"deliveryUntil\" " +
+    "FROM public.nodaltra_agro_supply_offers WHERE seller_tenant_id=$1 AND seller_location_id=$2 AND production_lot_id=$3 " +
+    "AND status IN ('draft','published','paused') AND quantity_available>0 ORDER BY updated_at DESC LIMIT 20",
+    [tenantId,locationId,lot.productionLotId]
+  ) : { rows: [] };
+  const publicDemandResult = await client.query(
+    "SELECT public_ref AS \"publicRef\",product_category AS \"productCategory\",product_name AS \"productName\","+
+    "quantity_open::text AS \"quantityOpen\",quantity_unit AS \"quantityUnit\",target_price_minor::text AS \"targetPriceMinor\",currency,"+
+    "destination_state_code AS \"destinationStateCode\",destination_municipality_name AS \"destinationMunicipalityName\","+
+    "delivery_from::text AS \"deliveryFrom\",delivery_until::text AS \"deliveryUntil\" "+
+    "FROM public.nodaltra_agro_public_demand WHERE destination_state_code=$1 AND lower(product_name)=lower($2) "+
+    "AND product_category=$3 AND quantity_unit=$4 AND currency=$5 ORDER BY delivery_from NULLS LAST,public_ref LIMIT 15",
+    [lot.stateCode,lot.productName,lot.productCategory,lot.quantityUnit,lot.currency]
+  );
+  const marketResult = await queryOptionalAgroEvidence(client,
+    "SELECT DISTINCT ON (q.product_code,q.origin,q.quality_grade,q.presentation) q.source_code,q.observed_on::text AS \"observedOn\"," +
+    "q.market_code AS \"marketCode\",q.market_name AS \"marketName\",q.product_code AS \"productCode\",q.product_name AS \"productName\"," +
+    "q.origin,q.quality_grade AS \"qualityGrade\",q.presentation,q.presentation_quantity::text AS \"presentationQuantity\",q.presentation_unit AS \"presentationUnit\"," +
+    "q.normalized_mode_per_kg::text AS \"normalizedModePerKg\",q.currency_code AS \"currencyCode\",q.source_url AS \"sourceUrl\",q.source_sha256 AS \"sourceSha256\"," +
+    "q.source_record_id AS \"sourceRecordId\",q.reviewed_at AS \"reviewedAt\",q.reviewed_by_hash AS \"reviewedByHash\",q.review_status AS \"reviewStatus\" " +
+    "FROM public.nodaltra_agro_ref_market_quotes q WHERE q.source_code='SNIIM_REVIEWED_CAPTURE' AND q.state_code=$1 " +
+    "AND lower(q.product_name)=lower($2) AND q.currency_code=$3 AND q.review_status='human_reviewed' " +
+    "ORDER BY q.product_code,q.origin,q.quality_grade,q.presentation,q.observed_on DESC,q.reviewed_at DESC LIMIT 20",
+    [lot.stateCode,lot.productName,lot.currency]
+  );
+  const siapResult = lot.productCategory==="crop" && lot.municipalityCode
+    ? await queryOptionalAgroEvidence(client,
+        "SELECT agricultural_year AS \"agriculturalYear\",crop_code AS \"cropCode\",crop_name AS \"cropName\",variety_name AS \"varietyName\"," +
+        "cycle_name AS \"cycleName\",modality_name AS \"modalityName\",production_volume::text AS \"productionVolume\",production_unit AS \"productionUnit\"," +
+        "average_rural_price_mxn::text AS \"averageRuralPriceMxn\",price_unit AS \"priceUnit\",source_sha256 AS \"sourceSha256\",source_url AS \"sourceUrl\" " +
+        "FROM public.nodaltra_agro_ref_crop_production WHERE source_code='SIAP_AGRICOLA_MUNI' AND state_code=$1 " +
+        "AND municipality_code=$2 AND lower(crop_name)=lower($3) ORDER BY agricultural_year DESC LIMIT 5",
+        [lot.stateCode,lot.municipalityCode,lot.productName]
+      )
+    : { rows: [], schemaAvailable: null };
+  const costRows=appendOnlyCostContext?.available ? (costResult.rows||[]) : (costResult.rows||[]).map(row=>{
+    const reviewStatus=row.reviewStatus||"pending_review";
+    const references=[...(row.evidenceRefs||[]),...(row.reviewEvidenceRefs||[])];
+    const evidenceStatus=reviewStatus==="rejected"
+      ? "disputed" : reviewStatus==="verified" ? "documented"
+      : row.captureEvidenceStatus==="disputed" ? "disputed" : "declared";
+    return {costId:row.costEntryId,recordBasis:row.recordBasis,evidenceStatus,
+      allocationStatus:row.allocationStatus,sourceRef:row.sourceRef,
+      evidenceRefs:evidenceStatus==="documented"?references:[],
+      amountMinor:row.amountMinor,currencyCode:row.currency,
+      costCode:row.costCode,description:row.description,occurredOn:row.occurredOn,reviewStatus};
+  });
+  const costLedgerAvailable = costLedgerVisible ? costResult.schemaAvailable !== false : null;
+  const costLedgerFormat = appendOnlyCostContext?.versionedLedgerAvailable ? "versioned_v2_plus_legacy_v1" : appendOnlyCostContext?.legacyLedgerAvailable ? "legacy_reviewed" : costLedgerVisible ? "unavailable" : "not_readable";
+  const parentCostAllocations = appendOnlyCostContext?.parentAllocations || [];
+  const costCoverage = appendOnlyCostContext?.coverage || null;
+  const costCoverageAvailable = appendOnlyCostContext?.versionedLedgerAvailable === true && appendOnlyCostContext.coverageAvailable === true;
+  const lotCostContext = {
+    version: appendOnlyCostContext?.available ? "nodaltra-agro-lot-cost-context/v2" : "nodaltra-agro-lot-cost-context/legacy-v1",
+    status: !costLedgerVisible ? "not_readable" : !costLedgerAvailable ? "unavailable" : !appendOnlyCostContext?.versionedLedgerAvailable ? "legacy_schema" :
+      costCoverage?.coverageStatus === "complete" && costCoverage?.costScope === "full_economic" && parentCostAllocations.length === 0 && appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false && appendOnlyCostContext?.legacyReadComplete === true ? "complete" : "incomplete",
+    schema: costLedgerFormat,
+    coverageStatus: costCoverage?.coverageStatus || "missing",
+    costScope: costCoverage?.costScope || null,
+    coverageAvailable: costCoverageAvailable,
+    versionedLedgerAvailable: appendOnlyCostContext?.versionedLedgerAvailable === true,
+    legacyLedgerAvailable: appendOnlyCostContext?.legacyLedgerAvailable === true,
+    legacyReadComplete: appendOnlyCostContext?.legacyReadComplete === true,
+    allocationReadComplete: appendOnlyCostContext?.contextMaterial?.allocationReadComplete !== false,
+    allocationCount: appendOnlyCostContext?.allocationCount ?? costRows.length,
+    parentAllocationCount: parentCostAllocations.length,
+    parentCostAllocations,
+    material: !costLedgerVisible ? null : appendOnlyCostContext?.contextMaterial || {
+      version: "nodaltra-agro-lot-cost-context/legacy-v1",tenantId,locationId,
+      lot: {productionLotId:lot.productionLotId,productionCycleId:lot.productionCycleId||null,productionUnitId:lot.productionUnitId||null,
+        quantityProduced:lot.quantityProduced??null,quantityAvailable:lot.quantityAvailable??null,quantityLost:lot.quantityLost??null,quantityUnit:lot.quantityUnit??null,currency:lot.currency??null},
+      costRows: costRows.map(row=>({costId:row.costId,costCode:row.costCode,recordBasis:row.recordBasis,evidenceStatus:row.evidenceStatus,
+        reviewStatus:row.reviewStatus,allocationStatus:row.allocationStatus,amountMinor:row.amountMinor,currencyCode:row.currencyCode,occurredOn:row.occurredOn,sourceRef:row.sourceRef})),
+      costCoverageStatus: "unavailable"
+    }
+  };
+  const marketReferenceAvailable = marketResult.schemaAvailable !== false;
+  const historicalReferenceAvailable = siapResult.schemaAvailable !== false;
+  const retrievedAt=new Date().toISOString();
+  const ageStatus=value=>{
+    const parsed=new Date(value+"T00:00:00.000Z");
+    if(Number.isNaN(parsed.getTime()))return "unavailable";
+    const age=Math.floor((Date.now()-parsed.getTime())/86400000);
+    return age<0?"unavailable":age<=3?"fresh":age<=7?"aging":"stale";
+  };
+  const marketQuotes=(marketResult.rows||[]).map(row=>{
+    const verified=typeof row.sourceSha256==="string"&&/^[a-f0-9]{64}$/.test(row.sourceSha256)
+      &&typeof row.reviewedByHash==="string"&&/^[a-f0-9]{64}$/.test(row.reviewedByHash)
+      &&row.reviewStatus==="human_reviewed";
+    const minor=Number.isFinite(Number(row.normalizedModePerKg))?Math.round(Number(row.normalizedModePerKg)*100):null;
+    return {...row,verified,freshness:ageStatus(row.observedOn),
+      priceMinor:Number.isSafeInteger(minor)&&minor>0?String(minor):null,
+      sourceRef:"SNIIM:"+String(row.sourceRecordId||row.productCode),
+      use:"dated_wholesale_reference_only"};
+  });
+  const ownOffers=(ownOfferResult.rows||[]).map(row=>({...row,
+    sourceSha256:createHash("sha256").update(JSON.stringify(row)).digest("hex"),
+    sourceRef:"nodaltra_supply_offer:"+row.supplyOfferId,priceBasis:"seller_asking"}));
+
   return buildAgroLotDecisionContext({
     tenantId, locationId, actorId,
     permissions: Array.isArray(permissions) ? permissions : [],
@@ -107,7 +234,8 @@ export async function resolveAgroLotDecisionContext(client, {
     participant: { membershipId },
     lot,
     quality: qualityResult.rows?.[0] || { count: 0 },
-    traceability: traceabilityResult.rows?.[0] || { count: 0 }
+    traceability: traceabilityResult.rows?.[0] || { count: 0 },
+    economics: { costLedgerVisible, costLedgerAvailable, costLedgerFormat, lotCostContext, costCoverageAvailable, costCoverage, parentCostAllocations, ownOffersVisible, marketReferenceAvailable, historicalReferenceAvailable, productionCosts: costRows, ownOffers, marketQuotes, publicDemandSignals:publicDemandResult.rows||[], siapHistorical: siapResult.rows||[], retrievedAt }
   });
 }
 

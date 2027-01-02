@@ -17,7 +17,12 @@ export const MIGRATION_FILES=Object.freeze([
  '038_agro_fulfillment_guard_scoped_lock.sql','039_agro_livestock_headcount_transfer.sql',
  '040_problem_resolution_core.sql','041_field_assistance_intakes.sql',
  '042_field_intake_events.sql','043_producer_voice_evidence.sql','044_operating_system_monitoring_governance.sql',
- '045_agent_grants_and_tool_call_quotas.sql','046_nodaltra_weather_ingestion.sql'
+ '045_agent_grants_and_tool_call_quotas.sql','046_nodaltra_weather_ingestion.sql','047_siap_agricultural_municipal_reference.sql','048_sniim_reviewed_market_quotes.sql','049_inegi_bie_series_ingestion.sql','050_inegi_denue_establishments.sql','051_agro_lot_cost_ledger.sql',
+ '052_agro_economics_read_permission.sql','053_role_template_version_and_minimum_privilege.sql',
+ '054_resource_assignments_and_security_audit.sql','055_procurement_maker_checker_and_audit_expansion.sql',
+ '056_security_audit_operations_coverage.sql','057_agro_quality_public_evidence.sql',
+ '058_agro_cost_source_ledger_v2.sql','059_agro_input_inventory_ledger.sql',
+ '060_agro_cost_coverage_attestations.sql'
 ]);
 
 export async function createPostgresPool({
@@ -279,7 +284,10 @@ export async function runMigrations(pool, { appRole = null } = {}) {
     'nodaltra_domain_events','nodaltra_kitchen_ticket_transitions',
     'nodaltra_business_model_profile_revisions','nodaltra_shipment_events',
     'nodaltra_payment_events','nodaltra_b2b_order_events',
-    'nodaltra_agro_loss_events','nodaltra_agro_quality_checks',
+    'nodaltra_agro_cost_entries','nodaltra_agro_cost_reviews',
+    'nodaltra_agro_cost_entries_v2','nodaltra_agro_cost_allocations_v2',
+    'nodaltra_agro_cost_coverage_attestations',
+     'nodaltra_agro_loss_events','nodaltra_agro_quality_checks',
     'nodaltra_agro_traceability_events','nodaltra_agro_livestock_health_events',
     'nodaltra_agro_livestock_feed_records','nodaltra_agro_livestock_weight_records',
     'nodaltra_agro_livestock_reproduction_events','nodaltra_agro_livestock_movements',

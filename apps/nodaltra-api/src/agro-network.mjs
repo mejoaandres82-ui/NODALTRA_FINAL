@@ -410,4 +410,149 @@ api.post("/herds/:herdId/movements",async ctx=>{
  return ctx.json({ok:true,movement:result},result.replayed?200:201);
 });
 
+
+api.get("/lots/:lotId/costs",async ctx=>{
+ const result=await scoped(ctx,"operations.manage","agro_production",async(c,a,u)=>{
+  const lot=id(ctx.req.param("lotId"),"lotId");
+  let rows;
+  try {
+   rows=await c.query(
+    `SELECT ce.cost_entry_id AS "costEntryId",ce.cost_code AS "costCode",ce.description,
+            ce.record_basis AS "recordBasis",ce.evidence_status AS "captureEvidenceStatus",
+            coalesce(review.review_status,'pending_review') AS "reviewStatus",
+            ce.allocation_status AS "allocationStatus",ce.allocation_method AS "allocationMethod",
+            allocation_note AS "allocationNote",amount_minor::text AS "amountMinor",
+            currency,occurred_on AS "occurredOn",source_ref AS "sourceRef",
+            jsonb_array_length(evidence_refs)::integer AS "evidenceReferenceCount",
+            created_at AS "createdAt",ce.created_by IS DISTINCT FROM $4::uuid AS "canReview"
+       FROM public.nodaltra_agro_cost_entries ce
+       LEFT JOIN LATERAL (
+         SELECT review_status FROM public.nodaltra_agro_cost_reviews r
+          WHERE r.tenant_id=ce.tenant_id AND r.location_id=ce.location_id AND r.cost_entry_id=ce.cost_entry_id
+          ORDER BY reviewed_at DESC,cost_review_id DESC LIMIT 1
+       ) review ON true
+      WHERE ce.tenant_id=$1 AND ce.location_id=$2 AND ce.production_lot_id=$3
+      ORDER BY ce.occurred_on DESC,ce.created_at DESC LIMIT 250`,
+    [a.tenantId,a.locationId,lot,u.userId]
+   );
+  } catch(error) {
+   if(error?.code==="42P01"||error?.code==="42703") {
+    return {canManage:true,schemaAvailable:false,costEntries:[]};
+   }
+   throw error;
+  }
+  return {
+    canManage:true,
+    schemaAvailable:true,
+    costEntries:rows.rows
+  };
+ });
+ return ctx.json({ok:true,...result});
+});
+
+api.post("/lots/:lotId/costs",async ctx=>{
+ origin(ctx);
+ const b=obj(await readJson(ctx,12000));
+ let result;
+ try {
+  result=await scoped(ctx,"operations.manage","agro_production",async(c,a,u)=>{
+  const lot=id(ctx.req.param("lotId"),"lotId");
+  const key=str(b.idempotencyKey,"idempotencyKey",180);
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[a.tenantId+":"+a.locationId+":agro-cost:"+key]);
+  const prior=await c.query(
+   "SELECT cost_entry_id AS \"costEntryId\",production_lot_id AS \"productionLotId\" FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,key]
+  );
+  if(prior.rowCount) {
+   if(prior.rows[0].productionLotId!==lot) fail("IDEMPOTENCY_SCOPE_CONFLICT","La clave idempotente pertenece a otro lote.",409);
+   return {...prior.rows[0],replayed:true};
+  }
+  const lotResult=await c.query(
+   "SELECT currency FROM public.nodaltra_agro_lots WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 FOR UPDATE",
+   [a.tenantId,a.locationId,lot]
+  );
+  if(!lotResult.rowCount) fail("LOT_NOT_FOUND","Lote no encontrado en esta sucursal.",404);
+  const categories=new Set(["seed","fertilizer","crop_protection","feed","veterinary","labor","fuel","irrigation","energy","machinery","packaging","storage","transport","commission","testing","processing","insurance","finance","other"]);
+  const bases=new Set(["actual","estimated","budget","forecast"]);
+  const evidences=new Set(["documented","declared","disputed"]);
+  const allocations=new Set(["direct","allocated","unallocated"]);
+  const methods=new Set(["direct_invoice","by_area","by_quantity","by_output","labor_hours","machine_hours","manual"]);
+  if(!categories.has(b.costCode)) fail("INVALID_COST_CODE","La categoría de costo no está permitida.");
+  if(!bases.has(b.recordBasis)||!["declared","disputed","documented"].includes(b.evidenceStatus)||!allocations.has(b.allocationStatus)) fail("INVALID_COST_CLASSIFICATION","Clasificación de costo no válida.");
+  const amountText=typeof b.amountMinor==="number"&&Number.isSafeInteger(b.amountMinor)?String(b.amountMinor):b.amountMinor;
+  if(typeof amountText!=="string"||!/^([1-9][0-9]{0,17})$/.test(amountText)||BigInt(amountText)>9223372036854775807n) fail("INVALID_COST_AMOUNT","El importe debe ser entero positivo en centavos.");
+  const currency=ccy(b.currency||lotResult.rows[0].currency);
+  if(currency!==lotResult.rows[0].currency) fail("CURRENCY_MISMATCH","La moneda del costo debe coincidir con la moneda del lote.",409);
+  const evidenceRefs=Array.isArray(b.evidenceRefs)?b.evidenceRefs:[];
+  if(evidenceRefs.length>20||evidenceRefs.some(ref=>typeof ref!=="string"||!ref.trim()||ref.trim().length>240)) fail("INVALID_COST_EVIDENCE","Las referencias de evidencia deben ser texto válido (máximo 20).");
+  if(b.evidenceStatus==="documented") fail("COST_REVIEW_REQUIRED","Los costos capturados no pueden autodeclararse documentados; requieren revisión por otra persona autorizada.");
+  const allocationMethod=b.allocationMethod===""?null:b.allocationMethod??null;
+  const allocationNote=b.allocationNote===""?null:b.allocationNote??null;
+  if(allocationMethod!==null&&!methods.has(allocationMethod)) fail("INVALID_COST_ALLOCATION_METHOD","El método de distribución no está permitido.");
+  if(b.allocationStatus==="allocated"&&(!methods.has(allocationMethod)||typeof allocationNote!=="string"||!allocationNote.trim())) fail("COST_ALLOCATION_DRIVER_REQUIRED","Un costo distribuido requiere método y explicación de asignación.");
+  if(b.allocationStatus==="direct"&&allocationMethod!=null&&allocationMethod!=="direct_invoice") fail("INVALID_COST_ALLOCATION_METHOD","El método no corresponde a un costo directo.");
+  const occurredOn=dt(b.occurredOn||new Date().toISOString(),"occurredOn");
+  if(!occurredOn) fail("INVALID_COST_DATE","La fecha del costo es obligatoria.");
+  const inserted=await c.query(
+   `INSERT INTO public.nodaltra_agro_cost_entries(
+     tenant_id,location_id,cost_entry_id,production_lot_id,cost_code,description,
+     record_basis,evidence_status,allocation_status,allocation_method,allocation_note,
+     amount_minor,currency,occurred_on,source_ref,evidence_refs,idempotency_key,created_by
+   ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::bigint,$13,$14,$15,$16::jsonb,$17,$18)
+   RETURNING cost_entry_id AS "costEntryId",production_lot_id AS "productionLotId",
+             cost_code AS "costCode",amount_minor::text AS "amountMinor",currency,
+             occurred_on AS "occurredOn",record_basis AS "recordBasis",
+             evidence_status AS "evidenceStatus",allocation_status AS "allocationStatus"`,
+   [a.tenantId,a.locationId,randomUUID(),lot,b.costCode,str(b.description,"description",240),b.recordBasis,b.evidenceStatus,b.allocationStatus,allocationMethod,str(allocationNote,"allocationNote",500,true),amountText,currency,occurredOn,str(b.sourceRef,"sourceRef",240),JSON.stringify(evidenceRefs.map(ref=>ref.trim())),key,u.userId]
+  );
+  return {...inserted.rows[0],reviewStatus:"pending_review",replayed:false};
+ });
+ } catch(error) {
+  if(error?.code==="42P01"||error?.code==="42703") return ctx.json({ok:false,error:"AGRO_COST_LEDGER_MIGRATION_PENDING",message:"Aplica la migración 051 del ledger de costos antes de capturar gastos."},503);
+  throw error;
+ }
+ return ctx.json({ok:true,costEntry:result},result.replayed?200:201);
+});
+
+
+api.post("/lots/:lotId/costs/:costEntryId/reviews",async ctx=>{
+ origin(ctx);
+ const b=obj(await readJson(ctx,8000));
+ let result;
+ try {
+  result=await scoped(ctx,"operations.manage","agro_production",async(c,a,u)=>{
+  const lot=id(ctx.req.param("lotId"),"lotId"),entry=id(ctx.req.param("costEntryId"),"costEntryId");
+  const key=str(b.idempotencyKey,"idempotencyKey",180);
+  await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[a.tenantId+":"+a.locationId+":agro-cost-review:"+key]);
+  const prior=await c.query(
+   "SELECT cost_review_id AS \"costReviewId\",cost_entry_id AS \"costEntryId\" FROM public.nodaltra_agro_cost_reviews WHERE tenant_id=$1 AND location_id=$2 AND idempotency_key=$3",
+   [a.tenantId,a.locationId,key]
+  );
+  if(prior.rowCount) {
+   if(prior.rows[0].costEntryId!==entry) fail("IDEMPOTENCY_SCOPE_CONFLICT","La clave idempotente pertenece a otro costo.",409);
+   return {...prior.rows[0],replayed:true};
+  }
+  const target=await c.query(
+   "SELECT created_by AS \"createdBy\" FROM public.nodaltra_agro_cost_entries WHERE tenant_id=$1 AND location_id=$2 AND production_lot_id=$3 AND cost_entry_id=$4",
+   [a.tenantId,a.locationId,lot,entry]
+  );
+  if(!target.rowCount) fail("COST_ENTRY_NOT_FOUND","El costo no existe dentro de esta organización, sucursal y lote.",404);
+  if(target.rows[0].createdBy===u.userId) fail("COST_REVIEW_SEPARATION_REQUIRED","La revisión debe hacerla otra persona autorizada, distinta de quien capturó el costo.",403);
+  if(!["verified","rejected"].includes(b.reviewStatus)) fail("INVALID_COST_REVIEW_STATUS","La revisión debe ser verified o rejected.");
+  const refs=Array.isArray(b.evidenceRefs)?b.evidenceRefs:[];
+  if(refs.length>20||refs.some(ref=>typeof ref!=="string"||!ref.trim()||ref.trim().length>240)) fail("INVALID_COST_EVIDENCE","Las referencias de revisión no son válidas.");
+  if(b.reviewStatus==="verified"&&!refs.length) fail("COST_REVIEW_EVIDENCE_REQUIRED","Para verificar un costo se requiere al menos una referencia documental.");
+  const inserted=await c.query(
+   "INSERT INTO public.nodaltra_agro_cost_reviews(tenant_id,location_id,cost_review_id,cost_entry_id,review_status,review_note,evidence_refs,idempotency_key,reviewed_by) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9) RETURNING cost_review_id AS \"costReviewId\",cost_entry_id AS \"costEntryId\",review_status AS \"reviewStatus\",reviewed_at AS \"reviewedAt\"",
+   [a.tenantId,a.locationId,randomUUID(),entry,b.reviewStatus,str(b.reviewNote,"reviewNote",1000),JSON.stringify(refs),key,u.userId]
+  );
+  return {...inserted.rows[0],replayed:false};
+ });
+ } catch(error) {
+  if(error?.code==="42P01"||error?.code==="42703") return ctx.json({ok:false,error:"AGRO_COST_LEDGER_MIGRATION_PENDING",message:"Aplica la migración 051 del ledger de costos antes de revisar gastos."},503);
+  throw error;
+ }
+ return ctx.json({ok:true,costReview:result},result.replayed?200:201);
+});
+
 export default api;

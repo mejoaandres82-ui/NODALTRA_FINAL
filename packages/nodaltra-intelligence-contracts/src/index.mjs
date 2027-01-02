@@ -424,7 +424,7 @@ export function validateOperatingSystemBaseline(input) {
   object(input, "operatingBaseline");
   exactKeys(input, [
     "schemaVersion","baselineId","version","tenantId","locationId","ownerActorId","status",
-    "jurisdiction","businessProfile","systems","pathways","weatherSites","monitoringPolicy","monitoringConsent",
+    "jurisdiction","businessProfile","systems","pathways","weatherSites","geospatialSites","monitoringPolicy","monitoringConsent",
     "dataPolicy","createdAt","approvedAt","approvedByActorId"
   ], "operatingBaseline");
   if (input.schemaVersion !== 1) fail("UNSUPPORTED_SCHEMA_VERSION", "Solo se admite Operating System Baseline v1.");
@@ -709,6 +709,48 @@ export function validateOperatingSystemBaseline(input) {
     fail("WEATHER_SITE_PUBLIC_API_SYSTEM_REQUIRED", "Debe existir un sistema public_api_read que declare geospatial_location.");
   }
 
+  const geospatialSites = array(input.geospatialSites ?? [], "geospatialSites", 0, 20).map((site, index) => {
+    const field = "geospatialSites[" + index + "]";
+    object(site, field);
+    exactKeys(site, ["siteId","displayName","bbox","providerIds","purposeCode","externalDisclosureAcknowledged","confirmedByActorId","confirmedAt"], field);
+    const siteId = code(site.siteId, field + ".siteId");
+    const bboxValues = array(site.bbox, field + ".bbox", 4, 4).map((value, bboxIndex) => finiteNumber(value, field + ".bbox[" + bboxIndex + "]"));
+    const [west,south,east,north] = bboxValues;
+    if (west < -180 || east > 180 || south < -90 || north > 90 || west >= east || south >= north || east-west > 0.5 || north-south > 0.5) {
+      fail("GEOSPATIAL_SITE_BBOX_INVALID", field + ".bbox debe ser un bbox WGS84 válido de hasta 0.5 grados por lado.");
+    }
+    const providerIds = uniqueCodes(site.providerIds, field + ".providerIds", new Set(["copernicus_stac"]), 1, 1);
+    const purposeCode = code(site.purposeCode, field + ".purposeCode");
+    if (purposeCode !== "geospatial_catalog_search") fail("GEOSPATIAL_SITE_PURPOSE_REQUIRED", field + " requiere geospatial_catalog_search.");
+    const confirmedByActorId = requireUuid(site.confirmedByActorId, field + ".confirmedByActorId");
+    if (confirmedByActorId !== ownerActorId) fail("GEOSPATIAL_SITE_OWNER_CONFIRMATION_REQUIRED", field + " debe ser confirmado por el propietario.");
+    if (!booleanValue(site.externalDisclosureAcknowledged, field + ".externalDisclosureAcknowledged")) {
+      fail("GEOSPATIAL_SITE_EXTERNAL_DISCLOSURE_REQUIRED", field + " requiere autorización explícita para enviar el bbox al catálogo Copernicus.");
+    }
+    const publicSystem = systems.find(system => system.integrationMode === "public_api_read" &&
+      ["owner_confirmed","connected"].includes(system.connectionStatus) &&
+      system.sourceRefs.includes("copernicus_stac") && system.dataClasses.includes("geospatial_location"));
+    if (!publicSystem) fail("COPERNICUS_PUBLIC_SYSTEM_REQUIRED", field + " requiere un sistema Copernicus public_api_read confirmado y de solo lectura.");
+    return {
+      siteId, displayName:text(site.displayName, field + ".displayName", 120), bbox:bboxValues, providerIds, purposeCode,
+      externalDisclosureAcknowledged:true, confirmedByActorId, confirmedAt:dateTime(site.confirmedAt, field + ".confirmedAt")
+    };
+  });
+  if (new Set(geospatialSites.map(site => site.siteId)).size !== geospatialSites.length) {
+    fail("DUPLICATE_GEOSPATIAL_SITE", "siteId debe ser único dentro de geospatialSites.");
+  }
+  if (geospatialSites.length) {
+    if (consentStatus !== "granted" || !["approved","monitoring"].includes(status)) {
+      fail("GEOSPATIAL_SITE_MONITORING_CONSENT_REQUIRED", "Los sitios Copernicus requieren un baseline aprobado y consentimiento vigente.");
+    }
+    if (!purposeCodes.includes("geospatial_catalog_search") || !permittedPurposes.includes("geospatial_catalog_search")) {
+      fail("GEOSPATIAL_SITE_PURPOSE_NOT_AUTHORIZED", "La finalidad geospatial_catalog_search debe constar tanto en el consentimiento como en la política de datos.");
+    }
+    if (!permittedDataClasses.includes("geospatial_location")) {
+      fail("GEOSPATIAL_SITE_DATA_CLASS_REQUIRED", "Los sitios Copernicus requieren geospatial_location en permittedDataClasses.");
+    }
+  }
+
   const createdAt = dateTime(input.createdAt, "baseline.createdAt");
   const approvedAt = nullableDateTime(input.approvedAt, "baseline.approvedAt");
   const approvedByActorId = input.approvedByActorId == null ? null : requireUuid(input.approvedByActorId, "baseline.approvedByActorId");
@@ -723,7 +765,7 @@ export function validateOperatingSystemBaseline(input) {
 
   return {
     schemaVersion: 1, baselineId, version, tenantId, locationId, ownerActorId, status,
-    jurisdiction, businessProfile, systems, pathways, weatherSites, monitoringPolicy, monitoringConsent,
+    jurisdiction, businessProfile, systems, pathways, weatherSites, geospatialSites, monitoringPolicy, monitoringConsent,
     dataPolicy, createdAt, approvedAt, approvedByActorId
   };
 }

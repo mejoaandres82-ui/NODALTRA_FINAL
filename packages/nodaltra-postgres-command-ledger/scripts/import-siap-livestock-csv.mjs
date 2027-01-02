@@ -178,6 +178,7 @@ export async function importSiapLivestockFile({file,databaseUrl=process.env.NODA
  const pool=new Pool({connectionString:databaseUrl,max:2,connectionTimeoutMillis:10000,application_name:"nodaltra-siap-livestock-ingest"});
  const client=await pool.connect();let runId=null;
  try{
+  await client.query("SET ROLE nodaltra_agro_ingest");
   const prior=await client.query("SELECT run_id,status FROM nodaltra_agro_ref_ingestion_runs WHERE source_code=$1 AND source_sha256=$2 LIMIT 1",[SIAP_SOURCE_CODE,sourceSha256]);
   if(prior.rows[0]?.status==="succeeded")return {skipped:true,reason:"El mismo SHA-256 ya se importó correctamente.",sourceSha256,runId:prior.rows[0].run_id};
   const created=await client.query(`INSERT INTO nodaltra_agro_ref_ingestion_runs

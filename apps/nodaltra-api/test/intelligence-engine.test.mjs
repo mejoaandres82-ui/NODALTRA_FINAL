@@ -6,6 +6,7 @@ import {
 import {
   buildAgroLotDecisionContext,
   calculateAgroSaleEconomics,
+  allocateAgroLotCostsToSaleQuantity,
   routeSpecialists,
   createSpecialistTask,
   validateSpecialistResult,
@@ -157,11 +158,7 @@ test("construye un contexto de lote reproducible y fail-closed", async () => {
   assert.match(result.context.actorId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.notEqual(result.context.actorId, ACTOR);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
-  assert.equal(result.context.economicAssessment.status, "insufficient");
-  assert.equal(result.decisionGate.status, "review_required");
-  assert.equal(result.decisionGate.canRecommend, false);
-  assert.equal(result.decisionGate.canExecute, false);
-  assert.ok(result.pathway.some(step => step.status === "blocked_by_integration"));
+
   assert.ok(result.context.facts.some(fact => fact.key === "lot.product_name" && fact.classification === "declared"));
   assert.ok(result.context.facts.some(fact => fact.key === "quality.check_count" && fact.classification === "observed"));
   assert.ok(result.context.facts.some(fact => fact.key === "production_cycle.actual_quantity" && fact.value === "12000.000" && fact.classification === "declared"));
@@ -177,6 +174,23 @@ test("un contexto no afirma autorización ni convierte precio indicativo en ofer
   assert.equal(result.context.legalAssessment.professionalReviewRequired, true);
   assert.match(result.context.economicAssessment.assumptions[0], /no se trata como oferta/i);
   assert.match(result.notices.join(" "), /no certifican por sí mismos/i);
+});
+
+test("prorratea el costo del lote original sobre el volumen todavía disponible", () => {
+  const allocated=allocateAgroLotCostsToSaleQuantity({
+    producedQuantity:"1000.000000",saleQuantity:"250.000000",
+    productionCosts:[{
+      costId:"cost-harvest-001",amountMinor:"100000",recordBasis:"actual",
+      evidenceStatus:"documented",allocationStatus:"direct",
+      sourceRef:"invoice:harvest-001",evidenceRefs:["invoice:harvest-001"],currencyCode:"MXN"
+    }]
+  });
+  assert.equal(allocated[0].amountMinor,"25000");
+  assert.equal(allocated[0].allocationBasisQuantity,"1000.000000");
+  assert.equal(allocated[0].allocationSaleQuantity,"250.000000");
+  assert.throws(()=>allocateAgroLotCostsToSaleQuantity({
+    producedQuantity:"100",saleQuantity:"101",productionCosts:[]
+  }),{code:"INVALID_COST_ALLOCATION_QUANTITY"});
 });
 
 test("calcula net proceeds, margen y break-even con unidades menores enteras", () => {
@@ -353,7 +367,8 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
         assert.match(sql, /WHERE l\.tenant_id=\$1 AND l\.location_id=\$2 AND l\.production_lot_id=\$3::uuid/);
         return { rows: [{
           ...lotFixture(),
-          stateCode: "MX-QRO",
+          stateCode: "MX-QRO", municipalityCode:"22-014",
+          attributes:{presentation:"grain_bulk",qualityGrade:"grade_2"},
           productionUnitName: "Unidad productiva norte"
         }] };
       }
@@ -363,19 +378,108 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
       if (sql.includes("FROM nodaltra_agro_traceability_events")) {
         return { rows: [{ count: 2, latestEventType: "stored", latestOccurredAt: "2026-06-30T11:00:00.000Z", latestEventHash: "ab".repeat(32) }] };
       }
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")) {
+        const error=new Error("relation nodaltra_agro_cost_allocations does not exist");error.code="42P01";throw error;
+      }
+      if (sql.includes("FROM public.nodaltra_agro_cost_entries")) {
+        return { rows: [{
+          costEntryId:"cost-verified-001",costCode:"fertilizer",description:"Fertilizante",
+          recordBasis:"actual",captureEvidenceStatus:"declared",allocationStatus:"direct",
+          amountMinor:"125000",currency:"MXN",occurredOn:"2026-06-15",sourceRef:"invoice:QRO-001",
+          evidenceRefs:["invoice:QRO-001"],reviewStatus:"verified",reviewEvidenceRefs:["reviewed:QRO-001"]
+        }] };
+      }
+      if (sql.includes("FROM public.nodaltra_agro_public_demand")) {
+        assert.match(sql,/lower\(product_name\)=lower\(\$2\)/);
+        return { rows: [{
+          publicRef:"demand-public-001",productCategory:"crop",productName:"Maíz blanco",
+          quantityOpen:"1000",quantityUnit:"kg",targetPriceMinor:"1500",currency:"MXN",
+          destinationStateCode:"MX-QRO",destinationMunicipalityName:"El Marqués",
+          deliveryFrom:"2027-01-15",deliveryUntil:"2027-01-31"
+        }] };
+      }
+      if (sql.includes("FROM public.nodaltra_agro_supply_offers")) {
+        return { rows: [{
+          supplyOfferId:"offer-001",status:"published",quantityAvailable:"5000",quantityUnit:"kg",
+          priceMinor:"2000",currency:"MXN",updatedAt:"2026-06-30T12:00:00.000Z",
+          deliveryFrom:null,deliveryUntil:null
+        }] };
+      }
+      if (sql.includes("FROM public.nodaltra_agro_ref_market_quotes")) {
+        return { rows: [{
+          sourceCode:"SNIIM_REVIEWED_CAPTURE",observedOn:"2026-06-30",marketCode:"QRO",
+          marketName:"Mercado de Abasto",productCode:"maiz_blanco",productName:"Maíz blanco",
+          origin:"Querétaro",qualityGrade:"Primera",presentation:"saco",presentationQuantity:"50",
+          presentationUnit:"kg",normalizedModePerKg:"8.50",currencyCode:"MXN",
+          sourceUrl:"https://www.economia-sniim.gob.mx/Nuevo/",sourceSha256:"a".repeat(64),
+          sourceRecordId:"SNIIM-001",reviewedAt:"2026-06-30T12:00:00.000Z",
+          reviewedByHash:"b".repeat(64),reviewStatus:"human_reviewed"
+        }] };
+      }
+      if (sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
+        return { rows: [{
+          agriculturalYear:2025,cropCode:"001",cropName:"Maíz blanco",varietyName:"Blanco",
+          cycleName:"Primavera-Verano",modalityName:"Temporal",productionVolume:"9500",
+          productionUnit:"Toneladas",averageRuralPriceMxn:"6500",priceUnit:"MXN/Toneladas",
+          sourceSha256:"c".repeat(64),sourceUrl:"https://nube.agricultura.gob.mx/datosAbiertos/Agricola.php"
+        }] };
+      }
       throw new Error("Unexpected SQL in lot resolver");
     }
   };
   const result = await resolveAgroLotDecisionContext(fakeClient, {
     tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
-    permissions: ["operations.read"], lotId: LOT
+    permissions: ["operations.read","operations.manage","agro.economics.read"], lotId: LOT
   });
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 10);
   assert.equal(calls[0].params[0], TENANT);
-  for (const call of calls.slice(1)) {
+  for (const call of calls.slice(1,6)) {
     assert.equal(call.params[0], TENANT);
     assert.equal(call.params[1], LOCATION);
   }
+  assert.deepEqual(calls[6].params,[TENANT,LOCATION,LOT]);
+  assert.deepEqual(calls[7].params,["MX-QRO","Maíz blanco","crop","kg","MXN"]);
+  assert.deepEqual(calls[8].params,["MX-QRO","Maíz blanco","MXN"]);
+  assert.deepEqual(calls[9].params,["MX-QRO","22-014","Maíz blanco"]);
+  assert.equal(result.economicDetail.costLedgerVisible,true);
+  assert.equal(result.economicDetail.costLedgerAvailable,true);
+  assert.equal(result.economicDetail.ownOffersVisible,true);
+  assert.equal(result.economicDetail.costEntries.length,1);
+  const readOnlyResult = await resolveAgroLotDecisionContext({
+    async query(sql,params) {
+      if (sql.includes("FROM public.nodaltra_agro_cost_entries")) throw new Error("read-only actor must not query private costs");
+      if (sql.includes("FROM public.nodaltra_agro_supply_offers")) throw new Error("read-only actor must not query private seller offers");
+      return fakeClient.query(sql,params);
+    }
+  }, {
+    tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,
+    permissions:["operations.read"],lotId:LOT
+  });
+  assert.equal(readOnlyResult.economicDetail.costLedgerVisible,false);
+  assert.equal(readOnlyResult.economicDetail.costLedgerAvailable,null);
+  assert.equal(readOnlyResult.economicDetail.ownOffersVisible,false);
+  assert.equal(readOnlyResult.economicDetail.ownAskingPrices.length,0);
+  assert.equal(readOnlyResult.economicDetail.costEntries.length,0);
+  assert.ok(readOnlyResult.context.economicAssessment.missingInputs.includes("cost_ledger_permission_required"));
+  const migrationPending = await resolveAgroLotDecisionContext({
+    async query(sql,params) {
+      if (sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a") || sql.includes("FROM public.nodaltra_agro_cost_entries") || sql.includes("FROM public.nodaltra_agro_ref_crop_production")) {
+        const error=new Error("relation does not exist");error.code="42P01";throw error;
+      }
+      if (sql.includes("FROM public.nodaltra_agro_ref_market_quotes")) {
+        const error=new Error("column review_status does not exist");error.code="42703";throw error;
+      }
+      return fakeClient.query(sql,params);
+    }
+  }, {
+    tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,
+    permissions:["operations.read","operations.manage","agro.economics.read"],lotId:LOT
+  });
+  assert.equal(migrationPending.economicDetail.costLedgerVisible,true);
+  assert.equal(migrationPending.economicDetail.costLedgerAvailable,false);
+  assert.equal(migrationPending.economicDetail.marketReferenceAvailable,false);
+  assert.equal(migrationPending.economicDetail.historicalReferenceAvailable,false);
+  assert.ok(migrationPending.context.economicAssessment.missingInputs.includes("cost_ledger_migration_pending"));
   assert.match(result.context.tenantId, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal(result.scope.tenantContextUuid, result.context.tenantId);
   assert.match(result.scope.locationContextUuid, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
@@ -383,6 +487,22 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
   assert.equal(result.scope.membershipReferenceHash, null);
   assert.equal(result.operation.lotId, LOT);
   assert.equal(result.context.legalAssessment.status, "UNKNOWN");
+  assert.equal(result.economicDetail.costEntries.length,1);
+  assert.equal(result.economicDetail.costEntries[0].reviewStatus,"verified");
+  assert.equal(result.economicDetail.costEntries[0].evidenceStatus,"documented");
+  assert.equal(result.economicDetail.sniimReferences[0].verified,true);
+  assert.equal(result.economicDetail.siapHistorical[0].agriculturalYear,2025);
+  assert.equal(result.economicDetail.publicDemandSignals[0].targetPriceMinor,"1500");
+  assert.equal(result.economicDetail.publicDemandSignals[0].status,"buyer_target_not_offer");
+  assert.equal(result.economicDetail.calculation.recommendationReady,false);
+  assert.ok(result.context.economicAssessment.missingInputs.includes("commission_and_deductions"));
+  assert.ok(result.context.economicAssessment.missingInputs.includes("approved_product_crosswalk_between_lot_and_sniim"));
+  assert.equal(result.context.economicAssessment.status, "insufficient");
+  assert.equal(result.economicDetail.calculation.alternatives.length,0);
+  assert.equal(result.decisionGate.status, "review_required");
+  assert.equal(result.decisionGate.canRecommend, false);
+  assert.equal(result.decisionGate.canExecute, false);
+  assert.ok(result.pathway.some(step => step.status === "blocked_by_integration"));
   await assert.rejects(
     () => resolveAgroLotDecisionContext(fakeClient, {
       tenantId: TENANT, locationId: LOCATION, actorId: ACTOR,
@@ -390,6 +510,211 @@ test("el resolver de lotes aplica filtros tenant/location en cada consulta", asy
     }),
     { code: "LOT_LOCATOR_REQUIRED" }
   );
+});
+
+
+
+test("cualquier cambio del ledger de costos invalida el snapshot integral de Phase II",async()=>{
+ const base={tenantId:TENANT,actorId:ACTOR,locationId:LOCATION,permissions:["operations.read","agro.economics.read"],
+  retrievedAt:"2026-07-01T12:00:00.000Z",operationDate:"2026-07-01",lot:lotFixture(),quality:{},traceability:{},
+  economics:{costLedgerVisible:true,costLedgerAvailable:true,costLedgerFormat:"append_only_v1",
+   lotCostContext:{version:"nodaltra-agro-lot-cost-context/v1",status:"complete",coverageStatus:"complete",costScope:"full_economic",
+    allocationCount:1,parentAllocationCount:0,parentCostAllocations:[],coverageAvailable:true,
+    material:{version:"v1",allocations:[{allocationId:"allocation-001",requestSha256:"a".repeat(64),amountMinor:"125000"}],coverage:{requestSha256:"b".repeat(64)}}}}};
+ const first=await buildAgroLotDecisionContext(base);
+ const changed=structuredClone(base);
+ changed.economics.lotCostContext.material.allocations[0].requestSha256="c".repeat(64);
+ const second=await buildAgroLotDecisionContext(changed);
+ assert.match(first.snapshotHash,/^[a-f0-9]{64}$/);
+ assert.notEqual(first.snapshotHash,second.snapshotHash);
+ const firstSource=first.context.sources.find(source=>source.sourceId==="agro_lot_cost_context");
+ const secondSource=second.context.sources.find(source=>source.sourceId==="agro_lot_cost_context");
+ assert.notEqual(firstSource.sha256,secondSource.sha256);
+ assert.ok(first.context.facts.some(fact=>fact.key==="economic.lot_cost_context_sha256"&&fact.value===firstSource.sha256));
+});
+
+test("el resolver integra ledger append-only, coverage y costos parentales al contexto tenant-scoped",async()=>{
+ const makeClient=(allocationSha256,includeParent,legacyAmount="8000")=>{
+  const calls=[];
+  const direct={costEntryId:"11111111-1111-4111-8111-111111111111",entrySha256:"1".repeat(64),entryType:"cost",domain:"crop",
+   costCode:"fertilizer",recordBasis:"actual",recognitionBasis:"consumed_input",occurredOn:"2026-06-15",sourceAmountMinor:"125000",
+   currency:"MXN",captureEvidenceStatus:"verified",evidence:[{type:"invoice",reference:"QRO-INV-001"}],sourceType:"manual",sourceComponent:"primary",
+   allocationId:"22222222-2222-4222-8222-222222222222",allocationSha256, targetType:"production_lot",targetId:LOT,
+   allocatedAmountMinor:"125000",allocationMethod:"direct",driverValue:null,driverUnit:null,allocationPeriodStart:null,allocationPeriodEnd:null,
+   reversedAllocationMinor:"0",netAllocatedMinor:"125000",reversedSourceMinor:"0"};
+  const direct2={...direct,allocationId:"77777777-7777-4777-8777-777777777777",allocationSha256:"8".repeat(64),allocatedAmountMinor:"25000",netAllocatedMinor:"25000"};
+  const legacyCost={costEntryId:"66666666-6666-4666-8666-666666666666",costCode:"labor",description:"Jornal de cosecha",recordBasis:"actual",
+   captureEvidenceStatus:"declared",allocationStatus:"direct",allocationMethod:"direct_invoice",allocationNote:null,amountMinor:"8000",currency:"MXN",
+   occurredOn:"2026-06-14",sourceRef:"invoice:QRO-LEGACY-001",evidenceRefs:["invoice:QRO-LEGACY-001"],capturedBy:ACTOR,
+   reviewStatus:"verified",reviewEvidenceRefs:["review:QRO-LEGACY-001"],reviewedAt:"2026-06-16T12:00:00.000Z",reviewedBy:"11111111-1111-4111-8111-111111111111"};
+  const parent={...direct,costEntryId:"33333333-3333-4333-8333-333333333333",entrySha256:"4".repeat(64),
+   allocationId:"44444444-4444-4444-8444-444444444444",allocationSha256:"5".repeat(64),targetType:"production_unit",
+   targetId:"ffffffff-ffff-4fff-8fff-ffffffffffff",allocatedAmountMinor:"20000",allocationMethod:"productive_area",
+   driverValue:"12.500000",driverUnit:"ha",netAllocatedMinor:"20000"};
+  return {calls,async query(sql,params=[]){
+   calls.push({sql,params});
+   if(sql.includes("FROM nodaltra_business_model_profiles"))return {rows:[{industryCode:"crop_producer",organizationStructure:"single_location",profileRevision:"3",schemaVersion:1,
+    profileJson:{schemaVersion:1,industryCode:"crop_producer",organizationStructure:"single_location",enabledModules:["agro_production"],settings:{}}}]};
+   if(sql.includes("FROM nodaltra_agro_lots l"))return {rows:[{...lotFixture(),stateCode:"MX-QRO",municipalityCode:"22-014",
+    attributes:{presentation:"grain_bulk",qualityGrade:"grade_2"},productionUnitName:"Unidad productiva norte"}]};
+   if(sql.includes("FROM nodaltra_agro_quality_checks"))return {rows:[{count:1,latestStatus:"passed",latestCheckedAt:"2026-06-30T10:00:00.000Z"}]};
+   if(sql.includes("FROM nodaltra_agro_traceability_events"))return {rows:[{count:2,latestEventType:"stored",latestOccurredAt:"2026-06-30T11:00:00.000Z",latestEventHash:"ab".repeat(32)}]};
+   if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")){
+    assert.match(sql,/WHERE a\.tenant_id=\$1 AND a\.location_id=\$2/);
+    assert.deepEqual(params,[TENANT,LOCATION,LOT,null,"ffffffff-ffff-4fff-8fff-ffffffffffff"]);
+    return {rows:includeParent?[direct,direct2,parent]:[direct,direct2]};
+   }
+   if(sql.includes("FROM public.nodaltra_agro_cost_coverage_attestations")){
+    assert.deepEqual(params,[TENANT,LOCATION,LOT]);
+    return {rows:[{attestationId:"55555555-5555-4555-8555-555555555555",requestSha256:"6".repeat(64),coverageStatus:"complete",
+     costScope:"full_economic",periodStart:"2026-01-01",periodEnd:"2026-12-31",includedCostCodes:["fertilizer","labor"],excludedCostCodes:[],createdAt:"2026-12-20T12:00:00.000Z"}]};
+   }
+   if(sql.includes("FROM public.nodaltra_agro_public_demand"))return {rows:[]};
+   if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rows:[],schemaAvailable:true};
+   if(sql.includes("FROM public.nodaltra_agro_ref_crop_production"))return {rows:[],schemaAvailable:true};
+   if(sql.includes("FROM public.nodaltra_agro_supply_offers"))throw new Error("agro.economics.read must not expose seller offer administration");
+   if(sql.includes("FROM public.nodaltra_agro_cost_entries ce")){
+    assert.deepEqual(params,[TENANT,LOCATION,LOT]);
+    return {rows:[{...legacyCost,amountMinor:legacyAmount}]};
+   }
+   throw new Error("Unexpected SQL in append-only cost context test");
+  }};
+ };
+ const firstClient=makeClient("a".repeat(64),true);
+ const first=await resolveAgroLotDecisionContext(firstClient,{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions:["operations.read","agro.economics.read"],lotId:LOT});
+ assert.equal(first.economicDetail.costLedgerVisible,true);
+ assert.equal(first.economicDetail.ownOffersVisible,false);
+ assert.equal(first.economicDetail.costLedgerAvailable,true);
+ assert.equal(first.economicDetail.costEntries.length,2);
+ const legacyEntry=first.economicDetail.costEntries.find(row=>row.description==="Jornal de cosecha");
+ const v2Entry=first.economicDetail.costEntries.find(row=>row.costId==="11111111-1111-4111-8111-111111111111");
+ assert.equal(legacyEntry.amountMinor,"8000");
+ assert.equal(legacyEntry.evidenceStatus,"documented");
+ assert.equal(v2Entry.amountMinor,"150000");
+ assert.equal(v2Entry.allocationCount,2);
+ assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.legacyReadComplete,true);
+ assert.equal(first.economicDetail.parentCostAllocations.length,1);
+ assert.equal(first.economicDetail.lotCostContext.status,"incomplete");
+ assert.match(first.economicDetail.lotCostContext.sha256,/^[a-f0-9]{64}$/);
+ assert.ok(first.context.economicAssessment.missingInputs.includes("parent_cost_allocations_require_lot_distribution"));
+ assert.equal(first.context.economicAssessment.scenarios.length,0);
+ assert.equal(first.decisionGate.canRecommend,false);
+ assert.equal(firstClient.calls.some(call=>call.sql.includes("nodaltra_agro_cost_coverage_attestations")),true);
+ const second=await resolveAgroLotDecisionContext(makeClient("b".repeat(64),false),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions:["operations.read","agro.economics.read"],lotId:LOT});
+ const third=await resolveAgroLotDecisionContext(makeClient("b".repeat(64),false,"9000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions:["operations.read","agro.economics.read"],lotId:LOT});
+ assert.equal(second.economicDetail.lotCostContext.status,"complete");
+ assert.equal(second.economicDetail.parentCostAllocations.length,0);
+ assert.notEqual(first.snapshotHash,second.snapshotHash);
+ assert.notEqual(first.economicDetail.lotCostContext.sha256,second.economicDetail.lotCostContext.sha256);
+ assert.notEqual(second.snapshotHash,third.snapshotHash,"a legacy amount change also invalidates the full V2 snapshot");
+});
+
+test("el ledger legado invalida el snapshot aunque la cobertura v2 aún no exista",async()=>{
+ const makeLegacyClient=amountMinor=>({
+  async query(sql,params=[]){
+   if(sql.includes("FROM nodaltra_business_model_profiles"))return {rows:[{industryCode:"crop_producer",organizationStructure:"single_location",profileRevision:"3",schemaVersion:1,
+    profileJson:{schemaVersion:1,industryCode:"crop_producer",organizationStructure:"single_location",enabledModules:["agro_production"],settings:{}}}]};
+   if(sql.includes("FROM nodaltra_agro_lots l"))return {rows:[{...lotFixture(),stateCode:"MX-QRO",municipalityCode:"22-014",
+    attributes:{presentation:"grain_bulk",qualityGrade:"grade_2"},productionUnitName:"Unidad productiva norte"}]};
+   if(sql.includes("FROM nodaltra_agro_quality_checks"))return {rows:[{count:0}]};
+   if(sql.includes("FROM nodaltra_agro_traceability_events"))return {rows:[{count:0}]};
+   if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a")){const error=new Error("relation missing");error.code="42P01";throw error;}
+   if(sql.includes("FROM public.nodaltra_agro_cost_entries ce")){
+    assert.deepEqual(params,[TENANT,LOCATION,LOT]);
+    return {rows:[{costEntryId:"cost-legacy-001",costCode:"fertilizer",description:"Fertilizante",recordBasis:"actual",
+     captureEvidenceStatus:"declared",allocationStatus:"direct",allocationMethod:"direct_invoice",allocationNote:null,
+     amountMinor,currency:"MXN",occurredOn:"2026-06-15",sourceRef:"invoice:QRO-001",evidenceRefs:["invoice:QRO-001"],
+     reviewStatus:"verified",reviewEvidenceRefs:["reviewed:QRO-001"],reviewedAt:"2026-06-16T12:00:00.000Z"}]};
+   }
+   if(sql.includes("FROM public.nodaltra_agro_supply_offers"))return {rows:[]};
+   if(sql.includes("FROM public.nodaltra_agro_public_demand"))return {rows:[]};
+   if(sql.includes("FROM public.nodaltra_agro_ref_market_quotes"))return {rows:[]};
+   if(sql.includes("FROM public.nodaltra_agro_ref_crop_production"))return {rows:[]};
+   throw new Error("Unexpected SQL in legacy cost context test");
+  }
+ });
+ const permissions=["operations.read","operations.manage","agro.economics.read"];
+ const first=await resolveAgroLotDecisionContext(makeLegacyClient("125000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
+ const second=await resolveAgroLotDecisionContext(makeLegacyClient("145000"),{tenantId:TENANT,locationId:LOCATION,actorId:ACTOR,permissions,lotId:LOT});
+ assert.equal(first.economicDetail.costLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.versionedLedgerAvailable,false);
+ assert.equal(first.economicDetail.lotCostContext.legacyLedgerAvailable,true);
+ assert.equal(first.economicDetail.lotCostContext.status,"legacy_schema");
+ assert.equal(first.economicDetail.lotCostContext.coverageStatus,"missing");
+ assert.match(first.economicDetail.lotCostContext.sha256,/^[a-f0-9]{64}$/);
+ assert.notEqual(first.economicDetail.lotCostContext.sha256,second.economicDetail.lotCostContext.sha256);
+ assert.notEqual(first.snapshotHash,second.snapshotHash);
+ assert.equal(first.context.economicAssessment.scenarios.length,0);
+ assert.equal(first.decisionGate.canRecommend,false);
+ assert.ok(first.context.economicAssessment.missingInputs.includes("complete_full_economic_cost_coverage_attestation_required"));
+});
+
+test("bloquea costos excluidos o fuera del periodo declarado aunque la cobertura esté marcada completa",async()=>{
+ const base={tenantId:TENANT,actorId:ACTOR,locationId:LOCATION,permissions:["operations.read","agro.economics.read"],
+  retrievedAt:"2026-07-01T12:00:00.000Z",operationDate:"2026-07-01",lot:lotFixture(),quality:{},traceability:{},
+  economics:{costLedgerVisible:true,costLedgerAvailable:true,costLedgerFormat:"append_only_v1",productionCosts:[{
+   costId:"cost-attested-001",costCode:"fertilizer",recordBasis:"actual",evidenceStatus:"documented",allocationStatus:"direct",
+   amountMinor:"100000",currencyCode:"MXN",occurredOn:"2026-06-15",sourceRef:"invoice:QRO-001",evidenceRefs:["invoice:QRO-001"]}],
+   lotCostContext:{version:"nodaltra-agro-lot-cost-context/v1",status:"complete",coverageStatus:"complete",costScope:"full_economic",
+    allocationCount:1,parentAllocationCount:0,parentCostAllocations:[],coverageAvailable:true,
+    material:{version:"v1",allocationReadComplete:true,allocations:[{allocationId:"allocation-001",requestSha256:"a".repeat(64)}],
+     coverage:{requestSha256:"b".repeat(64),periodStart:"2026-01-01",periodEnd:"2026-12-31",includedCostCodes:["seed"],excludedCostCodes:["fertilizer"]}}}}};
+ const excluded=await buildAgroLotDecisionContext(base);
+ assert.ok(excluded.context.economicAssessment.missingInputs.includes("attestation_excludes_actual_costs_allocated_to_lot"));
+ assert.equal(excluded.context.economicAssessment.scenarios.length,0);
+ const outside=structuredClone(base);
+ outside.economics.lotCostContext.material.coverage.includedCostCodes=["fertilizer"];
+ outside.economics.lotCostContext.material.coverage.excludedCostCodes=[];
+ outside.economics.productionCosts[0].occurredOn="2025-12-31";
+ const outsideResult=await buildAgroLotDecisionContext(outside);
+ assert.ok(outsideResult.context.economicAssessment.missingInputs.includes("actual_costs_outside_attested_period"));
+ assert.equal(outsideResult.context.economicAssessment.scenarios.length,0);
+ const unclassified=structuredClone(base);
+ unclassified.economics.lotCostContext.material.coverage.excludedCostCodes=[];
+ const unclassifiedResult=await buildAgroLotDecisionContext(unclassified);
+ assert.ok(unclassifiedResult.context.economicAssessment.missingInputs.includes("actual_cost_codes_not_classified_by_coverage_attestation"));
+ assert.equal(unclassifiedResult.context.economicAssessment.scenarios.length,0);
+});
+
+test("moneda de costo distinta bloquea cálculo Phase II sin lanzar error ni asumir tipo de cambio",async()=>{
+ const input={tenantId:TENANT,actorId:ACTOR,locationId:LOCATION,permissions:["operations.read","agro.economics.read"],
+  retrievedAt:"2026-07-01T12:00:00.000Z",lot:lotFixture(),quality:{},traceability:{},
+  economics:{costLedgerVisible:true,costLedgerAvailable:true,productionCosts:[{costId:"cost-usd-001",costCode:"fuel",
+   recordBasis:"actual",evidenceStatus:"documented",allocationStatus:"direct",amountMinor:"10000",currencyCode:"USD",
+   occurredOn:"2026-06-15",sourceRef:"invoice:USD-001",evidenceRefs:["invoice:USD-001"]}]}};
+ const result=await buildAgroLotDecisionContext(input);
+ assert.ok(result.context.economicAssessment.missingInputs.includes("mixed_production_cost_currencies_require_explicit_fx_reconciliation"));
+ assert.equal(result.context.economicAssessment.scenarios.length,0);
+ assert.equal(result.decisionGate.canRecommend,false);
+});
+
+test("ausencia de costos no se representa como un costo unitario igual a cero",()=>{
+  const input=economicFixture();
+  input.productionCosts=[];
+  const result=calculateAgroSaleEconomics(input);
+  assert.equal(result.status,"insufficient");
+  assert.equal(result.documentedProductionCostMinor,null);
+  assert.equal(result.knownProductionCostMinor,null);
+  assert.equal(result.unitCostMinorPerCommercialUnit,null);
+  assert.equal(result.recommendationReady,false);
+});
+
+test("el cálculo económico no supone comisión, merma, almacenamiento, logística ni financiamiento en cero",()=>{
+  const input=economicFixture();
+  delete input.alternatives[0].commissionBps;
+  delete input.alternatives[0].expectedLossBps;
+  delete input.alternatives[0].storageCostMinor;
+  delete input.alternatives[0].logisticsCostMinor;
+  delete input.alternatives[0].financingCostMinor;
+  const result=calculateAgroSaleEconomics(input);
+  assert.equal(result.recommendationReady,false);
+  assert.equal(result.alternatives[0].netProceedsMinor,null);
+  assert.equal(result.alternatives[0].netMarginMinor,null);
+  assert.ok(result.alternatives[0].missingCostComponents.includes("logistics_cost_or_documented_zero"));
+  assert.ok(result.missingInputs.includes("commission_and_deductions"));
+  assert.ok(result.missingInputs.includes("payment_terms_and_financing_cost"));
 });
 
 test("una contraparte no verificada o sin historial/garantía de pago no habilita recomendación", () => {

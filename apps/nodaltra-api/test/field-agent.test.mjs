@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELD_AGENT_TOOLS,
+  FIELD_AGENT_SYSTEM_PROMPT,
   normalizeAgentMessages,
   fallbackFieldAssistant,
   runFieldAgent
@@ -49,10 +50,34 @@ test("distingue una venta de una inconformidad y detecta solicitudes de transpor
 
 test("expone únicamente herramientas de dominio declaradas", () => {
   const names=FIELD_AGENT_TOOLS.map(tool=>tool.function.name);
-  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_public_buyer_demand","get_agro_lot_decision_context","get_my_field_requests","suggest_field_flow"]);
+  assert.deepEqual(names,["get_agro_economic_reference","get_livestock_reference","get_denue_establishment_reference","get_public_buyer_demand","get_agro_lot_decision_context","get_my_field_requests","suggest_field_flow"]);
+  const denueTool=FIELD_AGENT_TOOLS.find(tool=>tool.function.name==="get_denue_establishment_reference");
+  assert.deepEqual(denueTool.function.parameters.required,["municipality"]);
+  assert.deepEqual(denueTool.function.parameters.properties.activityCode.enum,["431121","431122","431123","431130","431140","431150","431160","434111","434112"]);
   assert.equal(names.includes("execute_sql"),false);
   assert.equal(names.includes("publish_product"),false);
   assert.equal(names.includes("create_payment"),false);
+});
+
+test("solo expone la herramienta de directorio DENUE cuando la autorización del miembro la habilita", async () => {
+  const capture = async enabledTools => {
+    let exposed = [];
+    const ai = { run: async (_model, params) => {
+      exposed = params.tools.map(tool => tool.function.name);
+      return { choices: [{ message: { content: "Consulta limitada al directorio DENUE." } }] };
+    }};
+    await runFieldAgent({
+      ai,
+      messages: [{ role: "user", content: "Busca distribuidores en Querétaro" }],
+      executeTool: async () => ({ ok: true }),
+      enabledTools
+    });
+    return exposed;
+  };
+  const denied = await capture(new Set(["get_agro_economic_reference"]));
+  assert.equal(denied.includes("get_denue_establishment_reference"), false);
+  const allowed = await capture(new Set(["get_denue_establishment_reference"]));
+  assert.equal(allowed.includes("get_denue_establishment_reference"), true);
 });
 
 test("usa fallback cuando el binding AI no está configurado", async () => {
@@ -104,4 +129,10 @@ test("no confía en respuestas vacías ni en argumentos mal formados", async () 
   });
   assert.equal(executed,0);
   assert.equal(malformed.provider,"deterministic_fallback");
+});
+
+test("Acompaña distinguishes private cost permissions from zero or missing costs",()=>{
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/cost_ledger_permission_required/);
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/nunca digas que el costo es cero/);
+  assert.match(FIELD_AGENT_SYSTEM_PROMPT,/otra persona autorizada revise evidencia/);
 });
