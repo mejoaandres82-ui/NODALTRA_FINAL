@@ -569,6 +569,7 @@ async function loadProcurementTab(page){
   canIssueOrder:state.scope.permissions.includes("procurement.manage"),
   canCancelOrder:state.scope.permissions.includes("procurement.manage"),
   canReceiveOrder:state.scope.permissions.includes("procurement.manage"),
+  canReceiveAgroInputs:state.scope.permissions.includes("agro.inventory.receive"),
   canManageSuppliers:state.scope.permissions.includes("procurement.manage")
  });
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
@@ -1031,13 +1032,18 @@ root.addEventListener("submit",async event=>{
  }
  if(event.target.id==="purchase-order-receive-form"){
   event.preventDefault();
-  const form=event.target,values=new FormData(form),ids=values.getAll("purchaseOrderLineId");
-  const accepted=values.getAll("acceptedQuantity"),rejected=values.getAll("rejectedQuantity"),reasons=values.getAll("rejectionReason");
-  const lines=ids.map((purchaseOrderLineId,index)=>({
-   purchaseOrderLineId,
-   acceptedQuantity:String(accepted[index]||"0").trim(),
-   rejectedQuantity:String(rejected[index]||"0").trim(),
-   rejectionReason:String(reasons[index]||"").trim()||null
+  const form=event.target,values=new FormData(form);
+  const lines=[...form.querySelectorAll(".ops-receipt-line")].map(row=>({
+   purchaseOrderLineId:row.querySelector('[name="purchaseOrderLineId"]').value,
+   acceptedQuantity:String(row.querySelector('[name="acceptedQuantity"]').value||"0").trim(),
+   rejectedQuantity:String(row.querySelector('[name="rejectedQuantity"]').value||"0").trim(),
+   rejectionReason:String(row.querySelector('[name="rejectionReason"]').value||"").trim()||null,
+   supplierLotCode:row.querySelector('[name="supplierLotCode"]')?.value.trim()||null,
+   manufacturedOn:row.querySelector('[name="manufacturedOn"]')?.value||null,
+   expiresOn:row.querySelector('[name="expiresOn"]')?.value||null,
+   storageArea:row.querySelector('[name="storageArea"]')?.value.trim()||null,
+   inspectionStatus:row.querySelector('[name="inspectionStatus"]')?.value||"quarantined",
+   certificateReference:row.querySelector('[name="certificateReference"]')?.value.trim()||null
   }));
   try{
    const result=await api("/api/economic/purchase-orders/"+encodeURIComponent(form.dataset.poId)+"/receive",{
