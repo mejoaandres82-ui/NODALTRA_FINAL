@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { randomUUID, createHash } from "node:crypto";
 import { createPgPool, withTransaction } from "./db.mjs";
-import { requireOrigin, requireUser } from "./auth.mjs";
+import { assertHighRiskAal2, requireOrigin, requireUser } from "./auth.mjs";
+import { isDistinctPurchaseOrderApprover } from "./security-policy.mjs";
+import { appendSecurityAudit } from "./security-audit.mjs";
 import { AuthorizationError, authorizeScope } from "./authorization.mjs";
 import { HttpInputError, readJson, scopeHeaders } from "./http.mjs";
 import { assertBusinessModelModule } from "../../../packages/nodaltra-business-models/src/index.mjs";
@@ -68,6 +70,51 @@ function minorForQuantity(quantity, unitPriceMinor) {
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) inputError("AMOUNT_TOO_LARGE", "El importe supera el límite seguro.");
   return Number(result);
 }
+async function appendDeniedActionAudit(context, resourceType, resourceId, action, reasonCode) {
+  try {
+    const env = context.env || {};
+    const user = await requireUser(context, env);
+    const scope = scopeHeaders(context);
+    if (!scope.tenantId || !scope.locationId) return;
+    await withTransaction(poolFor(env), async client => {
+      const auth = await authorizeScope(client, {
+        userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
+      }, null);
+      await appendSecurityAudit(client, context, user, auth, {
+        action, resourceType, resourceId,
+        decision: "deny", reasonCode,
+        metadata: { method: context.req.method, endpoint: safeAuditEndpoint(context.req.path) }
+      });
+    });
+  } catch {
+    // A failed audit write must never replace the original denial.
+  }
+}
+function auditResourceForPath(path, moduleCode) {
+  if (path.includes("/purchase-orders")) return "purchase-order";
+  if (path.includes("/suppliers")) return "supplier";
+  if (path.includes("/shipments")) return "shipment";
+  if (path.includes("/routes")) return "route";
+  if (path.includes("/payments")) return "payment";
+  if (path.includes("/marketplace/orders")) return "b2b-order";
+  if (moduleCode === "procurement") return "purchase-order";
+  if (moduleCode === "logistics_dispatch" || moduleCode === "carrier_network") return "shipment";
+  if (moduleCode === "finance_cash_payments") return "payment";
+  if (moduleCode === "agro_marketplace") return "b2b-order";
+  return null;
+}
+function auditActionForRequest(method, path) {
+  if (method === "GET") return /\/[0-9a-f-]{36}(?:\/|$)/i.test(path) ? "resource.read" : "resource.list";
+  const transition = path.match(/\/purchase-orders\/[0-9a-f-]{36}\/(submit|approve|order|cancel|receive)$/i);
+  if (transition) return "purchase_order." + transition[1].toLowerCase();
+  if (method === "POST" && path.endsWith("/purchase-orders")) return "purchase_order.created";
+  if (method === "POST" && /\/routes\/[0-9a-f-]{36}\/dispatch$/i.test(path)) return "route.dispatched";
+  if (method === "POST" && /\/shipments\/[0-9a-f-]{36}\/status$/i.test(path)) return "shipment.status_changed";
+  return "resource.mutated";
+}
+function safeAuditEndpoint(path) {
+  return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ":id");
+}
 async function authorized(context, permission, moduleCode, handler) {
   const env = context.env || {};
   const user = await requireUser(context, env);
@@ -75,22 +122,41 @@ async function authorized(context, permission, moduleCode, handler) {
   if (!scope.tenantId || !scope.locationId) {
     throw new AuthorizationError("SCOPE_REQUIRED", "Selecciona una organización y sucursal antes de continuar.", 400);
   }
-  return withTransaction(poolFor(env), async client => {
-    const alternatives = Array.isArray(permission) ? permission : [permission];
-    const auth = await authorizeScope(client, {
-      userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
-    }, Array.isArray(permission) ? null : permission);
-    const grantedPermission = alternatives.find(code => auth.permissions.includes(code));
-    if (!grantedPermission) {
-      throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para consultar este recurso.", 403);
+  try {
+    return await withTransaction(poolFor(env), async client => {
+      const alternatives = Array.isArray(permission) ? permission : [permission];
+      const auth = await authorizeScope(client, {
+        userId: user.userId, tenantId: scope.tenantId, locationId: scope.locationId
+      }, null);
+      const grantedPermission = alternatives.find(code => auth.permissions.includes(code));
+      if (!grantedPermission) {
+        throw new AuthorizationError("PERMISSION_DENIED", "No tienes permiso para consultar este recurso.", 403);
+      }
+      const profile = await client.query(
+        "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
+        [auth.tenantId]
+      );
+      assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
+      const result = await handler(client, { ...auth, grantedPermission }, user);
+      const resourceType = auditResourceForPath(context.req.path, moduleCode);
+      if (resourceType) {
+        const resourceId = context.req.path.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i)?.[0] || null;
+        await appendSecurityAudit(client, context, user, auth, {
+          action: auditActionForRequest(context.req.method, context.req.path),
+          resourceType, resourceId,
+          metadata: { method: context.req.method, endpoint: safeAuditEndpoint(context.req.path), grantedPermission }
+        });
+      }
+      return result;
+    });
+  } catch (error) {
+    if (error?.code === "PERMISSION_DENIED") {
+      const resourceType = auditResourceForPath(context.req.path, moduleCode);
+      const resourceId = context.req.path.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i)?.[0] || null;
+      if (resourceType) await appendDeniedActionAudit(context, resourceType, resourceId, "authorization.denied", "PERMISSION_DENIED");
     }
-    const profile = await client.query(
-      "SELECT profile_json FROM nodaltra_business_model_profiles WHERE tenant_id=$1",
-      [auth.tenantId]
-    );
-    assertBusinessModelModule(profile.rows[0]?.profile_json ?? null, moduleCode);
-    return handler(client, { ...auth, grantedPermission }, user);
-  });
+    throw error;
+  }
 }
 function requireArray(value, name, min = 1, max = 100) {
   if (!Array.isArray(value) || value.length < min || value.length > max) inputError("INVALID_" + name.toUpperCase(), name + " debe contener de " + min + " a " + max + " elementos.");
