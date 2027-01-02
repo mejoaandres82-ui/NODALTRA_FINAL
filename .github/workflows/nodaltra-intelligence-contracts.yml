@@ -1,0 +1,47 @@
+name: NODALTRA Intelligence Contracts
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "packages/nodaltra-intelligence-contracts/**"
+      - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
+      - ".github/workflows/nodaltra-intelligence-contracts.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/nodaltra-intelligence-contracts/**"
+      - "docs/NODALTRA_INTELLIGENCE_ENGINE_INTEGRATION.md"
+      - ".github/workflows/nodaltra-intelligence-contracts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodaltra-intelligence-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+      - name: Run package syntax and contract tests
+        run: npm --prefix packages/nodaltra-intelligence-contracts run check
+      - name: Validate JSON Schema documents parse
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          for (const path of [
+            "packages/nodaltra-intelligence-contracts/schemas/service-intelligence-profile.v1.schema.json",
+            "packages/nodaltra-intelligence-contracts/schemas/agent-decision-context.v1.schema.json"
+          ]) {
+            JSON.parse(readFileSync(path, "utf8"));
+            console.log("Valid JSON:", path);
+          }
+          NODE
