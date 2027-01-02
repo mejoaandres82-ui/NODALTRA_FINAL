@@ -1,4 +1,4 @@
-name: NODALTRA staging Session Pooler postflight (read-only)
+name: NODALTRA staging Session Pooler postflight (read-only, PR 172 HEAD)
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify_session_pooler:
-    name: Verify NODALTRA has zero pending migrations through Session Pooler
+    name: Verify PR 172 migrations 061-064 through Session Pooler (read-only)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: staging
@@ -27,7 +27,7 @@ jobs:
       - name: Check out the exact PR 172 commit
         uses: actions/checkout@v4
         with:
-          ref: 7fe09171d21060186bef5acbe6fdc0ec3ac0e127
+          ref: 9ac9c3dc6ac99d63747f4e35e0e9e56b2dfe4a0d
           persist-credentials: false
           fetch-depth: 1
       - name: Set up pinned Node runtime
@@ -62,7 +62,8 @@ jobs:
           const expected = [
             "061_pin_internal_trigger_function_search_path.sql",
             "062_remove_duplicate_outbox_pending_index.sql",
-            "063_agro_cost_inventory_role_permissions.sql"
+            "063_agro_cost_inventory_role_permissions.sql",
+            "064_producer_invitation_role.sql"
           ];
           const pending = (report.migrations || [])
             .filter(item => item.status === "A_NEW_MIGRATION")
@@ -87,10 +88,10 @@ jobs:
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,
             "## Session Pooler postflight: PASS\\n\\n" +
             "- Connected to the exact staging project through shared Session Pooler.\\n" +
-            "- Migrations 061, 062 and 063 are present in the NODALTRA ledger.\\n" +
+            "- Migrations 061, 062, 063 and 064 are present in the NODALTRA ledger.\\n" +
             "- Zero pending migrations, checksum mismatches, unexpected history or manual reconciliation items.\\n" +
             "- This postflight was read-only.\\n");
-          process.stdout.write("PASS: Session Pooler postflight confirms 061-063 recorded and zero pending migrations.\\n");
+          process.stdout.write("PASS: Session Pooler postflight confirms 061-064 recorded and zero pending migrations.\\n");
           NODE
       - name: Verify session affinity for the migration advisory lock
         shell: bash
