@@ -1,4 +1,4 @@
-name: NODALTRA staging Session Pooler preflight (read-only)
+name: NODALTRA staging Session Pooler postflight (read-only)
 
 on:
   push:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify_session_pooler:
-    name: Run the actual NODALTRA preflight through Session Pooler without mutation
+    name: Verify NODALTRA has zero pending migrations through Session Pooler
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: staging
@@ -47,7 +47,7 @@ jobs:
           fi
       - name: Install pinned migration dependencies
         run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
-      - name: Run the actual read-only migration preflight over Session Pooler
+      - name: Run the actual read-only migration postflight over Session Pooler
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -68,26 +68,29 @@ jobs:
             .filter(item => item.status === "A_NEW_MIGRATION")
             .map(item => item.version)
             .sort();
-          if (!report.ok || report.summary?.pending !== expected.length ||
-              JSON.stringify(pending) !== JSON.stringify([...expected].sort()) ||
-              report.summary?.checksum_mismatches !== 0 ||
+          const targetMigrations = report.migrations.filter(item => expected.includes(item.version));
+          const allRecorded = targetMigrations.length === expected.length &&
+            targetMigrations.every(item => item.status === "B_APPLIED_LEDGER");
+          if (!report.ok || report.summary?.pending !== 0 || pending.length !== 0 ||
+              !allRecorded || report.summary?.checksum_mismatches !== 0 ||
               report.summary?.unexpected_history !== 0 ||
               report.summary?.manual_reconciliation !== 0) {
             process.stdout.write(JSON.stringify({
               ok: report.ok,
               summary: report.summary,
               pending,
+              targetMigrations,
               blockers: report.blockers || []
             }, null, 2) + "\n");
-            throw new Error("Session Pooler preflight is not exactly the reviewed 061-063 promotion plan. No backup or migration was started.");
+            throw new Error("Session Pooler postflight did not confirm all migrations recorded with zero pending work.");
           }
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-            "## Session Pooler preflight: PASS\n\n" +
-            "- Connected to the exact staging project through shared Session Pooler.\n" +
-            "- Only migrations 061, 062 and 063 are pending.\n" +
-            "- No checksum mismatches or unexpected/manual history.\n" +
-            "- No schema or data mutation was performed.\n");
-          process.stdout.write("PASS: Session Pooler connected and the exact 061-063 read-only preflight passed.\n");
+            "## Session Pooler postflight: PASS\\n\\n" +
+            "- Connected to the exact staging project through shared Session Pooler.\\n" +
+            "- Migrations 061, 062 and 063 are present in the NODALTRA ledger.\\n" +
+            "- Zero pending migrations, checksum mismatches, unexpected history or manual reconciliation items.\\n" +
+            "- This postflight was read-only.\\n");
+          process.stdout.write("PASS: Session Pooler postflight confirms 061-063 recorded and zero pending migrations.\\n");
           NODE
       - name: Verify session affinity for the migration advisory lock
         shell: bash
