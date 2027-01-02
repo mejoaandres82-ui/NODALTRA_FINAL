@@ -14,7 +14,7 @@ test("production snapshot distinguishes recorded stages from empty stages", () =
     fulfillments: { state: "restricted" }
   });
   assert.equal(snapshot.steps[0].state, "recorded");
-  assert.equal(snapshot.steps[0].label, "1 unidades");
+  assert.equal(snapshot.steps[0].label, "1 registro");
   assert.equal(snapshot.steps[1].state, "empty");
   assert.equal(snapshot.steps[2].label, "2 lotes");
   assert.equal(snapshot.steps[3].state, "recorded");
