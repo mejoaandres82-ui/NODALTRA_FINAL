@@ -52,7 +52,7 @@ async function providerRequest(env, accessToken, path, method = "GET", body) {
   return payload;
 }
 
-function normalizeFactors(payload) {
+export function normalizeMfaFactors(payload) {
   const all = Array.isArray(payload?.all) ? payload.all : [
     ...(Array.isArray(payload?.totp) ? payload.totp : []),
     ...(Array.isArray(payload?.phone) ? payload.phone : [])
@@ -78,13 +78,13 @@ async function identity(context) {
 
 async function ownedFactor(env, token, factorId) {
   if (!FACTOR_ID.test(factorId || "")) throw new MfaError("MFA_FACTOR_NOT_FOUND", "El factor no existe.", 404);
-  const factors = normalizeFactors(await providerRequest(env, token, "/factors"));
+  const factors = normalizeMfaFactors(await providerRequest(env, token, "/factors"));
   const factor = factors.find(item => item.id === factorId);
   if (!factor) throw new MfaError("MFA_FACTOR_NOT_FOUND", "El factor no existe en tu cuenta.", 404);
   return { factors, factor };
 }
 
-function requiredForHighRisk(env) {
+export function mfaRequiredForHighRisk(env) {
   return env.NODALTRA_REQUIRE_AAL2_FOR_HIGH_RISK === "true";
 }
 
@@ -95,7 +95,7 @@ api.get("/status", async context => {
     const totp = factors.filter(factor => factor.factorType === "totp");
     return context.json({
       assuranceLevel: verified.assuranceLevel || "aal1",
-      requiredForHighRisk: requiredForHighRisk(env),
+      requiredForHighRisk: mfaRequiredForHighRisk(env),
       hasVerifiedFactor: totp.some(factor => factor.status === "verified"),
       factors: totp
     });
