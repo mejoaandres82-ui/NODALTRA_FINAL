@@ -10,9 +10,10 @@ test("new system role templates are versioned and least-privilege by default", (
   assert.equal(ROLE_TEMPLATE_VERSION, 8);
   const roles = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...roles.keys()].sort(), [
+    "agro_cost_recorder", "agro_input_controller", "agro_input_storekeeper",
     "auditor_readonly", "carrier_driver", "case_owner", "field_advisor",
     "logistics_dispatcher", "manager", "operator", "owner", "procurement_approver",
-    "agro_cost_recorder", "agro_input_controller", "agro_input_storekeeper", "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"
+    "procurement_clerk", "procurement_preparer", "quality_inspector", "viewer"
   ]);
   assert.deepEqual([...roles.get("procurement_clerk").permissions], ["procurement.assigned.read"]);
   assert.deepEqual([...roles.get("procurement_preparer").permissions], ["procurement.read", "procurement.order.create", "procurement.order.submit"]);
