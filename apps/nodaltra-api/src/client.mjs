@@ -1345,7 +1345,7 @@ root.addEventListener("click",async event=>{
  if(mfaRemove){
   if(!confirm("¿Retirar este autenticador de tu cuenta?"))return;
   try{
-   await api("/api/auth/mfa/"+encodeURIComponent(mfaRemove.dataset.mfaRemove),{method:"DELETE"});
+   await api("/api/auth/mfa/"+encodeURIComponent(mfaRemove.dataset.mfaRemove),{method:"DELETE",body:JSON.stringify({confirm:"REMOVE"})});
    if(state.mfaPendingEnrollment?.factorId===mfaRemove.dataset.mfaRemove)state.mfaPendingEnrollment=null;
    toast("Autenticador retirado.");await loadTab();
   }catch(error){toast(error.message,true);}
