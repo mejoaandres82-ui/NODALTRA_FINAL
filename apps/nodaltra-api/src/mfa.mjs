@@ -2,6 +2,12 @@ import { Hono } from "hono";
 import { readAccessToken, requireOrigin, requireUser, setMfaSessionCookies, verifyAccessToken } from "./auth.mjs";
 
 const api = new Hono();
+api.use("*", async (context, next) => {
+  await next();
+  context.header("Cache-Control", "no-store, private");
+  context.header("Pragma", "no-cache");
+});
+
 const FACTOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CODE = /^\d{6,8}$/;
 
@@ -13,6 +19,25 @@ export class MfaError extends Error {
     this.status = status;
   }
 }
+
+async function readSmallJson(context, maxBytes = 4096) {
+  const length = Number(context.req.header("content-length") || 0);
+  if (Number.isFinite(length) && length > maxBytes) {
+    throw new MfaError("MFA_REQUEST_TOO_LARGE", "La solicitud excede el tamaño permitido.", 413);
+  }
+  const raw = await context.req.text();
+  if (new TextEncoder().encode(raw).length > maxBytes) {
+    throw new MfaError("MFA_REQUEST_TOO_LARGE", "La solicitud excede el tamaño permitido.", 413);
+  }
+  if (!raw) return {};
+  let value;
+  try { value = JSON.parse(raw); } catch { throw new MfaError("MFA_REQUEST_INVALID", "El cuerpo JSON no es válido."); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new MfaError("MFA_REQUEST_INVALID", "El cuerpo JSON debe ser un objeto.");
+  }
+  return value;
+}
+
 
 function providerConfig(env) {
   const base = env.SUPABASE_URL || env.NODALTRA_SUPABASE_URL;
@@ -108,7 +133,7 @@ api.post("/enroll", async context => {
   requireOrigin(context, context.env || {});
   try {
     const { env, token } = await identity(context);
-    const body = await context.req.json().catch(() => ({}));
+    const body = await readSmallJson(context);
     const friendlyName = typeof body.friendlyName === "string" ? body.friendlyName.trim() : "NODALTRA authenticator";
     if (friendlyName.length < 3 || friendlyName.length > 48) throw new MfaError("MFA_FRIENDLY_NAME_INVALID", "El nombre del autenticador debe contener entre 3 y 48 caracteres.");
     const result = await mfaProviderRequest(env, token, "/factors", "POST", {
