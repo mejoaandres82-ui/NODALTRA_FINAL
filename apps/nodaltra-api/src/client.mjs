@@ -293,21 +293,31 @@ function moduleRows(modules,enabled){
  }).join("")||'<p class="empty">No hay módulos habilitados en esta categoría.</p>';
 }
 function renderProfileDashboard(){
- const profile=state.businessProfile,all=profile?.modules||[],enabled=profile?.enabledModules||[];
- const active=all.filter(module=>enabled.includes(module.code)&&module.status==="implemented").length;
- const partial=all.filter(module=>enabled.includes(module.code)&&module.status==="partial").length;
- const planned=profile?.plannedModules||[],settings=profile?.settings||{};
- const stages=[{label:"Disponibles",value:active},{label:"Parciales",value:partial},{label:"Roadmap",value:planned.length}];
- const channels=(settings.channels||[]).map(value=>({counter:"Mostrador",table_service:"Servicio en mesa",pickup:"Recoger",delivery:"Entrega",wholesale:"Mayoreo"}[value]||value));
- const inventoryMode={ingredients:"Ingredientes / insumos",none:"Sin inventario operativo",goods:"Mercancía",mixed:"Mixto"}[settings.inventoryMode]||settings.inventoryMode||"Sin definir";
- return heading("DASHBOARDS / ANALYTICS","Business overview","Indicadores reales del perfil y las capacidades habilitadas para esta organización.",'<button class="button secondary" data-action="refresh">↻ Actualizar</button>')+
-  '<section class="dash-stats">'+dashboardStat("Módulos activos",active,"Capacidades disponibles","◈")+dashboardStat("Implementación parcial",partial,"Capacidades con alcance limitado","◒")+dashboardStat("En roadmap",planned.length,"Pendientes de implementación","↗")+dashboardStat("Revisión actual","R"+Number(profile?.revision||1),"Versión del perfil empresarial","▦")+'</section>'+
-  dashboardChart("Capability distribution","Estado actual del registro de capacidades; no representa una serie histórica.",stages)+
-  '<section class="dashboard-bottom">'+
-   '<article class="dashboard-panel"><header><div><span class="eyebrow">01 / ENABLED MODULES</span><h2>Módulos habilitados</h2></div><span class="panel-total">'+enabled.length+'</span></header><div class="panel-list">'+moduleRows(all,enabled)+'</div></article>'+
-   '<article class="dashboard-panel"><header><div><span class="eyebrow">02 / NEXT EVOLUTION</span><h2>Product roadmap</h2></div><span class="panel-total">'+planned.length+'</span></header><div class="roadmap-list">'+(planned.map((item,index)=>'<div class="roadmap-row"><span>'+String(index+1).padStart(2,"0")+'</span><strong>'+esc(item)+'</strong><i>Planeado</i></div>').join("")||'<p class="empty">No hay capacidades en roadmap para este perfil.</p>')+'</div></article>'+
-   '<article class="dashboard-panel"><header><div><span class="eyebrow">03 / BUSINESS PROFILE</span><h2>Configuración</h2></div><span class="panel-total">R'+Number(profile?.revision||1)+'</span></header><div class="profile-facts"><div><span>Giro</span><strong>'+esc(profile?.industryName||profile?.industryCode||"—")+'</strong></div><div><span>Estructura</span><strong>'+esc(profile?.organizationStructure||"—")+'</strong></div><div><span>Canales</span><strong>'+esc(channels.join(" · ")||"Sin configurar")+'</strong></div><div><span>Inventario</span><strong>'+esc(inventoryMode)+'</strong></div><div><span>Moneda / zona</span><strong>'+esc((settings.currencyCode||"MXN")+" · "+(settings.timeZone||"America/Mexico_City"))+'</strong></div></div><div class="profile-donut">'+dashboardDonut(active,partial,planned.length)+'</div></article>'+
-  '</section>';
+ const profile=state.businessProfile,settings=profile?.settings||{};
+ const availableTabs=new Set($$(".nav-entry").map(button=>button.dataset.tab));
+ const shortcuts=[
+  {tab:"agro-network",title:"Registrar producción",description:"Crea unidades, ciclos, lotes y disponibilidad.",icon:"◉"},
+  {tab:"agro-costs",title:"Registrar costos",description:"Captura gastos y relaciónalos con tus lotes.",icon:"▧"},
+  {tab:"agro-inputs",title:"Controlar insumos",description:"Consulta entradas, existencias y consumos.",icon:"▦"},
+  {tab:"agro-netback",title:"Calcular rentabilidad",description:"Revisa costo unitario, precio neto y margen.",icon:"◈"},
+  {tab:"agro-market",title:"Consultar el mercado",description:"Compara referencias, demanda y precios.",icon:"◇"},
+  {tab:"logistics",title:"Seguir entregas",description:"Consulta rutas, envíos y confirmaciones.",icon:"⇄"}
+ ].filter(item=>availableTabs.has(item.tab));
+ const channels=(settings.channels||[]).map(value=>({wholesale:"Mayoreo",delivery:"Entrega",pickup:"Recoger",table_service:"Servicio en mesa",mostrador:"Mostrador"}[value]||value));
+ const processSteps=[
+  {label:"Registra",description:"Producción y lotes",tab:availableTabs.has("agro-network")?"agro-network":"guide"},
+  {label:"Controla",description:"Costos e insumos",tab:availableTabs.has("agro-costs")?"agro-costs":"guide"},
+  {label:"Calcula",description:"Costo y rentabilidad",tab:availableTabs.has("agro-netback")?"agro-netback":"guide"},
+  {label:"Comercializa",description:"Compradores y mercado",tab:availableTabs.has("agro-market")?"agro-market":"guide"},
+  {label:"Entrega",description:"Logística y cobro",tab:availableTabs.has("logistics")?"logistics":"guide"}
+ ];
+ const shortcutCards=shortcuts.map(item=>'<button type="button" class="producer-action-card" data-tab="'+item.tab+'"><span class="producer-action-icon">'+item.icon+'</span><span><strong>'+item.title+'</strong><small>'+item.description+'</small></span><i>→</i></button>').join("");
+ const processMarkup=processSteps.map((step,index)=>'<button type="button" class="producer-process-step" data-tab="'+step.tab+'"><span class="producer-process-number">'+String(index+1).padStart(2,"0")+'</span><strong>'+step.label+'</strong><small>'+step.description+'</small></button>').join("");
+ return heading("TU ESPACIO DE TRABAJO","Tu operación agropecuaria","Organiza tu producción, entiende tus costos y conecta tu oferta con compradores.",'<button class="button secondary" data-tab="guide">Ver guía visual →</button>')+
+  '<section class="producer-welcome"><div><span class="eyebrow">NODALTRA · AGRO</span><h2>Todo lo importante de tu operación, en un solo lugar.</h2><p>Empieza por la actividad que necesitas realizar. Puedes consultar la guía visual en cualquier momento.</p></div><button type="button" class="producer-welcome-cta" data-tab="guide">Explorar cómo funciona <span>↗</span></button></section>'+
+  '<section class="producer-actions-section"><header><div><span class="eyebrow">ACCIONES DE TRABAJO</span><h2>¿Qué necesitas hacer?</h2></div><span class="producer-action-count">'+shortcuts.length+' accesos disponibles</span></header><div class="producer-action-grid">'+(shortcutCards||'<div class="producer-action-empty">Tu organización todavía no tiene módulos operativos asignados. Consulta la guía o pide al administrador que habilite los accesos necesarios.</div>')+'</div></section>'+
+  '<section class="producer-process-panel"><header><div><span class="eyebrow">EL RECORRIDO DE TU OPERACIÓN</span><h2>De la producción a la entrega</h2><p>Selecciona cualquier etapa para abrir el módulo disponible o entender el proceso.</p></div><button class="button secondary" type="button" data-tab="guide">Ver diagramas interactivos →</button></header><div class="producer-process-flow">'+processMarkup+'</div></section>'+
+  '<section class="producer-profile-panel"><div><span class="eyebrow">CONTEXTO DE TU ORGANIZACIÓN</span><h2>'+esc(profile?.industryName||"Actividad productiva")+'</h2><p>Estas preferencias ayudan a organizar la información de tu espacio.</p></div><div class="producer-profile-facts"><div><span>Estructura</span><strong>'+esc(profile?.organizationStructure||"Por configurar")+'</strong></div><div><span>Canales de comercialización</span><strong>'+esc(channels.join(" · ")||"Por configurar")+'</strong></div><div><span>Moneda y zona horaria</span><strong>'+esc((settings.currencyCode||"MXN")+" · "+(settings.timeZone||"America/Mexico_City"))+'</strong></div></div></section>';
 }
 function renderOperationsDashboard(data){
  const tickets=data.tickets||[],incoming=data.incomingOrders||[];
