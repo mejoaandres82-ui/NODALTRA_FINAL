@@ -36,6 +36,7 @@ SELECT r.tenant_id,r.role_id,p.permission_code
     ('agro_cost_recorder','agro.cost.read'),
     ('agro_cost_recorder','agro.cost.capture'),
     ('agro_input_storekeeper','agro.inventory.read'),
+    ('agro_input_storekeeper','procurement.assigned.read'),
     ('agro_input_storekeeper','agro.inventory.receive'),
     ('agro_input_storekeeper','agro.inventory.issue'),
     ('agro_input_controller','agro.inventory.read'),
