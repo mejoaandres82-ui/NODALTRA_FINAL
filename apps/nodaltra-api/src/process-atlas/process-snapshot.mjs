@@ -3,7 +3,8 @@ const accessStates = new Set(["restricted", "error", "unavailable"]);
 function sourceState(source) {
   if (!source) return "restricted";
   if (accessStates.has(source.state)) return source.state;
-  return Array.isArray(source.items) ? "available" : "unavailable";
+  if (source.state === "available" || Array.isArray(source.items)) return "available";
+  return "unavailable";
 }
 
 function metric(source, label, emptyDetail, predicate = () => true) {
@@ -13,7 +14,7 @@ function metric(source, label, emptyDetail, predicate = () => true) {
   if (state === "unavailable") return { state, label: "Dato no disponible", detail: "Esta información no está disponible en el módulo de tu organización." };
   const count = source.items.filter(predicate).length;
   return count > 0
-    ? { state: "recorded", label: count + " " + label, detail: "Resumen agregado de registros de tu organización." }
+    ? { state: "recorded", label: count === 1 ? "1 registro" : count + " " + label, detail: "Resumen agregado de registros de tu organización." }
     : { state: "empty", label: "Sin registros", detail: emptyDetail };
 }
 
