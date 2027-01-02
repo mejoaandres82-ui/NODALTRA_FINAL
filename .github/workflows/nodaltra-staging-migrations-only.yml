@@ -56,10 +56,35 @@ jobs:
       - name: Run migration, checksum, PostgreSQL 17 and RLS integration tests
         run: npm --prefix nodaltra-source/packages/nodaltra-postgres-command-ledger run check
 
+  dispatch_gate:
+    name: Verify explicit staging dispatch confirmation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      authorized: ${{ steps.confirm.outputs.authorized }}
+    steps:
+      - name: Record the evaluated dispatch authorization (no secrets)
+        id: confirm
+        shell: bash
+        env:
+          NODALTRA_EVENT_NAME: ${{ github.event_name }}
+          NODALTRA_REF: ${{ github.ref }}
+          NODALTRA_CONFIRM_STAGING: ${{ inputs.confirm_staging_migrations }}
+        run: |
+          set -euo pipefail
+          printf 'Event: %s\nRef: %s\nStaging confirmation input: %s\n' "$NODALTRA_EVENT_NAME" "$NODALTRA_REF" "${NODALTRA_CONFIRM_STAGING:-false}"
+          if [[ "$NODALTRA_EVENT_NAME" == "workflow_dispatch" && "$NODALTRA_REF" == "refs/heads/main" && "${NODALTRA_CONFIRM_STAGING:-false}" == "true" ]]; then
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+            echo "Explicit staging authorization: accepted."
+          else
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Staging migration not authorized. Use workflow_dispatch on main and set confirm_staging_migrations=true."
+          fi
+
   migrate_staging:
     name: Backup, preflight, migrate and verify staging (no Worker deploy)
-    needs: verify
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.confirm_staging_migrations == 'true' }}
+    needs: [verify, dispatch_gate]
+    if: ${{ needs.dispatch_gate.outputs.authorized == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
