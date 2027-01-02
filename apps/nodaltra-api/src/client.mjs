@@ -640,7 +640,7 @@ async function loadAgroCostsTab(page){
 
 async function loadAgroNetworkTab(page){
  const permissions=new Set(state.scope?.permissions||[]);
- const canProduce=state.enabledModules.includes("agro_production")&&permissions.has("operations.read"),canBuy=canReadAgroNetwork(),canDispatch=state.enabledModules.includes("logistics_dispatch")&&permissions.has("logistics.read");
+ const canProduce=state.enabledModules.includes("agro_production")&&permissions.has("operations.read"),canBuy=canReadAgroNetwork(),canDispatch=state.enabledModules.includes("logistics_dispatch")&&state.scope?.permissions?.includes("logistics.read")===true;
  const canReadCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.read");
  const canCaptureCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.capture");
  const canAllocateCosts=state.enabledModules.includes("agro_production")&&permissions.has("agro.cost.allocate");
