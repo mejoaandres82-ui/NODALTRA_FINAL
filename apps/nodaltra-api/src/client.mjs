@@ -782,6 +782,7 @@ async function loadProcurementTab(page){
   canReceiveAgroInputs:state.scope.permissions.includes("agro.inventory.receive"),
   canManageSuppliers:state.scope.permissions.includes("procurement.manage")
  });
+ attachContextualHelp(page);
  $("#updated-at").textContent="Compras · "+date(new Date().toISOString());
 }
 
