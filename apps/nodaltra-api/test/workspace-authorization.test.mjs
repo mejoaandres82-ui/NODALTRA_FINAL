@@ -26,7 +26,7 @@ test("new system role templates are versioned and least-privilege by default", (
   assert.deepEqual([...roles.get("case_owner").permissions], ["field.assigned.read"]);
   assert.deepEqual([...roles.get("auditor_readonly").permissions], ["security.audit.read"]);
   assert.deepEqual([...roles.get("agro_cost_recorder").permissions].sort(), ["agro.cost.capture", "agro.cost.read"]);
-  assert.deepEqual([...roles.get("agro_input_storekeeper").permissions].sort(), ["agro.inventory.issue", "agro.inventory.read", "agro.inventory.receive"]);
+  assert.deepEqual([...roles.get("agro_input_storekeeper").permissions].sort(), ["agro.inventory.issue", "agro.inventory.read", "agro.inventory.receive", "procurement.assigned.read"]);
   assert.deepEqual([...roles.get("agro_input_controller").permissions].sort(), ["agro.inventory.adjust", "agro.inventory.item.manage", "agro.inventory.quarantine", "agro.inventory.read"]);
   assert.equal(roles.get("agro_input_storekeeper").permissions.includes("agro.inventory.adjust"), false);
   assert.equal(roles.get("agro_input_controller").permissions.includes("agro.inventory.receive"), false);
