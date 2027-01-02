@@ -16,7 +16,7 @@ export async function appendSecurityAudit(client, context, user, authorization, 
     throw new TypeError("Invalid security audit event contract");
   }
   const encodedMetadata = JSON.stringify(metadata ?? {});
-  if (encodedMetadata.length > 4096) throw new TypeError("Security audit metadata exceeds 4 KB");
+  if (new TextEncoder().encode(encodedMetadata).length > 4096) throw new TypeError("Security audit metadata exceeds 4 KB");
   await client.query(
     "INSERT INTO public.nodaltra_security_audit_events(" +
       "tenant_id,location_id,event_id,actor_user_id,actor_membership_id,action," +
