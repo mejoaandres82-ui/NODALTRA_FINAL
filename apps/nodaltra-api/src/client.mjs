@@ -494,6 +494,11 @@ function renderAgroEconomicPage(data){
  const quoteLatest=data.asOf?.latestWholesaleQuoteDate||null;
  const indicatorLatest=data.asOf?.latestOfficialIndicatorPeriod||null;
  const assessment=data.evidenceAssessment||{};
+  const statusLabels={current_reference:"Referencia vigente",aging_reference:"Referencia envejeciendo",stale_reference:"Referencia desactualizada",unreviewed_reference:"Sin revisión humana",historical_context_available:"Contexto histórico disponible",current_directory_reference:"Directorio reciente",aging_directory_reference:"Directorio en observación",stale_directory_reference:"Directorio desactualizado",schema_migration_pending:"Migración pendiente",geography_not_mapped:"Geografía no mapeada",unavailable:"Sin datos"};
+  const freshnessLabels={fresh:"reciente",aging:"en observación",stale:"desactualizada",unreviewed:"sin revisión",historical_context:"histórica",mixed_freshness:"vigencia mixta",future_dated:"fecha futura",missing_date:"sin fecha",unavailable:"sin datos"};
+  const sourceLabels={SIAP_AGRICOLA_MUNI:"SIAP · Producción agrícola",SNIIM_REVIEWED_CAPTURE:"SNIIM · Precios mayoristas",INEGI_BIE_API:"INEGI BIE · Indicadores",INEGI_DENUE_API:"INEGI DENUE · Establecimientos"};
+  const decisionLabels={blocked:"Bloqueado",reference_only:"Solo referencia",not_verified:"No verificado",historical_context_only:"Solo contexto histórico"};
+
  const sourceQualityRows=(assessment.sources||[]).map(source=>{
   const score=source.qualityScore===null||source.qualityScore===undefined?"—":String(source.qualityScore)+"/100";
   const note=(source.notes||[])[0]||"Sin observaciones adicionales.";
@@ -501,10 +506,6 @@ function renderAgroEconomicPage(data){
  }).join("");
  const priceGate=assessment.decisionGates?.priceRecommendation?.status||"sin evaluar";
  const buyerGate=assessment.decisionGates?.buyerVerification?.status||"sin evaluar";
-  const statusLabels={current_reference:"Referencia vigente",aging_reference:"Referencia envejeciendo",stale_reference:"Referencia desactualizada",unreviewed_reference:"Sin revisión humana",historical_context_available:"Contexto histórico disponible",current_directory_reference:"Directorio reciente",aging_directory_reference:"Directorio en observación",stale_directory_reference:"Directorio desactualizado",schema_migration_pending:"Migración pendiente",geography_not_mapped:"Geografía no mapeada",unavailable:"Sin datos"};
-  const freshnessLabels={fresh:"reciente",aging:"en observación",stale:"desactualizada",unreviewed:"sin revisión",historical_context:"histórica",mixed_freshness:"vigencia mixta",future_dated:"fecha futura",missing_date:"sin fecha",unavailable:"sin datos"};
-  const sourceLabels={SIAP_AGRICOLA_MUNI:"SIAP · Producción agrícola",SNIIM_REVIEWED_CAPTURE:"SNIIM · Precios mayoristas",INEGI_BIE_API:"INEGI BIE · Indicadores",INEGI_DENUE_API:"INEGI DENUE · Establecimientos"};
-  const decisionLabels={blocked:"Bloqueado",reference_only:"Solo referencia",not_verified:"No verificado",historical_context_only:"Solo contexto histórico"};
  return heading("AGRO / INTELIGENCIA ECONÓMICA","Precios y señales de mercado","Indicadores oficiales y cotizaciones mayoristas consultadas desde el runtime autenticado. Cada observación conserva fuente, periodo, cobertura y unidad.",'<button class="button secondary" data-action="refresh">↻ Actualizar datos</button>')+
   '<section class="stats">'+
    stat("Indicadores",indicators.length,"Últimas observaciones por serie","◇")+
