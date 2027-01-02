@@ -162,6 +162,7 @@ function chooseScope(){
 }
 
 const canReadAgroNetwork=()=>state.enabledModules.includes("agro_marketplace")&&state.scope?.permissions?.includes("b2b.read")===true;
+const canAccessAgroProduction=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("operations.read")===true;
 const canReadAgroCosts=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.cost.read")===true;
 const canReadAgroInputs=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.inventory.read")===true;
 const canReadAgroEconomics=()=>state.enabledModules.includes("agro_production")&&state.scope?.permissions?.includes("agro.economics.read")===true;
@@ -172,7 +173,7 @@ function renderShell(){
  const options=state.scopes.map((s,i)=>'<option value="'+i+'" '+(s===state.scope?"selected":"")+'>'+esc(s.tenantName)+" · "+esc(s.locationName)+'</option>').join("");
  const groups=[
   {label:"ESPACIO DE TRABAJO",items:[["overview","⌂","Inicio"],["guide","◇","Cómo funciona NODALTRA"]]},
-  {label:"AGRO / PRODUCCIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia productiva"],["agro-market","◇","Mercado"]]:[]),...(canReadAgroNetwork()?[["agro-network","◆","Red de productores"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
+  {label:"AGRO / PRODUCCIÓN",items:[...(state.scope?.permissions?.includes("operations.read")?[["agro","◉","Inteligencia productiva"],["agro-market","◇","Mercado"]]:[]),...((canReadAgroNetwork()||canAccessAgroProduction())?[["agro-network","◆","Producción y red B2B"]]:[]),...(canReadAgroCosts()?[["agro-costs","▧","Costos productivos"]]:[]),...(canReadAgroEconomics()?[["agro-netback","◈","Rentabilidad"]]:[]),...(canReadAgroInputs()?[["agro-inputs","▦","Insumos y almacén"]]:[])]},
   {label:"ATENCIÓN",items:[...(state.scope?.permissions?.includes("team.manage")?[["requests","↗","Atención a productores"]]:[]),...(state.scope?.permissions?.includes("field.assigned.read")?[["field-cases","▣","Casos asignados"]]:[])]},
   {label:"COMERCIALIZACIÓN",items:[
    ...(state.enabledModules.includes("procurement")&&(state.scope?.permissions?.includes("procurement.read")||state.scope?.permissions?.includes("procurement.assigned.read"))?[["procurement","▤","Proveedores y compras"]]:[]),
@@ -812,7 +813,7 @@ async function loadTab(){
    $("#updated-at").textContent="Guía visual de procesos";
    return;
   }
-  if(state.tab==="agro-network"&&!canReadAgroNetwork()){
+  if(state.tab==="agro-network"&&!canReadAgroNetwork()&&!canAccessAgroProduction()){
    state.tab="overview";
    page.innerHTML=heading("ACCESO RESTRINGIDO","Red B2B no disponible","Tu cuenta no tiene permiso para consultar la red B2B de esta organización.");
    return;
@@ -2067,9 +2068,9 @@ root.addEventListener("input",event=>{
  if(event.target.id==="agro-economic-search"){filterAgroEconomicRows();return;}
  if(event.target.id!=="global-search")return;
  const query=event.target.value.trim().toLocaleLowerCase("es-MX");
- $(".nav-entry").forEach(item=>{item.hidden=Boolean(query)&&!item.textContent.toLocaleLowerCase("es-MX").includes(query);});
- $(".nav-group").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
- $(".nav-advanced").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
+ $$(".nav-entry").forEach(item=>{item.hidden=Boolean(query)&&!item.textContent.toLocaleLowerCase("es-MX").includes(query);});
+ $$(".nav-group").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
+ $$(".nav-advanced").forEach(group=>{group.hidden=!group.querySelector(".nav-entry:not([hidden])");});
 });
 document.addEventListener("keydown",event=>{
  if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){event.preventDefault();$("#global-search")?.focus();}
@@ -2155,7 +2156,7 @@ async function enterWorkspace(preferredTab=null){
   if((state.tab==="team"||state.tab==="requests")&&!state.scope?.permissions?.includes("team.manage"))state.tab="overview";
   if(state.tab==="organization"&&!canManage)state.tab="overview";
    if((state.tab==="agro"||state.tab==="agro-market"||state.tab==="flows")&&!state.scope?.permissions?.includes("operations.read"))state.tab="overview";
-  if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace"))state.tab="overview";
+  if(state.tab==="agro-network"&&!state.enabledModules.includes("agro_marketplace")&&!state.enabledModules.includes("agro_production"))state.tab="overview";
  }
  renderShell();
  await loadTab();
