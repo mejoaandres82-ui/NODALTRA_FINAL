@@ -156,11 +156,7 @@ jobs:
     timeout-minutes: 55
     environment: staging
     env:
-      SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
-      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
-      NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
       NODALTRA_APP_DB_ROLE: nodaltra_app
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out the exact validated PR commit
         uses: actions/checkout@v4
@@ -173,6 +169,10 @@ jobs:
         with:
           node-version: "22.23.0"
       - name: Validate independent staging credentials and pin the target project
+        env:
+          SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -216,30 +216,14 @@ jobs:
           fi
           openssl x509 -in "$ca_file" -noout -checkend 86400 >/dev/null
           openssl x509 -in "$ca_file" -noout -serial | grep -Fq "6CBC4CA1DEB63F692D0A2024C67289C2D13D54F6"
-      - name: Configure verified TLS for migration and backup connections
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          node --input-type=module <<'NODE'
-          import { appendFileSync } from "node:fs";
-          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
-          const migration = new URL(process.env.SUPABASE_STAGING_MIGRATION_DATABASE_URL);
-          const backup = new URL(process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL);
-          backup.searchParams.set("sslmode", "verify-full");
-          backup.searchParams.set("sslrootcert", caFile);
-          for (const value of [migration.toString(), backup.toString()]) process.stdout.write("::add-mask::" + value + "\n");
-          const lines = [
-            "NODALTRA_MIGRATION_DATABASE_URL=" + migration.toString(),
-            "NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH=" + caFile,
-            "SUPABASE_STAGING_BACKUP_DATABASE_URL=" + backup.toString()
-          ];
-          appendFileSync(process.env.GITHUB_ENV, lines.join("\n") + "\n", { encoding: "utf8", mode: 0o600 });
-          NODE
       - name: Install PostgreSQL 17 client and pinned age v1.4.0
         run: bash apps/nodaltra-api/scripts/install-postgresql-17-client.sh
       - name: Install pinned migration dependencies
         run: npm --prefix packages/nodaltra-postgres-command-ledger install --no-audit --no-fund
       - name: Run live read-only preflight and require exactly migrations 061-063 to be pending
+        env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -269,10 +253,31 @@ jobs:
       - name: Create and verify the encrypted pre-migration staging backup
         id: backup
         env:
+          SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+          NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
           NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-pr172-backup
-        run: bash apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from "node:child_process";
+          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const backup = new URL(process.env.SUPABASE_STAGING_BACKUP_DATABASE_URL);
+          backup.searchParams.set("sslmode", "verify-full");
+          backup.searchParams.set("sslrootcert", caFile);
+          const uri = backup.toString();
+          process.stdout.write("::add-mask::" + uri + "\\n");
+          const result = spawnSync("bash", [
+            "apps/nodaltra-api/scripts/backup-postgres-staging-to-artifact.sh"
+          ], {
+            env: { ...process.env, SUPABASE_STAGING_BACKUP_DATABASE_URL: uri },
+            stdio: "inherit"
+          });
+          if (result.error) throw result.error;
+          if (result.signal) throw new Error("Encrypted backup process was terminated by " + result.signal);
+          if (result.status !== 0) process.exit(result.status ?? 1);
+          NODE
       - name: Re-validate PR 172 remains open at the exact tested SHA before mutation
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_HEAD_SHA: ${{ needs.resolve_candidate.outputs.head_sha }}
         shell: bash
         run: |
@@ -293,9 +298,14 @@ jobs:
           NODE
       - name: Apply the reviewed, checksum-reconciled migration chain to staging only
         env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt
           NODALTRA_APP_DB_ROLE: nodaltra_app
         run: npm --prefix packages/nodaltra-postgres-command-ledger run migrate
       - name: Require a clean read-only post-migration preflight with zero pending migrations
+        env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -313,6 +323,9 @@ jobs:
           process.stdout.write("Postflight accepted: migration plan has zero pending changes.\n");
           NODE
       - name: Verify migrations 061-063, pinned functions, outbox index, RLS and Agro roles
+        env:
+          NODALTRA_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
+          NODALTRA_POSTGRES_SSL_ROOT_CERT_PATH: ${{ github.workspace }}/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt
         run: |
           node --input-type=module <<'NODE'
           import { createPostgresPool } from "./packages/nodaltra-postgres-command-ledger/src/postgres-runtime.mjs";
