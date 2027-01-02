@@ -72,7 +72,7 @@ const guides=[
 ];
 
 function StepNode({data,selected}){
-  return <div className={"atlas-node"+(selected?" is-selected":"")}>
+  return <div className={"atlas-node"+((selected||data.selected)?" is-selected":"")}>
     <Handle type="target" position={Position.Left} isConnectable={false}/>
     <span className="atlas-node__index">{String(data.index+1).padStart(2,"0")}</span>
     <div className="atlas-node__body"><small>{data.who}</small><strong>{data.title}</strong><span>{data.short}</span></div>
