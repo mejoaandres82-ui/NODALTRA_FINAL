@@ -7,7 +7,7 @@ import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "../src/role-templ
 const read = path => readFile(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
 test("P1 workforce templates grant only their assigned-read domain", () => {
-  assert.equal(ROLE_TEMPLATE_VERSION, 8);
+  assert.equal(ROLE_TEMPLATE_VERSION, 9);
   const roles = new Map(DEFAULT_ROLE_TEMPLATES.map(role => [role.code, role]));
   assert.deepEqual([...roles.get("procurement_clerk").permissions], ["procurement.assigned.read"]);
   assert.deepEqual([...roles.get("procurement_preparer").permissions], ["procurement.read", "procurement.order.create", "procurement.order.submit"]);
