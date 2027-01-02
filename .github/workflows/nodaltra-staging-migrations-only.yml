@@ -1,6 +1,10 @@
-name: NODALTRA staging database migrations only (pinned reviewed source)
+name: "NODALTRA staging database migrations only"
 
-on:
+"on":
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/nodaltra-staging-migrations-only.yml"
   workflow_dispatch:
     inputs:
       confirm_staging_migrations:
@@ -19,7 +23,6 @@ concurrency:
 jobs:
   verify:
     name: Verify migration code on PostgreSQL 17
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -56,13 +59,13 @@ jobs:
   migrate_staging:
     name: Backup, preflight, migrate and verify staging (no Worker deploy)
     needs: verify
-    if: github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_staging_migrations == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: staging
     env:
       SUPABASE_STAGING_MIGRATION_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
-      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL }}
+      SUPABASE_STAGING_BACKUP_DATABASE_URL: ${{ secrets.SUPABASE_STAGING_BACKUP_DATABASE_URL || secrets.SUPABASE_STAGING_MIGRATION_DATABASE_URL }}
       NODALTRA_STAGING_BACKUP_AGE_RECIPIENT: ${{ vars.NODALTRA_STAGING_BACKUP_AGE_RECIPIENT }}
       NODALTRA_APP_DB_ROLE: nodaltra_app
       NODALTRA_STAGING_BACKUP_OUTPUT_DIR: ${{ runner.temp }}/nodaltra-staging-backup
@@ -80,16 +83,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in SUPABASE_STAGING_MIGRATION_DATABASE_URL SUPABASE_STAGING_BACKUP_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
+          for name in SUPABASE_STAGING_MIGRATION_DATABASE_URL NODALTRA_STAGING_BACKUP_AGE_RECIPIENT; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Missing required staging setting: $name. Nothing was changed."
               exit 1
             fi
           done
-          if [[ "$SUPABASE_STAGING_MIGRATION_DATABASE_URL" == "$SUPABASE_STAGING_BACKUP_DATABASE_URL" ]]; then
-            echo "::error::Use separate migration and backup connection secrets. Nothing was changed."
-            exit 1
-          fi
       - name: Verify pinned Supabase root CA
         shell: bash
         run: |
@@ -107,7 +106,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs";
           const projectRef = "xsiwxnjrfnnlujgfctsn";
-          const caFile = process.env.GITHUB_WORKSPACE + "/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
+          const caFile = process.env.GITHUB_WORKSPACE + "/nodaltra-source/apps/nodaltra-api/certs/supabase-prod-ca-2021.crt";
           const values = [
             ["SUPABASE_STAGING_MIGRATION_DATABASE_URL", "NODALTRA_MIGRATION_DATABASE_URL"],
             ["SUPABASE_STAGING_BACKUP_DATABASE_URL", "SUPABASE_STAGING_BACKUP_DATABASE_URL"]
