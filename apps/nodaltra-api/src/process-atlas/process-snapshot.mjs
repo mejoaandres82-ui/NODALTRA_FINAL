@@ -37,8 +37,8 @@ export function buildProcessSnapshot(guideId, sources = {}, updatedAt = new Date
       metric(sources.units, "unidades", "Registra la primera unidad productiva."),
       metric(sources.cycles, "ciclos", "Crea un ciclo o temporada para organizar la producción."),
       metric(sources.lots, "lotes", "Registra un lote productivo para continuar."),
-      metric(sources.quality, "lotes con estado de calidad", "Todavía no hay lotes con un estado de calidad registrado."),
-      metric(sources.offers, "ofertas publicadas", "Publica disponibilidad cuando tengas un lote listo."),
+      metric(sources.quality, "lotes con estado de calidad", "Todavía no hay lotes con un estado de calidad registrado.", item => Boolean(item.qualityStatus)),
+      metric(sources.lots, "lotes con disponibilidad", "Registra un lote con cantidad disponible antes de publicar una oferta.", item => Number(item.quantityAvailable || 0) > 0),
       metric(sources.fulfillments, "entregas registradas", "El seguimiento aparecerá cuando exista una operación con entrega.")
     ],
     costs: [
@@ -58,7 +58,7 @@ export function buildProcessSnapshot(guideId, sources = {}, updatedAt = new Date
       metric(sources.movements, "movimientos vinculados a costos", "Vincula el consumo con el costo de producción.", item => Boolean(item.costEntryId))
     ],
     sales: [
-      metric(sources.offers, "ofertas publicadas", "Publica un lote cuando esté disponible."),
+      metric(sources.lots, "lotes con disponibilidad para ofrecer", "Registra producción con cantidad disponible antes de publicar una oferta.", item => Number(item.quantityAvailable || 0) > 0),
       metric(sources.demands, "solicitudes de compra abiertas", "Las solicitudes abiertas aparecerán aquí cuando existan."),
       metric(sources.orders, "pedidos B2B", "Los pedidos aparecen cuando un comprador acepta una operación."),
       metric(sources.shipments, "envíos registrados", "Registra un envío para iniciar el seguimiento logístico."),
@@ -74,9 +74,9 @@ export function buildProcessSnapshot(guideId, sources = {}, updatedAt = new Date
     ],
     quality: [
       metric(sources.lots, "lotes", "Registra un lote para iniciar su trazabilidad."),
-      metric(sources.quality, "lotes con calidad registrada", "Aún no hay estados de calidad registrados."),
+      metric(sources.quality, "lotes con calidad registrada", "Aún no hay estados de calidad registrados.", item => Boolean(item.qualityStatus)),
       { ...metric(sources.quality, "lotes con calidad verificada", "La verificación independiente todavía no aparece.", item => item.qualityStatus === "verified"), detail: "Cuenta solo lotes cuyo estado figura como verificado; no inspecciona archivos individuales." },
-      metric(sources.offers, "ofertas publicadas", "La oferta puede compartirse cuando el lote cumpla sus condiciones.")
+      metric(sources.quality, "lotes verificados", "La información verificada podrá compartirse cuando se publique una oferta.", item => item.qualityStatus === "verified")
     ]
   };
   const steps = stepsByGuide[guideId] || [];
