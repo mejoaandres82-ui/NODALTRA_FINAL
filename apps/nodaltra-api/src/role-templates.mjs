@@ -2,7 +2,7 @@
  * Immutable, versioned default role templates for newly bootstrapped tenants.
  * Assigned-read roles receive access only to records linked to their membership.
  */
-export const ROLE_TEMPLATE_VERSION = 8;
+export const ROLE_TEMPLATE_VERSION = 9;
 
 const OWNER_PERMISSIONS = Object.freeze([
   "operations.read", "operations.manage", "team.manage", "platform.organization.manage",
@@ -13,7 +13,7 @@ const OWNER_PERMISSIONS = Object.freeze([
   "operating_system.outcome.review", "agent.grant.read", "agent.grant.manage",
   "agent.grant.approve", "agent.grant.revoke", "agent.grant.execute",
   "security.assignments.manage", "security.audit.read",
-  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read", "field.intake.submit",
   "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse",
   "agro.cost.coverage.attest", "agro.economics.read",
   "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive",
@@ -27,7 +27,7 @@ const MANAGER_PERMISSIONS = Object.freeze([
   "operating_system.baseline.read", "operating_system.monitoring.read",
   "operating_system.monitoring.write", "agent.grant.read", "agent.grant.approve",
   "agent.grant.execute", "security.assignments.manage", "security.audit.read",
-  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read",
+  "procurement.assigned.read", "logistics.assigned.read", "field.assigned.read", "field.intake.submit",
   "agro.cost.read", "agro.cost.capture", "agro.cost.allocate", "agro.cost.reverse",
   "agro.cost.coverage.attest", "agro.economics.read",
   "agro.inventory.read", "agro.inventory.item.manage", "agro.inventory.receive",
@@ -45,6 +45,7 @@ export const DEFAULT_ROLE_TEMPLATES = Object.freeze([
   Object.freeze({ code: "logistics_dispatcher", name: "Coordinador de logística", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "carrier_driver", name: "Conductor", permissions: Object.freeze(["logistics.assigned.read"]) }),
   Object.freeze({ code: "field_advisor", name: "Técnico de campo", permissions: Object.freeze(["field.assigned.read"]) }),
+  Object.freeze({ code: "producer", name: "Productor Agro", permissions: Object.freeze(["field.intake.submit"]) }),
   Object.freeze({ code: "quality_inspector", name: "Inspector de calidad", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "case_owner", name: "Responsable de expediente", permissions: Object.freeze(["field.assigned.read"]) }),
   Object.freeze({ code: "auditor_readonly", name: "Auditor de solo lectura", permissions: Object.freeze(["security.audit.read"]) }),
