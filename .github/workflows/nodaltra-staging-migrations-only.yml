@@ -145,14 +145,44 @@ jobs:
             const host = uri.hostname.toLowerCase();
             const pooler = host.endsWith(".pooler.supabase.com");
             const direct = host === "db." + projectRef + ".supabase.co";
-            const expectedUser = pooler
-              ? decodeURIComponent(uri.username) === "postgres." + projectRef
-              : direct && decodeURIComponent(uri.username) === "postgres";
-            const valid = ["postgres:", "postgresql:"].includes(uri.protocol) &&
-              (pooler || direct) && expectedUser && uri.port === "5432" &&
-              uri.pathname === "/postgres" && Boolean(uri.password) &&
-              !["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
-            if (!valid) throw new Error(source + " must target staging project " + projectRef + " on port 5432 and database postgres. Its value was not printed.");
+            let decodedUser = "";
+            try { decodedUser = decodeURIComponent(uri.username); } catch {}
+            const usernameMatchesExpectedRole = direct
+              ? decodedUser === "postgres"
+              : pooler && decodedUser === "postgres." + projectRef;
+            const protocolOk = ["postgres:", "postgresql:"].includes(uri.protocol);
+            const endpointKind = direct ? "direct_project_endpoint" :
+              pooler ? "shared_pooler_endpoint" : "unsupported_or_wrong_project_endpoint";
+            const portOk = uri.port === "5432";
+            const databaseOk = uri.pathname === "/postgres";
+            const passwordPresent = Boolean(uri.password);
+            const hasPlaceholder = ["YOUR-PASSWORD", "PROJECT_REF", "[", "]"].some(token => raw.includes(token));
+            const valid = protocolOk && (pooler || direct) && usernameMatchesExpectedRole &&
+              portOk && databaseOk && passwordPresent && !hasPlaceholder;
+            if (!valid) {
+              process.stderr.write(JSON.stringify({
+                ok: false,
+                source,
+                diagnostics: {
+                  protocol_ok: protocolOk,
+                  endpoint_kind: endpointKind,
+                  username_matches_expected_role_for_staging: usernameMatchesExpectedRole,
+                  port: uri.port || "(not explicitly set)",
+                  port_must_be_5432_for_direct_or_session_mode: portOk,
+                  database_path_is_postgres: databaseOk,
+                  password_present: passwordPresent,
+                  unresolved_placeholder_detected: hasPlaceholder
+                },
+                required: {
+                  direct: "db." + projectRef + ".supabase.co:5432 with username postgres",
+                  shared_pooler_session: "the exact Supabase Session pooler host on port 5432 with username postgres." + projectRef,
+                  database: "/postgres",
+                  note: "Transaction pooler port 6543 is not accepted for migration sessions."
+                },
+                credential_value_logged: false
+              }, null, 2) + "\\n");
+              throw new Error(source + " did not match the staging direct/session connection requirements. See safe diagnostics above; no credential value was printed.");
+            }
             if (target === "SUPABASE_STAGING_BACKUP_DATABASE_URL") {
               uri.searchParams.set("sslmode", "verify-full");
               uri.searchParams.set("sslrootcert", caFile);
