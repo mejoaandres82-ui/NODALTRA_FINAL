@@ -89,7 +89,7 @@ export function normalizeMfaFactors(payload) {
     friendlyName: factor.friendly_name || "",
     createdAt: factor.created_at || null,
     updatedAt: factor.updated_at || null
-  })).filter(factor => typeof factor.id === "string" && factor.factorType === "totp");
+  })).filter(factor => typeof factor.id === "string" && factor.id.length > 0 && factor.factorType === "totp");
 }
 
 async function identity(context) {
