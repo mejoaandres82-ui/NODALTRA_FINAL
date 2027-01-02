@@ -34,7 +34,7 @@ test('the reconciled manifest has one canonical migration per numeric version',(
   const versions=MIGRATION_FILES.map(filename=>Number(filename.slice(0,3)));
   assert.equal(new Set(versions).size,versions.length);
   assert.deepEqual(versions,Array.from({length:63},(_,index)=>index+1));
-  assert.deepEqual(MIGRATION_FILES.slice(-10),[
+  assert.deepEqual(MIGRATION_FILES.slice(-11),[
     "053_role_template_version_and_minimum_privilege.sql",
     "054_resource_assignments_and_security_audit.sql",
     "055_procurement_maker_checker_and_audit_expansion.sql",
