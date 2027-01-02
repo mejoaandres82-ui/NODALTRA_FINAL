@@ -30,6 +30,39 @@ test('PostgreSQL 16 migrations enforce tenant/location RLS and immutable domain 
     assert.equal(migrationResult.applied.length, MIGRATION_FILES.length);
     assert.deepEqual(migrationResult.versions, MIGRATION_FILES);
     assert.deepEqual(await assertMigrationsCurrent(admin), { ready: true, migrations: MIGRATION_FILES.length });
+    const hardenedTriggerFunctions = await admin.query(`
+      SELECT
+        p.proname,
+        p.prosecdef,
+        p.proconfig,
+        count(t.oid) FILTER (WHERE NOT t.tgisinternal)::integer AS trigger_count
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      LEFT JOIN pg_trigger t ON t.tgfoid=p.oid
+      WHERE n.nspname='public'
+        AND p.proname = ANY($1::text[])
+      GROUP BY p.oid,p.proname,p.prosecdef,p.proconfig
+      ORDER BY p.proname
+    `, [[
+      'nodaltra_agro_cost_entry_identity_guard',
+      'nodaltra_agro_cost_review_identity_guard',
+      'nodaltra_agro_cost_reject_mutation',
+      'nodaltra_reject_business_model_revision_mutation'
+    ]]);
+    assert.equal(hardenedTriggerFunctions.rowCount, 4, 'all four internal trigger functions remain installed');
+    const expectedTriggerCounts = {
+      nodaltra_agro_cost_entry_identity_guard: 1,
+      nodaltra_agro_cost_review_identity_guard: 1,
+      nodaltra_agro_cost_reject_mutation: 2,
+      nodaltra_reject_business_model_revision_mutation: 1
+    };
+    for (const fn of hardenedTriggerFunctions.rows) {
+      assert.equal(fn.prosecdef, false, fn.proname + ' remains SECURITY INVOKER');
+      assert.ok(Array.isArray(fn.proconfig) && fn.proconfig.includes('search_path=""'),
+        fn.proname + ' has an empty pinned search_path');
+      assert.equal(fn.trigger_count, expectedTriggerCounts[fn.proname],
+        fn.proname + ' remains attached to the expected triggers');
+    }
     await admin.query("ALTER ROLE nodaltra_app LOGIN PASSWORD 'nodaltra_app_test_password'");
     await runMigrations(admin,{appRole:'nodaltra_app'});
     assert.deepEqual(await assertRuntimeRoleSafe(app), { safe: true, role: 'nodaltra_app' });

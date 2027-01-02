@@ -22,7 +22,7 @@ export const MIGRATION_FILES=Object.freeze([
  '054_resource_assignments_and_security_audit.sql','055_procurement_maker_checker_and_audit_expansion.sql',
  '056_security_audit_operations_coverage.sql','057_agro_quality_public_evidence.sql',
  '058_agro_cost_source_ledger_v2.sql','059_agro_input_inventory_ledger.sql',
- '060_agro_cost_coverage_attestations.sql'
+ '060_agro_cost_coverage_attestations.sql','061_pin_internal_trigger_function_search_path.sql'
 ]);
 
 export async function createPostgresPool({
