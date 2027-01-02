@@ -206,7 +206,7 @@ test("no actual costs and mixed currencies keep price floor blocked",async()=>{
  const empty=makeClient({coverageStatus:"complete",sales:false});
  const original=empty.query.bind(empty);
  empty.query=async(sql,params)=>{
-  if(sql.includes("FROM public.nodaltra_agro_cost_allocations a"))return {rowCount:0,rows:[]};
+  if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a"))return {rowCount:0,rows:[]};
   return original(sql,params);
  };
  const noCost=await readAgroLotNetback(empty,{tenantId:"tenant-a",locationId:"location-a",productionLotId:lotId});
@@ -216,7 +216,7 @@ test("no actual costs and mixed currencies keep price floor blocked",async()=>{
  const mixed=makeClient({coverageStatus:"complete",sales:false});
  const base=mixed.query.bind(mixed);
  mixed.query=async(sql,params)=>{
-  if(sql.includes("FROM public.nodaltra_agro_cost_allocations a"))return {rowCount:2,rows:[
+  if(sql.includes("FROM public.nodaltra_agro_cost_allocations_v2 a"))return {rowCount:2,rows:[
    {currency:"MXN",netAllocatedMinor:"900000",costEntryCount:10,firstCostDate:"2026-03-01",lastCostDate:"2026-11-15",costCodes:["feed"]},
    {currency:"USD",netAllocatedMinor:"10000",costEntryCount:2,firstCostDate:"2026-05-01",lastCostDate:"2026-10-01",costCodes:["transport"]}
   ]};
