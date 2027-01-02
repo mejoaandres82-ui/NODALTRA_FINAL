@@ -203,7 +203,6 @@ async function loadProcessSnapshot(guideId){
    read("units",canProduce,"/api/agro/network/production-units","productionUnits"),
    read("cycles",canProduce,"/api/agro/network/cycles","cycles"),
    read("lots",canProduce,"/api/agro/network/lots","lots"),
-   read("offers",canB2B,"/api/agro/network/offers","offers"),
    read("fulfillments",canB2B,"/api/agro/network/fulfillments","fulfillments")
   ]);
   if(guideId==="quality")sources.quality=sources.lots;
@@ -225,7 +224,7 @@ async function loadProcessSnapshot(guideId){
  }
  if(guideId==="sales"){
   await Promise.all([
-   read("offers",canB2B,"/api/agro/network/offers","offers"),
+   read("lots",canProduce,"/api/agro/network/lots","lots"),
    read("demands",canB2B,"/api/agro/network/demand","demands"),
    read("fulfillments",canB2B,"/api/agro/network/fulfillments","fulfillments"),
    read("orders",canB2B,"/api/economic/marketplace/orders","orders"),
