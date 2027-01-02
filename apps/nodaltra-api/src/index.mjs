@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction, checkDatabase } from "./db.mjs";
-import { AuthError, assertHighRiskAal2, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies, beginMfaEnrollment, getMfaStatus, unenrollMfaFactor, verifyMfaFactor } from "./auth.mjs";
+import { AuthError, assertHighRiskAal2, completePasswordRecovery, login, logout, readAccessToken, readRefreshToken, refresh, requestPasswordRecovery, requireOrigin, requireUser, requireVerifiedEmail, signUpWithEmail, verifyAccessToken, clearAuthCookies } from "./auth.mjs";
 import { AuthorizationError, authorizeScope, getUserScopes } from "./authorization.mjs";
 import { HttpInputError, errorResponse, readBodyText, readJson, scopeHeaders } from "./http.mjs";
 import economicNetworkApi from "./economic-network.mjs";
@@ -29,6 +29,7 @@ import { readManagedCatalog, setCatalogSourceMode, createCatalogItem, updateCata
 import { assertBusinessModelModule, listBusinessModels, resolveBusinessModel } from "../../../packages/nodaltra-business-models/src/index.mjs";
 import { DEFAULT_ROLE_TEMPLATES, ROLE_TEMPLATE_VERSION } from "./role-templates.mjs";
 import securityApi from "./resource-assignments.mjs";
+import mfaApi from "./mfa.mjs";
 import { appendSecurityAudit } from "./security-audit.mjs";
 
 const SECURITY_HEADERS = {
@@ -190,38 +191,37 @@ for (const path of [
 app.route("/api/economic", economicNetworkApi);
 app.route("/api/agro/network", agroNetworkApi);
 app.route("/api/problems", problemResolutionApi);
-app.get("/api/auth/mfa/status", async context => {
-  const result = await getMfaStatus(context, context.env || {});
-  return context.json(result);
-});
 
-app.post("/api/auth/mfa/enroll", async context => {
-  requireOrigin(context, context.env || {});
+app.use("/api/auth/mfa/*", async (context, next) => {
+  const method = context.req.method.toUpperCase();
+  const path = context.req.path;
+  const action = method === "GET" ? "mfa.status.read" :
+    path.endsWith("/enroll") ? "mfa.factor.enrollment_started" :
+    path.endsWith("/challenge") ? "mfa.factor.challenge_started" :
+    path.endsWith("/verify") ? "mfa.factor.verified" :
+    method === "DELETE" ? "mfa.factor.removed" : "mfa.factor.requested";
   const user = await requireUser(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 8 * 1024));
-  const result = await beginMfaEnrollment(context, context.env || {}, body.friendlyName);
-  return context.json(result, 201);
-});
-
-app.post("/api/auth/mfa/verify", async context => {
-  requireOrigin(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 8 * 1024));
-  const result = await verifyMfaFactor(context, context.env || {}, {
-    factorId: body.factorId,
-    code: body.code,
-    purpose: body.purpose
+  const scope = scopeHeaders(context);
+  if (!scope.tenantId || !scope.locationId) {
+    throw new AuthError("SCOPE_REQUIRED", "Selecciona una organización y sucursal para registrar la acción de seguridad.", 400);
+  }
+  await withAuthorizedScope(context.env || {}, user, scope, null, async (client, authorization) => {
+    await appendSecurityAudit(client, context, user, authorization, {
+      action,
+      resourceType: "audit-log",
+      decision: "allow",
+      metadata: {
+        stage: "request_attempt",
+        method,
+        endpoint: path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ":id")
+      }
+    });
   });
-  return context.json(result);
-});
-
-app.post("/api/auth/mfa/unenroll", async context => {
-  requireOrigin(context, context.env || {});
-  const body = ensureBodyObject(await readJson(context, 8 * 1024));
-  const result = await unenrollMfaFactor(context, context.env || {}, body.factorId);
-  return context.json(result);
+  await next();
 });
 
 app.route("/api/security", securityApi);
+app.route("/api/auth/mfa", mfaApi);
 app.route("/api/intelligence/agro", intelligenceApi);
 app.route("/api/intelligence/operating-system", operatingSystemGovernanceApi);
 app.route("/api/agents/governance", agentGovernanceApi);
