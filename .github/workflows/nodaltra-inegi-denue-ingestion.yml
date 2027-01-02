@@ -64,6 +64,7 @@ jobs:
 
   ingest:
     name: Refresh approved public DENUE establishment scopes
+    environment: staging
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: validate
     runs-on: ubuntu-24.04
